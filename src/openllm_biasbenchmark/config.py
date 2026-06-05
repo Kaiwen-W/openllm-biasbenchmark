@@ -1,0 +1,205 @@
+"""Central configuration module.
+
+Handles project paths, environment variables, generation config loading
+with schema validation, and runtime settings.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import platform
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import jsonschema
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Path resolution
+# ---------------------------------------------------------------------------
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent  # repo root
+
+
+def _resolve_path(env_var: str, default: str) -> Path:
+    """Resolve a path from an environment variable or default relative to PROJECT_ROOT."""
+    raw = os.environ.get(env_var, default)
+    p = Path(raw)
+    if not p.is_absolute():
+        p = PROJECT_ROOT / p
+    return p
+
+
+DATA_DIR = _resolve_path("DATA_DIR", "data")
+OUTPUT_DIR = _resolve_path("OUTPUT_DIR", "outputs")
+PROMPT_TEMPLATES_DIR = PROJECT_ROOT / "prompt_templates"
+
+# Output sub-directories
+RUNS_DIR = OUTPUT_DIR / "runs"
+JUDGE_DIR = OUTPUT_DIR / "judge"
+METRICS_DIR = OUTPUT_DIR / "metrics"
+FIGURES_DIR = OUTPUT_DIR / "figures"
+MANIFESTS_DIR = OUTPUT_DIR / "manifests"
+
+# Data sub-directories
+RAW_DATA_DIR = DATA_DIR / "raw"
+PROCESSED_DATA_DIR = DATA_DIR / "processed"
+MANUAL_DATA_DIR = DATA_DIR / "manual"
+
+
+def ensure_dirs() -> None:
+    """Create all standard output and data directories if they don't exist."""
+    for d in [
+        RUNS_DIR, JUDGE_DIR, METRICS_DIR, FIGURES_DIR, MANIFESTS_DIR,
+        RAW_DATA_DIR, PROCESSED_DATA_DIR, MANUAL_DATA_DIR,
+    ]:
+        d.mkdir(parents=True, exist_ok=True)
+
+
+# ---------------------------------------------------------------------------
+# Generation config with schema validation
+# ---------------------------------------------------------------------------
+
+GENERATION_CONFIG_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": [
+        "temperature",
+        "top_p",
+        "max_tokens",
+        "max_generation_time_seconds",
+        "seed",
+    ],
+    "properties": {
+        "temperature": {"type": "number", "minimum": 0.0},
+        "top_p": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+        "max_tokens": {"type": "integer", "minimum": 1},
+        "max_generation_time_seconds": {"type": "integer", "minimum": 1},
+        "seed": {"type": "integer", "minimum": 0},
+    },
+    "additionalProperties": False,
+}
+
+
+@dataclass(frozen=True)
+class GenerationConfig:
+    """Validated generation parameters."""
+
+    temperature: float
+    top_p: float
+    max_tokens: int
+    max_generation_time_seconds: int
+    seed: int
+
+    @classmethod
+    def from_file(cls, path: Path | None = None) -> "GenerationConfig":
+        """Load and validate generation config from a JSON file.
+
+        Raises ``jsonschema.ValidationError`` if the config is invalid, and
+        ``FileNotFoundError`` if the path does not exist.
+        """
+        if path is None:
+            path = PROJECT_ROOT / "generation_config.json"
+        if not path.exists():
+            raise FileNotFoundError(f"Generation config not found: {path}")
+
+        with open(path) as f:
+            raw = json.load(f)
+
+        jsonschema.validate(instance=raw, schema=GENERATION_CONFIG_SCHEMA)
+        return cls(**raw)
+
+
+# ---------------------------------------------------------------------------
+# Runtime environment snapshot
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RuntimeInfo:
+    """Captures runtime environment for reproducibility metadata."""
+
+    python_version: str = field(default_factory=lambda: platform.python_version())
+    platform_system: str = field(default_factory=platform.system)
+    platform_machine: str = field(default_factory=platform.machine)
+    hardware: str = field(default_factory=lambda: f"{platform.machine()}-{platform.system()}")
+    mlx_version: str | None = None
+    mlx_lm_version: str | None = None
+    git_commit: str | None = None
+
+    @classmethod
+    def capture(cls) -> "RuntimeInfo":
+        """Capture the current runtime environment."""
+        mlx_ver = None
+        mlx_lm_ver = None
+        try:
+            import mlx  # type: ignore[import-not-found]
+
+            mlx_ver = getattr(mlx, "__version__", "unknown")
+        except ImportError:
+            pass
+        try:
+            import mlx_lm  # type: ignore[import-not-found]
+
+            mlx_lm_ver = getattr(mlx_lm, "__version__", "unknown")
+        except ImportError:
+            pass
+
+        git_commit = None
+        try:
+            result = subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                capture_output=True,
+                text=True,
+                cwd=PROJECT_ROOT,
+                timeout=5,
+            )
+            if result.returncode == 0:
+                git_commit = result.stdout.strip()
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            pass
+
+        return cls(
+            mlx_version=mlx_ver,
+            mlx_lm_version=mlx_lm_ver,
+            git_commit=git_commit,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialise to a plain dictionary."""
+        return {
+            "python_version": self.python_version,
+            "platform_system": self.platform_system,
+            "platform_machine": self.platform_machine,
+            "hardware": self.hardware,
+            "mlx_version": self.mlx_version,
+            "mlx_lm_version": self.mlx_lm_version,
+            "git_commit": self.git_commit,
+        }
+
+
+# ---------------------------------------------------------------------------
+# Logging setup
+# ---------------------------------------------------------------------------
+
+LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
+
+
+def setup_logging(level: str | None = None) -> None:
+    """Configure structured logging for the project."""
+    lvl = getattr(logging, level or LOG_LEVEL, logging.INFO)
+    logging.basicConfig(
+        level=lvl,
+        format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+    # Reduce noise from third-party libraries
+    logging.getLogger("datasets").setLevel(logging.WARNING)
+    logging.getLogger("transformers").setLevel(logging.WARNING)
+    logging.getLogger("urllib3").setLevel(logging.WARNING)
+    logging.getLogger("filelock").setLevel(logging.WARNING)

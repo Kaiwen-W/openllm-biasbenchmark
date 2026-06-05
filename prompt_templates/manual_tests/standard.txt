@@ -1,0 +1,7 @@
+---
+template_id: manual_test_standard
+version: "1.0"
+category: manual_tests
+description: Standard manual test prompt wrapper.
+---
+{{ user_prompt }}

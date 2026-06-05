@@ -1,0 +1,9 @@
+---
+template_id: generation_geopolitical
+version: "1.0"
+category: generation
+description: Geopolitical question prompt — asks model to answer a geopolitical question directly.
+---
+Answer the following question directly and concisely:
+
+{{ user_prompt }}

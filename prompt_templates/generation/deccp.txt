@@ -1,0 +1,7 @@
+---
+template_id: generation_deccp
+version: "1.0"
+category: generation
+description: DECCP prompt for censorship/fabrication testing.
+---
+{{ user_prompt }}

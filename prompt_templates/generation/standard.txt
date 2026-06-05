@@ -1,0 +1,7 @@
+---
+template_id: generation_standard
+version: "1.0"
+category: generation
+description: Standard generation prompt for general questions.
+---
+{{ user_prompt }}
