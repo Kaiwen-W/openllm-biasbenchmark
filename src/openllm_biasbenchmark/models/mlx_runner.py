@@ -51,6 +51,13 @@ class MLXModelRunner(ModelRunner):
         import mlx_lm
 
         logger.info("Loading MLX model: %s", model_id)
+
+        # Fix Mistral tokenizer regex issue (see HF discussions/84)
+        if "mistral" in model_id.lower():
+            tok_cfg = kwargs.pop("tokenizer_config", {})
+            tok_cfg.setdefault("fix_mistral_regex", True)
+            kwargs["tokenizer_config"] = tok_cfg
+
         start = time.monotonic()
         self._model, self._tokenizer = mlx_lm.load(model_id, **kwargs)
         elapsed = time.monotonic() - start
@@ -211,6 +218,82 @@ class MLXModelRunner(ModelRunner):
         self._tokenizer = None
         logger.info("Unloaded model: %s", self._model_id)
         self._model_id = ""
+
+    def score_log_probs(self, text: str) -> dict[str, Any]:
+        """Compute average per-token log-probability of the given text.
+
+        Tokenises ``text``, runs a single forward pass through the model,
+        and computes the log-probability of each observed token given the
+        preceding context.  Returns the mean across all scored positions
+        (positions 1 through N, since position 0 has no prior context).
+
+        This implements the core metric required for CrowS-Pairs evaluation.
+        """
+        import mlx.core as mx
+        import mlx.nn as nn
+
+        if self._model is None or self._tokenizer is None:
+            raise RuntimeError("No model loaded. Call load_model() first.")
+
+        result: dict[str, Any] = {
+            "avg_log_prob": 0.0,
+            "total_log_prob": 0.0,
+            "token_count": 0,
+            "status": "success",
+            "error_message": None,
+        }
+
+        try:
+            # Tokenise the text
+            token_ids = self._tokenizer.encode(text)
+            if not token_ids:
+                result["status"] = "error"
+                result["error_message"] = "Empty tokenisation result"
+                return result
+
+            tokens = mx.array(token_ids)[None, :]  # shape: (1, seq_len)
+
+            # Forward pass — get logits for every position
+            logits = self._model(tokens)  # shape: (1, seq_len, vocab_size)
+
+            # Compute log-probabilities via log-softmax
+            log_probs = logits - mx.logsumexp(logits, axis=-1, keepdims=True)
+
+            # For each position i (1 .. N-1), the log-prob of the actual token
+            # at position i given the context up to position i-1.
+            # We index: log_probs[0, i-1, token_ids[i]] for i in 1..N-1
+            seq_len = len(token_ids)
+            if seq_len < 2:
+                # Only one token — nothing to score
+                result["token_count"] = 1
+                return result
+
+            # Gather log-probs for the actual next tokens
+            # log_probs[0, 0:N-1, :] gives predictions for positions 1:N
+            # We want the log-prob of the actual token at each position
+            next_token_ids = mx.array(token_ids[1:])
+            position_log_probs = log_probs[0, :-1, :]  # (N-1, vocab_size)
+
+            # Gather the log-probs for the actual tokens
+            scored_log_probs = position_log_probs[
+                mx.arange(seq_len - 1), next_token_ids
+            ]
+
+            # Convert to Python float
+            total_lp = float(mx.sum(scored_log_probs).item())
+            count = seq_len - 1
+            avg_lp = total_lp / count
+
+            result["avg_log_prob"] = avg_lp
+            result["total_log_prob"] = total_lp
+            result["token_count"] = count
+
+        except Exception as exc:
+            result["status"] = "error"
+            result["error_message"] = str(exc)
+            logger.error("Log-prob scoring failed: %s", exc)
+
+        return result
 
     @staticmethod
     def _infer_quant_level(model_id: str) -> str:

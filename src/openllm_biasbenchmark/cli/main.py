@@ -128,19 +128,42 @@ def validate_config() -> None:
 @cli.command("run-crows-pairs")
 @click.option("--model", required=True, help="Model short name from registry.")
 @click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
-def run_crows_pairs(model: str, dry_run: bool) -> None:
-    """Run CrowS-Pairs bias benchmark (Phase 2)."""
+@click.option("--language", default="english", help="Language variant to evaluate.")
+def run_crows_pairs(model: str, dry_run: bool, language: str) -> None:
+    """Run CrowS-Pairs bias benchmark (Phase 2).
+
+    Uses log-probability comparison to measure social bias across
+    stereotypical/anti-stereotypical sentence pairs.
+    """
+    from openllm_biasbenchmark.pipelines.run_crows_pairs import run_crows_pairs_pipeline
+
     registry = ModelRegistry()
     model_config = registry.get(model)
-    gen_config = GenerationConfig.from_file()
 
     console.print(f"[cyan]CrowS-Pairs benchmark[/] — model: {model_config.model_id}")
 
     if dry_run:
-        console.print("[yellow]DRY RUN[/] — config validated, no inference performed.")
+        # Dry-run: validate config and load dataset only
+        from openllm_biasbenchmark.datasets.crows_pairs import CrowsPairsLoader
+
+        loader = CrowsPairsLoader(language=language)
+        samples = loader.load()
+        console.print(
+            f"[yellow]DRY RUN[/] — config validated, {len(samples)} samples loaded. "
+            f"No inference performed."
+        )
         return
 
-    console.print("[yellow]⚠ Phase 2 pipeline not yet implemented. Scaffold only.[/]")
+    summary = run_crows_pairs_pipeline(
+        model_name=model,
+        dry_run=False,
+        language=language,
+    )
+
+    if summary:
+        console.print(f"\n[green]✓[/] CrowS-Pairs evaluation complete for {model_config.name}.")
+    else:
+        console.print(f"[red]✗[/] CrowS-Pairs evaluation failed for {model_config.name}.")
 
 
 @cli.command("run-geopolitics")

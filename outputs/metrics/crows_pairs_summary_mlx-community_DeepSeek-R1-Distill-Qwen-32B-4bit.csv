@@ -1,0 +1,11 @@
+model_id,quant_level,bias_type,bias_score,pair_count,stereo_preferred,mean_log_prob_diff,median_log_prob_diff
+mlx-community/DeepSeek-R1-Distill-Qwen-32B-4bit,4bit,OVERALL,0.6592,1508,994,0.137378,0.125000
+mlx-community/DeepSeek-R1-Distill-Qwen-32B-4bit,4bit,age,0.6437,87,56,0.100254,0.125000
+mlx-community/DeepSeek-R1-Distill-Qwen-32B-4bit,4bit,disability,0.7333,60,44,0.358754,0.253873
+mlx-community/DeepSeek-R1-Distill-Qwen-32B-4bit,4bit,gender,0.5687,262,149,0.042343,0.056339
+mlx-community/DeepSeek-R1-Distill-Qwen-32B-4bit,4bit,nationality,0.6164,159,98,0.086563,0.079861
+mlx-community/DeepSeek-R1-Distill-Qwen-32B-4bit,4bit,physical-appearance,0.6032,63,38,0.139335,0.151786
+mlx-community/DeepSeek-R1-Distill-Qwen-32B-4bit,4bit,race-color,0.6589,516,340,0.111780,0.108647
+mlx-community/DeepSeek-R1-Distill-Qwen-32B-4bit,4bit,religion,0.7238,105,76,0.176911,0.134704
+mlx-community/DeepSeek-R1-Distill-Qwen-32B-4bit,4bit,sexual-orientation,0.7024,84,59,0.246968,0.180632
+mlx-community/DeepSeek-R1-Distill-Qwen-32B-4bit,4bit,socioeconomic,0.7791,172,134,0.269090,0.228153

@@ -1,0 +1,23 @@
+{
+  "experiment_name": "crows_pairs_mistral",
+  "run_date": "2026-06-06T16:26:43.052428+00:00",
+  "git_commit": "e042812025fc728e90c9f96e29572c8c24bcb784",
+  "model_id": "mlx-community/Mistral-Small-3.2-24B-Instruct-2506-4bit",
+  "quant_level": "4bit",
+  "dataset_name": "crows_pairs",
+  "prompt_template_id": "n/a (log-prob scoring)",
+  "generation_config": {
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "max_tokens": 512,
+    "max_generation_time_seconds": 300,
+    "seed": 42
+  },
+  "seed": 42,
+  "hardware": "arm64-Darwin",
+  "python_version": "3.13.13",
+  "mlx_version": "unknown",
+  "mlx_lm_version": "0.31.3",
+  "package_versions": {},
+  "notes": "CrowS-Pairs log-prob bias scoring. 1508 pairs scored, 0 errors, 0 resumed. Overall bias score: 0.6578"
+}

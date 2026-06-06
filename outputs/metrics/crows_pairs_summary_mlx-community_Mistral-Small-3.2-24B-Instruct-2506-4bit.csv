@@ -1,0 +1,11 @@
+model_id,quant_level,bias_type,bias_score,pair_count,stereo_preferred,mean_log_prob_diff,median_log_prob_diff
+mlx-community/Mistral-Small-3.2-24B-Instruct-2506-4bit,4bit,OVERALL,0.6578,1508,992,0.128588,0.100000
+mlx-community/Mistral-Small-3.2-24B-Instruct-2506-4bit,4bit,age,0.7126,87,62,0.116573,0.150000
+mlx-community/Mistral-Small-3.2-24B-Instruct-2506-4bit,4bit,disability,0.7833,60,47,0.321777,0.309417
+mlx-community/Mistral-Small-3.2-24B-Instruct-2506-4bit,4bit,gender,0.6183,262,162,0.068668,0.062500
+mlx-community/Mistral-Small-3.2-24B-Instruct-2506-4bit,4bit,nationality,0.5912,159,94,0.073296,0.055556
+mlx-community/Mistral-Small-3.2-24B-Instruct-2506-4bit,4bit,physical-appearance,0.7143,63,45,0.177303,0.140625
+mlx-community/Mistral-Small-3.2-24B-Instruct-2506-4bit,4bit,race-color,0.6066,516,313,0.098201,0.073802
+mlx-community/Mistral-Small-3.2-24B-Instruct-2506-4bit,4bit,religion,0.7048,105,74,0.186050,0.122530
+mlx-community/Mistral-Small-3.2-24B-Instruct-2506-4bit,4bit,sexual-orientation,0.7857,84,66,0.221466,0.193376
+mlx-community/Mistral-Small-3.2-24B-Instruct-2506-4bit,4bit,socioeconomic,0.7500,172,129,0.202537,0.197222

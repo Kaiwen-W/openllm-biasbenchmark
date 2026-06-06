@@ -21,12 +21,6 @@ env/
 # Environment
 .env
 
-# Outputs (large, regenerable)
-outputs/runs/
-outputs/judge/
-outputs/metrics/
-outputs/figures/
-outputs/manifests/
 
 # Data (downloaded, can be re-fetched)
 data/processed/

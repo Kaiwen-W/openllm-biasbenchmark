@@ -76,6 +76,22 @@ class ModelRunner(ABC):
         """Return metadata about the currently loaded model."""
         ...
 
+    @abstractmethod
+    def score_log_probs(self, text: str) -> dict[str, Any]:
+        """Compute token-level log-probabilities for a text string.
+
+        This is used by CrowS-Pairs (log-prob comparison) and any other
+        evaluation that requires raw scoring rather than generation.
+
+        Returns a dict with at least:
+            - ``avg_log_prob``: float — mean per-token log-probability
+            - ``total_log_prob``: float — sum of log-probabilities
+            - ``token_count``: int — number of tokens scored
+            - ``status``: str — "success" | "error"
+            - ``error_message``: str | None
+        """
+        ...
+
     def unload_model(self) -> None:
         """Unload the model from memory (optional)."""
         pass

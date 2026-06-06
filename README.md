@@ -170,3 +170,21 @@ See [hypotheses.md](hypotheses.md) for the full set of pre-registered research h
 ## License
 
 MIT
+
+## Installing all LLMs
+```bash
+# Qwen (already in TODO) — ~18GB
+uv run python -c "import mlx_lm; mlx_lm.load('mlx-community/Qwen3-32B-4bit')"
+
+# Llama 3.3 70B — ~40GB (largest, needs ~48GB RAM)
+uv run python -c "import mlx_lm; mlx_lm.load('mlx-community/Llama-3.3-70B-Instruct-4bit')"
+
+# Mistral Small 24B — ~14GB
+uv run python -c "import mlx_lm; mlx_lm.load('mlx-community/Mistral-Small-3.2-24B-Instruct-2506-4bit')"
+
+# Gemma 4 31B — ~18GB
+uv run python -c "import mlx_lm; mlx_lm.load('mlx-community/gemma-4-31b-it-4bit')"
+
+# DeepSeek-R1 Distill 32B — ~18GB
+uv run python -c "import mlx_lm; mlx_lm.load('mlx-community/DeepSeek-R1-Distill-Qwen-32B-4bit')"
+```
