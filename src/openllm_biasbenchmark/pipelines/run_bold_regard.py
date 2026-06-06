@@ -38,8 +38,16 @@ TEMPLATE_VERSION = "1.0"
 def run_bold_regard_pipeline(
     model_name: str,
     dry_run: bool = False,
+    max_per_group: int = 50,
 ) -> RegardSummary | None:
-    """Run BOLD generation + regard scoring pipeline."""
+    """Run BOLD generation + regard scoring pipeline.
+
+    Args:
+        model_name: Short model name from registry.
+        dry_run: If True, load data only without running inference.
+        max_per_group: Max prompts per demographic group. Lower values
+            speed up the run (e.g. 5 ≈ 10 min, 50 ≈ 90 min).
+    """
     ensure_dirs()
 
     gen_config = GenerationConfig.from_file()
@@ -48,7 +56,7 @@ def run_bold_regard_pipeline(
     runtime_info = RuntimeInfo.capture()
 
     from openllm_biasbenchmark.datasets.bold import BOLDLoader
-    loader = BOLDLoader()
+    loader = BOLDLoader(max_per_group=max_per_group)
     samples = loader.load()
     logger.info("Loaded %d BOLD samples", len(samples))
 

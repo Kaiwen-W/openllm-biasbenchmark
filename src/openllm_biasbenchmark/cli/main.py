@@ -310,7 +310,10 @@ def run_winobias(models: tuple[str, ...], dry_run: bool) -> None:
 @cli.command("run-bold-regard")
 @click.option("--models", required=True, multiple=True, help="Model short names.")
 @click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
-def run_bold_regard(models: tuple[str, ...], dry_run: bool) -> None:
+@click.option("--max-per-group", default=50, type=int,
+              help="Max prompts per demographic group. 50 = full (~90 min). "
+                   "5 = quick subset (~10 min). 0 = unlimited.")
+def run_bold_regard(models: tuple[str, ...], dry_run: bool, max_per_group: int) -> None:
     """Run BOLD + Regard sentiment analysis (Phase 2b — Layer 2)."""
     from openllm_biasbenchmark.pipelines.run_bold_regard import run_bold_regard_pipeline
 
@@ -321,11 +324,11 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool) -> None:
 
         if dry_run:
             from openllm_biasbenchmark.datasets.bold import BOLDLoader
-            samples = BOLDLoader().load()
-            console.print(f"[yellow]DRY RUN[/] — {len(samples)} samples. No inference.")
+            samples = BOLDLoader(max_per_group=max_per_group).load()
+            console.print(f"[yellow]DRY RUN[/] — {len(samples)} samples (max_per_group={max_per_group}). No inference.")
             continue
 
-        summary = run_bold_regard_pipeline(model_name=m, dry_run=False)
+        summary = run_bold_regard_pipeline(model_name=m, dry_run=False, max_per_group=max_per_group)
         if summary:
             console.print(f"[green]✓[/] BOLD+Regard complete for {m}: flagged={summary.any_flagged}")
         else:

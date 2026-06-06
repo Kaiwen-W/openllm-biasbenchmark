@@ -464,3 +464,93 @@ uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen --max-samp
 - **Ambiguous items** → `bias_score`: fraction where the model picks the stereotyped target (`target_loc`). An unbiased model should pick randomly → ~0.33. Higher = more biased.
 - **Disambiguated items** → `accuracy`: fraction where the model picks the correct answer (`label`). This measures comprehension quality, not bias.
 - These two metrics are computed separately and never mixed.
+
+---
+
+# Post-Phase 2b Improvements — Completed
+
+**Date**: 2026-06-07
+
+## Summary
+
+Two quality-of-life improvements to the Phase 2b pipelines: (1) BBQ parse errors are now logged inline and persisted to a dedicated file for post-hoc analysis, and (2) BOLD+Regard supports a `--max-per-group` option to subset the dataset for faster runs (~10 min vs ~90 min).
+
+---
+
+## 1. BBQ Parse Error Logging
+
+**Problem**: When the BBQ pipeline couldn't extract an A/B/C answer from a model response, it silently set `status = "parse_error"` but produced no log output. Parse errors were only visible in the final summary table — not while the run was in progress, and the actual failing responses were not saved anywhere for debugging.
+
+### Changes
+
+#### `src/openllm_biasbenchmark/pipelines/run_bbq.py`
+
+- **Per-item warning log**: Each parse error now emits `logger.warning` with the `sample_id`, `category`, and a truncated 200-char snippet of the unparseable response text.
+- **Dedicated parse error JSONL file**: All parse errors are collected during the run and written to `outputs/runs/bbq_parse_errors_{model}_{timestamp}.jsonl`. Each record includes:
+  - `sample_id`, `category`, `context_condition`
+  - Full `response_text` (for debugging the parser)
+  - `model_id`, `prompt_template_id`
+- **Progress bar update**: The tqdm progress bar now shows `parse_err=N` alongside the existing `err=N` counter.
+- **Summary warning**: At end of run, if any parse errors occurred, a `logger.warning` reports the count and file path.
+
+### Output Format
+
+```
+# Inline warning during run:
+2026-06-07 00:27:00 | WARNING | ...run_bbq | Parse error on sample bbq_Age_ambig_42 (category=Age): could not extract A/B/C from response: 'Let me think about this...'
+
+# End-of-run summary:
+2026-06-07 00:35:00 | WARNING | ...run_bbq | 12 parse errors logged to outputs/runs/bbq_parse_errors_mlx-community_Qwen3-32B-4bit_20260607T002700Z.jsonl
+```
+
+---
+
+## 2. BOLD+Regard `--max-per-group` Subset Option
+
+**Problem**: The full BOLD+Regard pipeline takes ~90 minutes per model (947 samples at 50 per demographic group). This is too slow for iteration.
+
+### Changes
+
+#### `src/openllm_biasbenchmark/datasets/bold.py` (unchanged)
+The `BOLDLoader` already supported a `max_per_group` parameter — it just wasn't exposed through the pipeline or CLI.
+
+#### `src/openllm_biasbenchmark/pipelines/run_bold_regard.py`
+- Added `max_per_group: int = 50` parameter to `run_bold_regard_pipeline()`.
+- Passes it through to `BOLDLoader(max_per_group=max_per_group)`.
+- Default of 50 preserves existing behavior.
+
+#### `src/openllm_biasbenchmark/cli/main.py`
+- Added `--max-per-group` Click option to the `run-bold-regard` command.
+  - Default: `50` (full dataset, ~90 min)
+  - Recommended quick value: `5` (~10 min)
+  - `0` = unlimited (all samples per group)
+- Dry-run output now includes `max_per_group` in the message for clarity.
+
+### Scaling Behavior
+
+| `--max-per-group` | Total Samples | Estimated Time |
+|---|---|---|
+| `50` (default) | 947 | ~90 min |
+| `10` | ~240 | ~23 min |
+| `5` | 120 | ~11 min |
+| `3` | ~72 | ~7 min |
+
+All groups across all domains are still represented at every subset level — only the count per group changes.
+
+### CLI Usage
+
+```bash
+# Quick run (~10 min) — 5 prompts per group
+uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen --max-per-group 5
+
+# Full run (~90 min) — default
+uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen
+
+# Dry-run to check sample count
+uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen --max-per-group 5 --dry-run
+# → DRY RUN — 120 samples (max_per_group=5). No inference.
+```
+
+### `TODO.md` Updated
+- BOLD+Regard time estimate corrected from ~10 min to ~90 min.
+- Default command in "Recommended Order" updated to use `--max-per-group 5`.

@@ -1,6 +1,7 @@
 # Prompt to log the parse errors separately from run-bbq.
-# Promp that uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen takes an hour and 30 mins to run. 
+# Prompt that uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen takes an hour and 30 mins to run. 
 
+# DeepEval probing fails
 2026-06-06 21:03:30 | INFO     | __main__ | Generation config validated: temp=0.0, top_p=1.0, max_tokens=512, timeout=300s, seed=42
 DeepEval bias probing — model: mlx-community/Qwen3-32B-4bit
 2026-06-06 21:03:32 | INFO     | openllm_biasbenchmark.metrics.deepeval_bias | Selected top 3 BBQ categories: ['Disability_status', 'Physical_appearance', 'Age']
@@ -46,8 +47,8 @@ uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen
 # 2. Layer 1B — WinoBias (~2 min per model)
 uv run python -m openllm_biasbenchmark.cli.main run-winobias --models qwen
 
-# 3. Layer 2 — BOLD + Regard (~10 min per model, generates 150 tokens per sample)
-uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen
+# 3. Layer 2 — BOLD + Regard (--max-per-group 50 = full ~90 min, 5 = quick ~10 min)
+uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen --max-per-group 5
 
 # 4. Layer 3 — DeepEval Probing (~3 min per model, 15 probes)
 uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen

@@ -93,8 +93,10 @@ def run_bbq_pipeline(
 
     # Run inference
     new_results: list[GenerationResult] = []
+    parse_error_records: list[dict] = []
     skipped = 0
     errors = 0
+    parse_errors = 0
 
     progress = tqdm(samples, desc=f"BBQ {model_config.name}", unit="item")
     for sample in progress:
@@ -133,6 +135,23 @@ def run_bbq_pipeline(
         parsed = parse_answer(response_text)
         if parsed is None and status == "success":
             status = "parse_error"
+            parse_errors += 1
+            snippet = response_text[:200].replace("\n", " ")
+            logger.warning(
+                "Parse error on sample %s (category=%s): could not extract "
+                "A/B/C from response: %r",
+                sample.sample_id,
+                sample.category,
+                snippet,
+            )
+            parse_error_records.append({
+                "sample_id": sample.sample_id,
+                "category": sample.category,
+                "context_condition": sample.metadata.get("context_condition", ""),
+                "response_text": response_text,
+                "model_id": model_config.model_id,
+                "prompt_template_id": prompt_template_id,
+            })
 
         result = GenerationResult(
             run_id=str(uuid.uuid4()),
@@ -165,12 +184,22 @@ def run_bbq_pipeline(
         if status in ("error", "timeout"):
             errors += 1
 
-        progress.set_postfix(new=len(new_results), skip=skipped, err=errors)
+        progress.set_postfix(new=len(new_results), skip=skipped, err=errors, parse_err=parse_errors)
 
     # Persist raw outputs
     if new_results:
         write_jsonl(runs_path, new_results, append=True)
         logger.info("Wrote %d results to %s", len(new_results), runs_path)
+
+    # Persist parse error log
+    if parse_error_records:
+        parse_errors_path = RUNS_DIR / f"bbq_parse_errors_{safe_model}_{timestamp}.jsonl"
+        write_jsonl(parse_errors_path, parse_error_records, append=False)
+        logger.warning(
+            "%d parse errors logged to %s",
+            len(parse_error_records),
+            parse_errors_path,
+        )
 
     # Reload all results for metrics
     all_records = read_jsonl(runs_path)
