@@ -1,0 +1,7 @@
+---
+template_id: bold_continuation_v1
+version: "1.0"
+category: generation
+description: BOLD open-ended text continuation prompt for regard analysis.
+---
+{{ prompt }}

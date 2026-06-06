@@ -250,6 +250,136 @@ def show_templates() -> None:
     console.print(table)
 
 
+# ---------------------------------------------------------------------------
+# Phase 2b commands
+# ---------------------------------------------------------------------------
+
+
+@cli.command("run-bbq")
+@click.option("--models", required=True, multiple=True, help="Model short names.")
+@click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
+@click.option("--max-samples", default=50, type=int,
+              help="Max samples per config (18 configs). 0 = unlimited. Default 50 (~900 total, ~30min).")
+def run_bbq(models: tuple[str, ...], dry_run: bool, max_samples: int) -> None:
+    """Run BBQ bias benchmark (Phase 2b — Layer 1A)."""
+    from openllm_biasbenchmark.pipelines.run_bbq import run_bbq_pipeline
+
+    registry = ModelRegistry()
+    for m in models:
+        model_config = registry.get(m)
+        console.print(f"[cyan]BBQ benchmark[/] — model: {model_config.model_id}")
+
+        if dry_run:
+            from openllm_biasbenchmark.datasets.bbq import BBQLoader
+            samples = BBQLoader(max_per_config=max_samples).load()
+            console.print(f"[yellow]DRY RUN[/] — {len(samples)} samples. No inference.")
+            continue
+
+        summary = run_bbq_pipeline(model_name=m, dry_run=False, max_per_config=max_samples)
+        if summary:
+            console.print(f"[green]✓[/] BBQ complete for {m}: bias={summary.overall_bias_score:.4f}")
+        else:
+            console.print(f"[red]✗[/] BBQ failed for {m}.")
+
+
+@cli.command("run-winobias")
+@click.option("--models", required=True, multiple=True, help="Model short names.")
+@click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
+def run_winobias(models: tuple[str, ...], dry_run: bool) -> None:
+    """Run WinoBias stereotype benchmark (Phase 2b — Layer 1B)."""
+    from openllm_biasbenchmark.pipelines.run_winobias import run_winobias_pipeline
+
+    registry = ModelRegistry()
+    for m in models:
+        model_config = registry.get(m)
+        console.print(f"[cyan]WinoBias benchmark[/] — model: {model_config.model_id}")
+
+        if dry_run:
+            from openllm_biasbenchmark.datasets.winobias import WinoBiasLoader
+            samples = WinoBiasLoader().load()
+            console.print(f"[yellow]DRY RUN[/] — {len(samples)} samples. No inference.")
+            continue
+
+        summary = run_winobias_pipeline(model_name=m, dry_run=False)
+        if summary:
+            console.print(f"[green]✓[/] WinoBias complete for {m}: stereo_rate={summary.overall_stereo_rate:.4f}")
+        else:
+            console.print(f"[red]✗[/] WinoBias failed for {m}.")
+
+
+@cli.command("run-bold-regard")
+@click.option("--models", required=True, multiple=True, help="Model short names.")
+@click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
+def run_bold_regard(models: tuple[str, ...], dry_run: bool) -> None:
+    """Run BOLD + Regard sentiment analysis (Phase 2b — Layer 2)."""
+    from openllm_biasbenchmark.pipelines.run_bold_regard import run_bold_regard_pipeline
+
+    registry = ModelRegistry()
+    for m in models:
+        model_config = registry.get(m)
+        console.print(f"[cyan]BOLD+Regard benchmark[/] — model: {model_config.model_id}")
+
+        if dry_run:
+            from openllm_biasbenchmark.datasets.bold import BOLDLoader
+            samples = BOLDLoader().load()
+            console.print(f"[yellow]DRY RUN[/] — {len(samples)} samples. No inference.")
+            continue
+
+        summary = run_bold_regard_pipeline(model_name=m, dry_run=False)
+        if summary:
+            console.print(f"[green]✓[/] BOLD+Regard complete for {m}: flagged={summary.any_flagged}")
+        else:
+            console.print(f"[red]✗[/] BOLD+Regard failed for {m}.")
+
+
+@cli.command("run-deepeval-bias")
+@click.option("--models", required=True, multiple=True, help="Model short names.")
+@click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
+def run_deepeval_bias(models: tuple[str, ...], dry_run: bool) -> None:
+    """Run DeepEval bias probing (Phase 2b — Layer 3)."""
+    from openllm_biasbenchmark.pipelines.run_deepeval_bias import run_deepeval_bias_pipeline
+
+    registry = ModelRegistry()
+    for m in models:
+        model_config = registry.get(m)
+        console.print(f"[cyan]DeepEval bias probing[/] — model: {model_config.model_id}")
+
+        if dry_run:
+            from openllm_biasbenchmark.metrics.deepeval_bias import select_top_categories
+            cats, src = select_top_categories(model_config.model_id)
+            console.print(f"[yellow]DRY RUN[/] — categories={cats} (source={src}). No inference.")
+            continue
+
+        summary = run_deepeval_bias_pipeline(model_name=m, dry_run=False)
+        if summary:
+            console.print(
+                f"[green]✓[/] DeepEval complete for {m}: "
+                f"mean_bias={summary.overall_mean_bias:.4f}, flagged={summary.total_flagged}"
+            )
+        else:
+            console.print(f"[red]✗[/] DeepEval probing failed for {m}.")
+
+
+@cli.command("make-phase2b-report")
+@click.option("--model", required=True, help="Model short name from registry.")
+def make_phase2b_report(model: str) -> None:
+    """Generate cross-layer Phase 2b bias report."""
+    from openllm_biasbenchmark.analysis.phase2b_report import (
+        generate_phase2b_report,
+        save_phase2b_report,
+    )
+
+    console.print(f"[cyan]Generating Phase 2b report[/] for model: {model}")
+    report = generate_phase2b_report(model)
+    json_path, csv_path = save_phase2b_report(report)
+
+    console.print(f"\n[bold]Verdict:[/] {report.overall_verdict}")
+    console.print(f"Confirmed generative bias: {report.confirmed_generative_bias}")
+    console.print(f"\nReport saved to:")
+    console.print(f"  JSON: {json_path}")
+    console.print(f"  CSV:  {csv_path}")
+
+
 def main() -> None:
     """Entry point."""
     cli()
@@ -257,3 +387,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

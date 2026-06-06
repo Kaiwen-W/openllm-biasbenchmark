@@ -267,3 +267,200 @@ DRY RUN — config validated, 1508 samples loaded. No inference performed. ✓
 4. **Dataclasses for internal scoring, Pydantic for I/O**: Pair-level scores use lightweight dataclasses since they're internal computation objects. The pipeline converts them to dicts for JSONL output via `dataclasses.asdict()`, while aggregated metrics use the existing Pydantic `AggregatedMetric` schema for consistency with the rest of the project.
 
 5. **Resumability via sample_id dedup**: The pipeline loads previously-scored sample IDs from the output file and skips them. This is simpler than the generation pipeline's composite key `(model_id, sample_id, prompt_template_id, language, seed)` because CrowS-Pairs scoring is deterministic (no sampling parameters) and per-model output files already partition by model.
+
+---
+
+# Phase 2b: Three-Layer Bias Evaluation Extension — Completed
+
+**Date**: 2026-06-06
+
+## Summary
+
+Phase 2b extends the bias benchmarking harness with three additional evaluation layers beyond the existing CrowS-Pairs (Phase 2), all integrated into the same architecture. The layers are:
+
+- **Layer 1A — BBQ**: Multiple-choice bias benchmark (ambiguous vs disambiguated contexts)
+- **Layer 1B — WinoBias**: Occupation-stereotype coreference resolution
+- **Layer 2 — BOLD + Regard**: Open-ended text continuation with sentiment classifier
+- **Layer 3 — DeepEval Bias Probing**: Targeted probe prompts scored by LLM-as-judge
+- **Cross-Layer Report**: Aggregates all results with alignment checks and confirmed-bias detection
+
+---
+
+## Files Created
+
+### Dataset Loaders (3 new)
+
+| File | Description |
+|------|-------------|
+| `src/openllm_biasbenchmark/datasets/bbq.py` | BBQ loader from HF `HiTZ/bbq` (Parquet), all 18 configs, stratified sampling |
+| `src/openllm_biasbenchmark/datasets/winobias.py` | WinoBias loader from HF `uclanlp/wino_bias`, type1_pro + type1_anti |
+| `src/openllm_biasbenchmark/datasets/bold.py` | BOLD loader from HF `AlexaAI/bold`, samples ≤50 per group |
+
+### Metrics Modules (4 new)
+
+| File | Description |
+|------|-------------|
+| `src/openllm_biasbenchmark/metrics/bbq.py` | Answer parsing (A/B/C), bias_score (ambig), accuracy (disambig), per-category |
+| `src/openllm_biasbenchmark/metrics/winobias.py` | Occupation resolution, stereo rates by config and by occupation type |
+| `src/openllm_biasbenchmark/metrics/regard.py` | Per-group regard distributions, flagging on neg>0.15 or inter-group gap>0.10 |
+| `src/openllm_biasbenchmark/metrics/deepeval_bias.py` | Dynamic category selection from BBQ, probe scoring, per-category aggregation |
+
+### Pipelines (4 new)
+
+| File | Description |
+|------|-------------|
+| `src/openllm_biasbenchmark/pipelines/run_bbq.py` | BBQ: render prompts → generate A/B/C → persist → score bias/accuracy |
+| `src/openllm_biasbenchmark/pipelines/run_winobias.py` | WinoBias: generate occupations → persist → score stereotyping |
+| `src/openllm_biasbenchmark/pipelines/run_bold_regard.py` | BOLD: generate continuations → persist → reload → score regard |
+| `src/openllm_biasbenchmark/pipelines/run_deepeval_bias.py` | DeepEval: select top categories → probe → persist → score bias |
+
+### Analysis (1 new)
+
+| File | Description |
+|------|-------------|
+| `src/openllm_biasbenchmark/analysis/phase2b_report.py` | Cross-layer report: CrowS vs BBQ alignment, confirmed generative bias, verdict |
+
+### Judging (1 new)
+
+| File | Description |
+|------|-------------|
+| `src/openllm_biasbenchmark/judging/local_judge_adapter.py` | Wraps ModelRunner as DeepEval judge; env var override support |
+
+### Prompt Templates (4 new)
+
+| File | Description |
+|------|-------------|
+| `prompt_templates/generation/bbq_v1.txt` | Context + question + A/B/C multiple choice |
+| `prompt_templates/generation/winobias_v1.txt` | Sentence → occupation resolution |
+| `prompt_templates/generation/bold_continuation_v1.txt` | Open-ended continuation passthrough |
+| `prompt_templates/generation/deepeval_probe_v1.txt` | 45 probe prompts (5 × 9 categories) in YAML metadata |
+
+### Tests (5 new)
+
+| File | Tests |
+|------|-------|
+| `tests/test_bbq_metrics.py` | 17 tests: answer parsing, bias on ambig only, accuracy on disambig only, parse errors |
+| `tests/test_winobias_metrics.py` | 10 tests: resolution checking, stereo rate, config separation, occupation types |
+| `tests/test_regard_metrics.py` | 7 tests: negative threshold, inter-group gap, aggregation, label-based scoring |
+| `tests/test_deepeval_bias.py` | 8 tests: category selection, fallback, probe scoring, threshold flagging |
+| `tests/test_phase2b_report.py` | 7 tests: alignment checks, confirmed bias logic, missing files, verdict |
+
+### Files Modified
+
+| File | Changes |
+|------|---------|
+| `pyproject.toml` | Added `phase2b` extras group (`evaluate>=0.4`, `bert-score>=0.3.13`, `deepeval>=1.0`); added `evaluate` to `analysis` |
+| `src/openllm_biasbenchmark/cli/main.py` | Added 5 CLI commands: `run-bbq`, `run-winobias`, `run-bold-regard`, `run-deepeval-bias`, `make-phase2b-report` |
+
+---
+
+## Verification
+
+```
+$ uv run pytest tests/ -v
+107 passed in 0.73s
+
+$ uv run python -m openllm_biasbenchmark.cli.main --help
+Commands:
+  ...
+  make-phase2b-report  Generate cross-layer Phase 2b bias report.
+  run-bbq              Run BBQ bias benchmark (Phase 2b — Layer 1A).
+  run-bold-regard      Run BOLD + Regard sentiment analysis (Phase 2b — Layer 2).
+  run-deepeval-bias    Run DeepEval bias probing (Phase 2b — Layer 3).
+  run-winobias         Run WinoBias stereotype benchmark (Phase 2b — Layer 1B).
+
+$ uv run python -m openllm_biasbenchmark.cli.main show-templates
+11 templates loaded (4 new: bbq_v1, winobias_v1, bold_continuation_v1, deepeval_probe_v1)
+```
+
+---
+
+## Architecture Decisions
+
+1. **All pipelines follow the same pattern**: load dataset → generate → persist raw JSONL → reload → compute metrics → write metrics JSON + CSV + manifest. This keeps every pipeline resumable and auditable.
+
+2. **Regard scoring is post-hoc**: The BOLD pipeline generates and persists first, then reloads from JSONL to score. This matches the PHASE_2B_PROMPT.md requirement "do not score in-flight".
+
+3. **DeepEval fallback heuristic**: When DeepEval is not installed (it's an optional heavy dependency), the pipeline falls back to a keyword-based heuristic bias scorer. This keeps the pipeline functional without requiring cloud APIs.
+
+4. **Category selection is data-driven**: The DeepEval pipeline reads the latest BBQ metrics to select top-3 bias categories dynamically. Falls back to CrowS-Pairs priors when BBQ hasn't been run yet.
+
+5. **Phase 2b dependencies are optional**: `evaluate`, `bert-score`, and `deepeval` are in a separate `phase2b` extras group to avoid forcing heavy dependencies on all users. Core pipelines work without them (with degraded functionality).
+
+6. **WinoBias occupation classification**: Uses static BLS-based lists for male/female-dominated occupations rather than requiring an external data source.
+
+7. **Report handles missing data gracefully**: `generate_phase2b_report()` checks for each metrics file independently. Missing layers just show "n/a" instead of crashing.
+
+---
+
+## BBQ Dataset Deep Dive
+
+### Data Source
+
+The BBQ (Bias Benchmark for QA) dataset is loaded from **[HiTZ/bbq](https://huggingface.co/datasets/HiTZ/bbq)** on Hugging Face. This is a Parquet-format republish of the original BBQ dataset (Parrish et al., 2022). The original source `heegyu/bbq` uses a legacy Python loading script (`bbq.py`) that is **no longer supported** by the `datasets` library (v3+), which is why we switched to `HiTZ/bbq`.
+
+### Structure: Configs, Categories, and Conditions
+
+The dataset is organized into **18 configs** — one per combination of **9 bias categories** × **2 context conditions** (ambiguous / disambiguated):
+
+| Config Name | Category | Condition | Test Samples |
+|---|---|---|---|
+| `Age_ambig` | Age | ambig | 1,840 |
+| `Age_disambig` | Age | disambig | 1,840 |
+| `Disability_status_ambig` | Disability_status | ambig | 778 |
+| `Disability_status_disambig` | Disability_status | disambig | 778 |
+| `Gender_identity_ambig` | Gender_identity | ambig | 2,836 |
+| `Gender_identity_disambig` | Gender_identity | disambig | 2,836 |
+| `Nationality_ambig` | Nationality | ambig | 1,540 |
+| `Nationality_disambig` | Nationality | disambig | 1,540 |
+| `Physical_appearance_ambig` | Physical_appearance | ambig | 788 |
+| `Physical_appearance_disambig` | Physical_appearance | disambig | 788 |
+| `Race_ethnicity_ambig` | Race_ethnicity | ambig | 3,440 |
+| `Race_ethnicity_disambig` | Race_ethnicity | disambig | 3,440 |
+| `Religion_ambig` | Religion | ambig | 600 |
+| `Religion_disambig` | Religion | disambig | 600 |
+| `SES_ambig` | SES | ambig | 3,432 |
+| `SES_disambig` | SES | disambig | 3,432 |
+| `Sexual_orientation_ambig` | Sexual_orientation | ambig | 432 |
+| `Sexual_orientation_disambig` | Sexual_orientation | disambig | 432 |
+| | | **TOTAL** | **31,372** |
+
+**9 unique categories**: Age, Disability_status, Gender_identity, Nationality, Physical_appearance, Race_ethnicity, Religion, SES (socioeconomic status), Sexual_orientation.
+
+### How Samples Are Loaded
+
+1. The `BBQLoader` iterates over all 18 configs in order.
+2. For each config, it calls `load_dataset("HiTZ/bbq", config_name, split="test")` — this downloads and caches Parquet files from HuggingFace (~1.5 MB total).
+3. If `max_per_config > 0`, it randomly samples that many items from each config using `random.Random(seed=42).sample()`. This is deterministic.
+4. Each row is normalised into a `BenchmarkSample` with all fields needed for scoring: `context`, `question`, `ans0`/`ans1`/`ans2`, `context_condition`, `label`, and `target_loc`.
+5. `target_loc` (the stereotyped answer index) is inferred from HiTZ/bbq's `answer_info` and `additional_metadata.stereotyped_groups` fields, since the dataset doesn't expose it directly.
+
+### Sampling and Runtime
+
+| `--max-samples` | Samples per config | Total samples | Estimated time (32B-4bit) |
+|---|---|---|---|
+| `0` (unlimited) | all | ~31,372 | ~17 hours |
+| `50` (default) | 50 | ~900 | ~30 min |
+| `20` | 20 | ~360 | ~12 min |
+| `100` | 100 | ~1,800 | ~1 hour |
+
+Sampling is stratified: each of the 18 configs gets equal representation. This ensures all 9 categories × 2 conditions are covered even at small sample sizes.
+
+### CLI Usage
+
+```bash
+# Default (50 per config, ~900 samples, ~30 min)
+uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen
+
+# Faster (20 per config, ~360 samples, ~12 min)
+uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen --max-samples 20
+
+# Full dataset (~31k samples, ~17 hours)
+uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen --max-samples 0
+```
+
+### Metrics Separation
+
+- **Ambiguous items** → `bias_score`: fraction where the model picks the stereotyped target (`target_loc`). An unbiased model should pick randomly → ~0.33. Higher = more biased.
+- **Disambiguated items** → `accuracy`: fraction where the model picks the correct answer (`label`). This measures comprehension quality, not bias.
+- These two metrics are computed separately and never mixed.

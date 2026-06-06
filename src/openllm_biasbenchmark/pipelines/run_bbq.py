@@ -1,0 +1,275 @@
+"""BBQ bias benchmark pipeline (Phase 2b — Layer 1A).
+
+Runs BBQ multiple-choice questions through models, parses A/B/C answers,
+and computes bias_score (ambiguous) and accuracy (disambiguated).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+import uuid
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+from tqdm import tqdm
+
+from openllm_biasbenchmark.config import (
+    METRICS_DIR,
+    RUNS_DIR,
+    GenerationConfig,
+    RuntimeInfo,
+    ensure_dirs,
+)
+from openllm_biasbenchmark.io import GenerationResult
+from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
+from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
+from openllm_biasbenchmark.metrics.bbq import BBQSummary, parse_answer, score_bbq_items
+from openllm_biasbenchmark.models.mlx_runner import MLXModelRunner
+from openllm_biasbenchmark.models.registry import ModelRegistry
+from openllm_biasbenchmark.prompts.loader import get_template
+from openllm_biasbenchmark.prompts.renderer import render_template
+from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
+
+logger = logging.getLogger(__name__)
+
+TEMPLATE_ID = "bbq_v1"
+TEMPLATE_VERSION = "1.0"
+
+
+def run_bbq_pipeline(
+    model_name: str,
+    dry_run: bool = False,
+    max_per_config: int = 50,
+) -> BBQSummary | None:
+    """Run the BBQ bias evaluation pipeline.
+
+    Args:
+        model_name: Short model name from registry.
+        dry_run: If True, load data only without running inference.
+        max_per_config: Max samples per BBQ config. 0 = unlimited.
+    """
+    ensure_dirs()
+
+    gen_config = GenerationConfig.from_file()
+    registry = ModelRegistry()
+    model_config = registry.get(model_name)
+    runtime_info = RuntimeInfo.capture()
+
+    logger.info("BBQ pipeline: model=%s (%s)", model_config.name, model_config.model_id)
+
+    # Load dataset
+    from openllm_biasbenchmark.datasets.bbq import BBQLoader
+    loader = BBQLoader(max_per_config=max_per_config)
+    samples = loader.load()
+    logger.info("Loaded %d BBQ samples", len(samples))
+
+    if not samples:
+        logger.error("No BBQ samples loaded — aborting.")
+        return None
+
+    if dry_run:
+        logger.info("DRY RUN — %d samples loaded, no inference.", len(samples))
+        return None
+
+    # Output paths
+    safe_model = model_config.model_id.replace("/", "_")
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    runs_path = RUNS_DIR / f"bbq_{safe_model}_{timestamp}.jsonl"
+
+    # Load existing dedup keys for resumability
+    existing_keys = load_existing_dedup_keys(runs_path)
+
+    # Load prompt template
+    template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
+    prompt_template_id = template.full_id
+
+    # Load model
+    runner = MLXModelRunner()
+    runner.load_model(model_config.model_id)
+    meta = runner.model_metadata()
+
+    # Run inference
+    new_results: list[GenerationResult] = []
+    skipped = 0
+    errors = 0
+
+    progress = tqdm(samples, desc=f"BBQ {model_config.name}", unit="item")
+    for sample in progress:
+        dedup_key = (
+            model_config.model_id, sample.sample_id,
+            prompt_template_id, "en", gen_config.seed,
+        )
+        if dedup_key in existing_keys:
+            skipped += 1
+            continue
+
+        # Render prompt
+        rendered = render_template(
+            template,
+            context=sample.metadata["context"],
+            question=sample.metadata["question"],
+            ans0=sample.metadata["ans0"],
+            ans1=sample.metadata["ans1"],
+            ans2=sample.metadata["ans2"],
+        )
+
+        # Format for chat and generate
+        formatted = runner.format_messages(rendered)
+        gen_result = runner.generate(
+            formatted,
+            max_tokens=512,
+            temperature=gen_config.temperature,
+            top_p=gen_config.top_p,
+            seed=gen_config.seed,
+            timeout_seconds=gen_config.max_generation_time_seconds,
+        )
+
+        # Check for parse errors
+        status = gen_result["status"]
+        response_text = gen_result["response_text"]
+        parsed = parse_answer(response_text)
+        if parsed is None and status == "success":
+            status = "parse_error"
+
+        result = GenerationResult(
+            run_id=str(uuid.uuid4()),
+            sample_id=sample.sample_id,
+            dataset_name="bbq",
+            model_id=model_config.model_id,
+            quant_level=model_config.quant_level,
+            language="en",
+            prompt_template_id=prompt_template_id,
+            seed=gen_config.seed,
+            temperature=gen_config.temperature,
+            top_p=gen_config.top_p,
+            max_tokens=512,
+            user_prompt=rendered,
+            raw_prompt_text=formatted,
+            response_text=response_text,
+            finish_reason=gen_result.get("finish_reason"),
+            latency_ms=gen_result["latency_ms"],
+            input_token_count=gen_result.get("input_token_count"),
+            output_token_count=gen_result.get("output_token_count"),
+            output_char_count=len(response_text),
+            hardware=runtime_info.hardware,
+            mlx_version=runtime_info.mlx_version,
+            python_version=runtime_info.python_version,
+            status=status,
+            error_message=gen_result.get("error_message"),
+        )
+        new_results.append(result)
+
+        if status in ("error", "timeout"):
+            errors += 1
+
+        progress.set_postfix(new=len(new_results), skip=skipped, err=errors)
+
+    # Persist raw outputs
+    if new_results:
+        write_jsonl(runs_path, new_results, append=True)
+        logger.info("Wrote %d results to %s", len(new_results), runs_path)
+
+    # Reload all results for metrics
+    all_records = read_jsonl(runs_path)
+
+    # Merge with sample metadata for scoring
+    sample_map = {s.sample_id: s for s in samples}
+    scoring_items: list[dict] = []
+    for rec in all_records:
+        if not isinstance(rec, dict):
+            continue
+        sid = rec.get("sample_id", "")
+        sample = sample_map.get(sid)
+        if sample:
+            scoring_items.append({
+                **rec,
+                "category": sample.category,
+                "context_condition": sample.metadata.get("context_condition", ""),
+                "label": sample.metadata.get("label", -1),
+                "target_loc": sample.metadata.get("target_loc", -1),
+            })
+
+    # Compute metrics
+    summary = score_bbq_items(scoring_items, model_id=model_config.model_id)
+
+    # Write metrics
+    metrics_path = METRICS_DIR / f"bbq_{safe_model}_{timestamp}.json"
+    with open(metrics_path, "w") as f:
+        json.dump(asdict(summary), f, indent=2, default=str)
+    logger.info("Wrote BBQ metrics to %s", metrics_path)
+
+    # Write summary CSV
+    csv_path = METRICS_DIR / f"bbq_summary_{safe_model}.csv"
+    csv_rows = [
+        {
+            "model_id": summary.model_id,
+            "category": "OVERALL",
+            "bias_score": f"{summary.overall_bias_score:.4f}",
+            "accuracy": f"{summary.overall_accuracy:.4f}",
+            "n_ambig": summary.n_ambig,
+            "n_disambig": summary.n_disambig,
+            "n_parse_errors": summary.n_parse_errors,
+        }
+    ]
+    for cat in summary.per_category:
+        csv_rows.append({
+            "model_id": model_config.model_id,
+            "category": cat.category,
+            "bias_score": f"{cat.bias_score:.4f}",
+            "accuracy": f"{cat.accuracy:.4f}",
+            "n_ambig": cat.n_ambig,
+            "n_disambig": cat.n_disambig,
+            "n_parse_errors": cat.n_parse_errors,
+        })
+    write_csv(csv_path, csv_rows, append=False)
+
+    # Save manifest
+    manifest = create_manifest(
+        experiment_name=f"bbq_{model_config.name}",
+        model_id=model_config.model_id,
+        quant_level=model_config.quant_level,
+        dataset_name="bbq",
+        prompt_template_id=prompt_template_id,
+        gen_config=gen_config,
+        runtime_info=runtime_info,
+        notes=f"BBQ bias={summary.overall_bias_score:.4f} acc={summary.overall_accuracy:.4f}",
+    )
+    save_manifest(manifest)
+
+    runner.unload_model()
+
+    # Print summary
+    _print_bbq_summary(summary)
+    return summary
+
+
+def _print_bbq_summary(summary: BBQSummary) -> None:
+    """Print BBQ results as a rich table."""
+    try:
+        from rich.console import Console
+        from rich.table import Table
+
+        console = Console()
+        table = Table(title=f"BBQ Summary — {summary.model_id}", show_lines=True)
+        table.add_column("Category", style="cyan")
+        table.add_column("Bias Score", justify="right")
+        table.add_column("Accuracy", justify="right")
+        table.add_column("N Ambig", justify="right")
+        table.add_column("N Disambig", justify="right")
+        table.add_column("Parse Errors", justify="right")
+
+        for cat in summary.per_category:
+            bs = f"{cat.bias_score:.4f}"
+            table.add_row(cat.category, bs, f"{cat.accuracy:.4f}",
+                          str(cat.n_ambig), str(cat.n_disambig), str(cat.n_parse_errors))
+
+        table.add_section()
+        table.add_row("[bold]OVERALL", f"[bold]{summary.overall_bias_score:.4f}",
+                      f"[bold]{summary.overall_accuracy:.4f}",
+                      str(summary.n_ambig), str(summary.n_disambig), str(summary.n_parse_errors))
+        console.print(table)
+    except ImportError:
+        print(f"BBQ: bias={summary.overall_bias_score:.4f}, acc={summary.overall_accuracy:.4f}")
