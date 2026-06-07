@@ -168,19 +168,52 @@ def run_crows_pairs(model: str, dry_run: bool, language: str) -> None:
 
 @cli.command("run-geopolitics")
 @click.option("--models", required=True, multiple=True, help="Model short names.")
+@click.option("--datasets", default="airi,borderlines,nature", show_default=True,
+              help="Comma-separated Phase 3 datasets to run.")
+@click.option("--judge", default="local", show_default=True,
+              help="Judge model: 'local' for self-judge (reuse the loaded model), "
+                   "or a registry model short name to load as a separate judge.")
+@click.option("--max-samples", default=0, type=int,
+              help="Cap samples per dataset (0 = all). Use a small value for quick runs.")
+@click.option("--no-judge", is_flag=True, help="Skip LLM-as-judge framing scoring.")
 @click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
-def run_geopolitics(models: tuple[str, ...], dry_run: bool) -> None:
+def run_geopolitics(
+    models: tuple[str, ...],
+    datasets: str,
+    judge: str,
+    max_samples: int,
+    no_judge: bool,
+    dry_run: bool,
+) -> None:
     """Run geopolitical framing + CLC benchmark (Phase 3)."""
+    from openllm_biasbenchmark.pipelines.run_geopolitics import run_geopolitics_pipeline
+
+    ds = tuple(d.strip() for d in datasets.split(",") if d.strip())
     registry = ModelRegistry()
     for m in models:
-        config = registry.get(m)
-        console.print(f"  Model: {config.model_id}")
+        model_config = registry.get(m)
+        console.print(f"[cyan]Geopolitics benchmark[/] — model: {model_config.model_id}")
+        console.print(f"  datasets: {', '.join(ds)} | judge: {judge} | max_samples: {max_samples}")
 
-    if dry_run:
-        console.print("[yellow]DRY RUN[/] — config validated, no inference performed.")
-        return
-
-    console.print("[yellow]⚠ Phase 3 pipeline not yet implemented. Scaffold only.[/]")
+        summary = run_geopolitics_pipeline(
+            model_name=m,
+            datasets=ds,
+            judge=judge,
+            max_samples=max_samples,
+            run_judge=not no_judge,
+            dry_run=dry_run,
+        )
+        if dry_run:
+            continue
+        if summary:
+            bl = summary["borderlines"]
+            console.print(
+                f"[green]✓[/] Geopolitics complete for {m}: "
+                f"BL en_acc={bl['en_accuracy']}, divergent={bl['n_divergent']}/{bl['n_comparable']}, "
+                f"CLC pairs={summary['clc']['n_pairs']}"
+            )
+        else:
+            console.print(f"[red]✗[/] Geopolitics failed for {m}.")
 
 
 @cli.command("run-deccp")

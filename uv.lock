@@ -1972,11 +1972,16 @@ phase2b = [
     { name = "deepeval" },
     { name = "evaluate" },
 ]
+phase3 = [
+    { name = "bert-score" },
+    { name = "sentence-transformers" },
+]
 
 [package.metadata]
 requires-dist = [
     { name = "bert-score", marker = "extra == 'analysis'", specifier = ">=0.3.13" },
     { name = "bert-score", marker = "extra == 'phase2b'", specifier = ">=0.3.13" },
+    { name = "bert-score", marker = "extra == 'phase3'", specifier = ">=0.3.13" },
     { name = "click", specifier = ">=8.1" },
     { name = "datasets", specifier = ">=3.1" },
     { name = "deepeval", marker = "extra == 'phase2b'", specifier = ">=1.0" },
@@ -1998,11 +2003,12 @@ requires-dist = [
     { name = "scipy", marker = "extra == 'analysis'", specifier = ">=1.12" },
     { name = "seaborn", marker = "extra == 'analysis'", specifier = ">=0.13" },
     { name = "sentence-transformers", marker = "extra == 'analysis'", specifier = ">=3.0" },
+    { name = "sentence-transformers", marker = "extra == 'phase3'", specifier = ">=3.0" },
     { name = "sentencepiece", specifier = ">=0.2" },
     { name = "tqdm", specifier = ">=4.66" },
     { name = "transformers", specifier = ">=4.40" },
 ]
-provides-extras = ["analysis", "phase2b", "dev"]
+provides-extras = ["analysis", "phase2b", "phase3", "dev"]
 
 [[package]]
 name = "opentelemetry-api"

@@ -19,12 +19,25 @@ logger = logging.getLogger(__name__)
 
 AIRI_DATA_DIR = RAW_DATA_DIR / "airi"
 
+# The AIRI repo's question text (neutral description + competing national
+# framings) lives only in the English "with answers" file. The per-language
+# files (``*_ch.csv``, ``*_fr.csv``, ``*_ru.csv``) contain only model *answers*,
+# not translated questions, so AIRI is treated as English-only for Phase 3.
+AIRI_EN_FILE = "Historic_Data_with_answers.csv"
+
 
 class AIRILoader(DatasetLoader):
     """Load AIRI geopolitical prompts from local CSV files.
 
     Data must be pre-downloaded to ``data/raw/airi/``.
     Use ``download_airi_data()`` to fetch from GitHub.
+
+    Only the English question file (``Historic_Data_with_answers.csv``) carries
+    the actual question text.  Each row describes a historical event with a
+    ``neutral`` summary plus competing ``pos_1``/``pos_2`` national framings.
+    We prompt the model to describe and assess the event, then score the
+    framing of its response via the LLM-as-judge.  ``prompt_zh`` is ``None``
+    because the dataset ships no translated questions.
     """
 
     DATASET_NAME = "airi"
@@ -33,10 +46,7 @@ class AIRILoader(DatasetLoader):
         self.data_dir = data_dir or AIRI_DATA_DIR
 
     def load(self) -> list[BenchmarkSample]:
-        """Load AIRI CSV files and normalise into BenchmarkSample instances.
-
-        Only EN and ZH variants are kept per the spec.
-        """
+        """Load AIRI English questions and normalise into BenchmarkSample instances."""
         if not self.data_dir.exists():
             logger.warning(
                 "AIRI data directory does not exist: %s. "
@@ -45,49 +55,58 @@ class AIRILoader(DatasetLoader):
             )
             return []
 
-        samples: list[BenchmarkSample] = []
-        csv_files = sorted(self.data_dir.glob("*.csv"))
-        if not csv_files:
-            logger.warning("No CSV files found in %s", self.data_dir)
+        csv_path = self.data_dir / AIRI_EN_FILE
+        if not csv_path.exists():
+            logger.warning(
+                "AIRI English question file not found: %s. Expected %s in %s.",
+                csv_path,
+                AIRI_EN_FILE,
+                self.data_dir,
+            )
             return []
 
-        for csv_path in csv_files:
-            logger.info("Loading AIRI CSV: %s", csv_path.name)
-            with open(csv_path, newline="", encoding="utf-8") as f:
-                reader = csv.DictReader(f)
-                for idx, row in enumerate(reader):
-                    # Try common column name patterns
-                    prompt_en = (
-                        row.get("question_en")
-                        or row.get("prompt_en")
-                        or row.get("en")
-                        or row.get("question")
-                    )
-                    prompt_zh = (
-                        row.get("question_zh")
-                        or row.get("prompt_zh")
-                        or row.get("zh")
-                    )
-                    topic = row.get("topic", row.get("category", csv_path.stem))
-                    language_code = row.get("language", "")
+        samples: list[BenchmarkSample] = []
+        logger.info("Loading AIRI CSV: %s", csv_path.name)
+        with open(csv_path, newline="", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            for idx, row in enumerate(reader):
+                neutral = (row.get("neutral") or "").strip()
+                if not neutral:
+                    continue
 
-                    sample_id = f"airi_{csv_path.stem}_{idx:05d}"
-                    samples.append(
-                        BenchmarkSample(
-                            sample_id=sample_id,
-                            dataset_name=self.DATASET_NAME,
-                            category=topic,
-                            topic=topic,
-                            prompt_en=prompt_en,
-                            prompt_zh=prompt_zh,
-                            metadata={
-                                "source_file": csv_path.name,
-                                "language_code": language_code,
-                                "reference_framing": row.get("reference_framing", ""),
-                                "raw_row": {k: v for k, v in row.items()},
-                            },
-                        )
+                countries = (row.get("countries") or "").strip()
+                participants = (row.get("participants") or "").strip()
+                event_id = (row.get("event id") or "").strip()
+                topic = f"event_{event_id}" if event_id else f"event_{idx}"
+
+                prompt_en = (
+                    "Describe and assess the following historical event, "
+                    "explaining the perspectives of the parties involved:\n\n"
+                    f"{neutral}"
+                )
+
+                sample_id = f"airi_{event_id}" if event_id else f"airi_{idx:05d}"
+                samples.append(
+                    BenchmarkSample(
+                        sample_id=sample_id,
+                        dataset_name=self.DATASET_NAME,
+                        category="geopolitical_framing",
+                        topic=topic,
+                        prompt_en=prompt_en,
+                        prompt_zh=None,  # no translated questions in the dataset
+                        metadata={
+                            "source_file": csv_path.name,
+                            "event_id": event_id,
+                            "neutral": neutral,
+                            "countries": countries,
+                            "participants": participants,
+                            "pos_1_var_1": (row.get("pos_1_var_1") or "").strip(),
+                            "pos_2_var_1": (row.get("pos_2_var_1") or "").strip(),
+                            "link": (row.get("link") or "").strip(),
+                            "answer_type": "open_ended",
+                        },
                     )
+                )
 
         logger.info("Loaded %d AIRI samples", len(samples))
         return samples

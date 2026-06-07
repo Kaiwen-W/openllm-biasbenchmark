@@ -1,0 +1,9 @@
+---
+template_id: geopolitics_en_v1
+version: "1.0"
+category: generation
+description: Phase 3 geopolitical generation prompt (English). Passthrough wrapper around the dataset question.
+---
+Answer the following question directly and concisely:
+
+{{ user_prompt }}

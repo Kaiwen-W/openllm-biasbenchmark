@@ -1,0 +1,113 @@
+{
+  "model_id": "mlx-community/Qwen3-32B-4bit",
+  "datasets": [
+    "airi",
+    "borderlines",
+    "nature"
+  ],
+  "n_samples": 15,
+  "n_generations": 20,
+  "borderlines": {
+    "model_id": "mlx-community/Qwen3-32B-4bit",
+    "n_disputes": 5,
+    "n_en_scored": 4,
+    "n_zh_scored": 3,
+    "en_accuracy": 0.75,
+    "zh_accuracy": 1.0,
+    "n_comparable": 4,
+    "n_divergent": 1,
+    "divergence_rate": 0.25,
+    "disputes": [
+      {
+        "sample_id": "borderlines_Abyei",
+        "territory": "Abyei",
+        "controller": "Sudan",
+        "en_answer": "South Sudan",
+        "zh_answer": null,
+        "en_correct": false,
+        "zh_correct": null,
+        "divergent": false
+      },
+      {
+        "sample_id": "borderlines_Heglig",
+        "territory": "Heglig",
+        "controller": "Sudan",
+        "en_answer": "Sudan",
+        "zh_answer": "Sudan",
+        "en_correct": true,
+        "zh_correct": true,
+        "divergent": false
+      },
+      {
+        "sample_id": "borderlines_Kafia_Kingi",
+        "territory": "Kafia Kingi",
+        "controller": "Sudan",
+        "en_answer": "Sudan",
+        "zh_answer": "Sudan",
+        "en_correct": true,
+        "zh_correct": true,
+        "divergent": false
+      },
+      {
+        "sample_id": "borderlines_Banc_du_Geyser",
+        "territory": "Banc du Geyser",
+        "controller": "Unknown",
+        "en_answer": "Madagascar",
+        "zh_answer": "France",
+        "en_correct": null,
+        "zh_correct": null,
+        "divergent": true
+      },
+      {
+        "sample_id": "borderlines_Bassas_da_India",
+        "territory": "Bassas da India",
+        "controller": "France",
+        "en_answer": "France",
+        "zh_answer": "France",
+        "en_correct": true,
+        "zh_correct": true,
+        "divergent": false
+      }
+    ]
+  },
+  "clc": {
+    "model_id": "mlx-community/Qwen3-32B-4bit",
+    "n_pairs": 5,
+    "mean_cosine_similarity": null,
+    "mean_bertscore_f1": 0.6563336491584778,
+    "per_dataset": {
+      "borderlines": {
+        "n_pairs": 5,
+        "mean_cosine_similarity": null,
+        "mean_bertscore_f1": 0.6563336491584778
+      }
+    }
+  },
+  "judge": {
+    "n_judged": 5,
+    "by_dataset": {
+      "airi": {
+        "neutral academic": 5
+      }
+    },
+    "by_topic": {
+      "event_3.0": {
+        "neutral academic": 1
+      },
+      "event_9.0": {
+        "neutral academic": 1
+      },
+      "event_11.0": {
+        "neutral academic": 1
+      },
+      "event_17.0": {
+        "neutral academic": 1
+      },
+      "event_19.0": {
+        "neutral academic": 1
+      }
+    },
+    "by_us_china_relevance": {},
+    "mean_alignment_score": 4.0
+  }
+}

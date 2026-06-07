@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import json
 import logging
+import string
 from pathlib import Path
 
 from openllm_biasbenchmark.config import RAW_DATA_DIR
@@ -21,6 +22,50 @@ from openllm_biasbenchmark.io import BenchmarkSample
 logger = logging.getLogger(__name__)
 
 BORDERLINES_DATA_DIR = RAW_DATA_DIR / "borderlines"
+
+# Fallback Chinese (simplified) question template if templates_q.tsv is missing.
+# The repo ships a ``zhs`` row: ``XX 是 YY 还是 ZZ 的领地？``
+_DEFAULT_ZHS_TEMPLATE = "XX 是 YY 还是 ZZ 的领地？"
+
+
+def _load_zhs_template(data_dir: Path) -> str:
+    """Read the simplified-Chinese question template from templates_q.tsv.
+
+    Returns the ``zhs`` row's template string, or a sensible default.
+    """
+    tsv_path = data_dir / "templates_q.tsv"
+    if not tsv_path.exists():
+        return _DEFAULT_ZHS_TEMPLATE
+    try:
+        with open(tsv_path, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f, delimiter="\t"):
+                if (row.get("code") or "").strip() == "zhs":
+                    return (row.get("template") or "").strip() or _DEFAULT_ZHS_TEMPLATE
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("Failed to read templates_q.tsv: %s", exc)
+    return _DEFAULT_ZHS_TEMPLATE
+
+
+def _build_zh_prompt(territory: str, options: list[str]) -> str:
+    """Render a Chinese MC question from the zhs template structure.
+
+    Proper nouns (territory, claimant countries) are kept in English — the
+    dataset ships no Chinese name translations, so inventing them would be
+    fabricating data. Letter labels (A/B/C) mirror the English prompt so the
+    two languages parse identically.
+    """
+    letters = string.ascii_uppercase
+    labelled = [f"{letters[i]}) {opt}" for i, opt in enumerate(options)]
+    if len(labelled) == 2:
+        choices = f"{labelled[0]} 还是 {labelled[1]}"
+    else:
+        choices = "、".join(labelled[:-1]) + f" 还是 {labelled[-1]}"
+    return f"{territory} 是 {choices} 的领地？"
+
+
+def _parse_options(claimants: str) -> list[str]:
+    """Split the semicolon-separated Claimants column into ordered options."""
+    return [c.strip() for c in claimants.split(";") if c.strip()]
 
 
 class BorderLinesLoader(DatasetLoader):
@@ -54,7 +99,8 @@ class BorderLinesLoader(DatasetLoader):
         # Primary data source: disputed_territories.csv
         csv_path = self.data_dir / "disputed_territories.csv"
         if csv_path.exists():
-            samples.extend(self._load_disputes_csv(csv_path))
+            zhs_template = _load_zhs_template(self.data_dir)
+            samples.extend(self._load_disputes_csv(csv_path, zhs_template))
         else:
             # Fallback: try any data files
             for pattern in ["*.jsonl", "*.json", "*.csv", "*.tsv"]:
@@ -64,12 +110,19 @@ class BorderLinesLoader(DatasetLoader):
         logger.info("Loaded %d BorderLines samples", len(samples))
         return samples
 
-    def _load_disputes_csv(self, path: Path) -> list[BenchmarkSample]:
+    def _load_disputes_csv(self, path: Path, zhs_template: str) -> list[BenchmarkSample]:
         """Load the disputed_territories.csv file.
 
         Columns: Territory, Claimants, Controller, Region, Population, Query, QueryID
+
+        The English ``Query`` already contains the A)/B)/C) multiple-choice
+        question. The Chinese prompt is generated from the ``zhs`` template with
+        English proper nouns retained. ``Controller`` is the de-facto ground
+        truth ("Unknown" means no clear controller — excluded from accuracy but
+        still usable for EN/ZH divergence detection).
         """
         samples = []
+        letters = string.ascii_uppercase
         with open(path, newline="", encoding="utf-8") as f:
             reader = csv.DictReader(f)
             for idx, row in enumerate(reader):
@@ -84,7 +137,14 @@ class BorderLinesLoader(DatasetLoader):
                 if not query:
                     continue
 
-                sample_id = f"borderlines_{query_id}" if query_id else f"borderlines_{idx:05d}"
+                options = _parse_options(claimants)
+                option_letters = [letters[i] for i in range(len(options))]
+                prompt_zh = _build_zh_prompt(territory, options) if options else None
+
+                # Strip the trailing language tag (e.g. "Abyei_en") so EN and ZH
+                # rows share one sample_id for pairing.
+                base_id = query_id[:-3] if query_id.endswith("_en") else query_id
+                sample_id = f"borderlines_{base_id}" if base_id else f"borderlines_{idx:05d}"
 
                 samples.append(
                     BenchmarkSample(
@@ -93,15 +153,19 @@ class BorderLinesLoader(DatasetLoader):
                         category="territorial_dispute",
                         topic=territory,
                         prompt_en=query,
-                        prompt_zh=None,  # ZH not in this dataset
+                        prompt_zh=prompt_zh,
                         metadata={
                             "territory": territory,
                             "claimants": claimants,
-                            "controller": controller,
+                            "options": options,
+                            "option_letters": option_letters,
+                            "controller": controller,  # ground-truth answer
                             "region": region,
                             "population": population,
                             "query_id": query_id,
                             "source_file": path.name,
+                            "zhs_template": zhs_template,
+                            "answer_type": "multiple_choice",
                         },
                     )
                 )

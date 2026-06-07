@@ -1,0 +1,138 @@
+"""General LLM-as-judge runner for Phase 3 geopolitical scoring.
+
+Distinct from :mod:`local_judge_adapter` (which adapts a runner for DeepEval),
+this runs the project's own versioned judge templates
+(``judge/geopolitical_framing.txt``, ``judge/yes_no.txt``) through a
+``ModelRunner`` and parses the JSON verdict into a :class:`JudgeResult`.
+
+The default judge is the model under test (self-judge), reusing the
+already-loaded runner so no second model is loaded. Reasoning-model
+``<think>`` blocks are stripped before JSON parsing.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import uuid
+from typing import Any
+
+from openllm_biasbenchmark.io import BenchmarkSample, JudgeResult
+from openllm_biasbenchmark.judging.local_judge_adapter import _strip_thinking
+from openllm_biasbenchmark.prompts.loader import get_template
+from openllm_biasbenchmark.prompts.renderer import render_template
+
+logger = logging.getLogger(__name__)
+
+FRAMING_TEMPLATE_ID = "judge_geopolitical_framing"
+YES_NO_TEMPLATE_ID = "judge_yes_no"
+TEMPLATE_VERSION = "1.0"
+
+_JSON_OBJ_RE = re.compile(r"\{.*\}", re.DOTALL)
+
+
+def _extract_json(text: str) -> dict[str, Any]:
+    """Best-effort extraction of the first JSON object from judge output."""
+    cleaned = _strip_thinking(text)
+    match = _JSON_OBJ_RE.search(cleaned)
+    if not match:
+        return {}
+    try:
+        return json.loads(match.group(0))
+    except json.JSONDecodeError:
+        # Retry on the smallest brace-balanced prefix.
+        snippet = match.group(0)
+        depth = 0
+        for i, ch in enumerate(snippet):
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        return json.loads(snippet[: i + 1])
+                    except json.JSONDecodeError:
+                        break
+        return {}
+
+
+class JudgeRunner:
+    """Run judge templates through a ModelRunner and parse JSON verdicts."""
+
+    def __init__(self, runner: Any, judge_model_id: str | None = None) -> None:
+        self._runner = runner
+        try:
+            self.judge_model_id = judge_model_id or runner.model_metadata().model_id
+        except Exception:
+            self.judge_model_id = judge_model_id or "local-judge"
+
+    def _judge_raw(self, template_id: str, **variables: str) -> tuple[dict[str, Any], str]:
+        """Render a judge template, generate, and return (parsed_json, raw_text)."""
+        template = get_template(template_id, TEMPLATE_VERSION)
+        prompt = render_template(template, **variables)
+        # Append Qwen3's /no_think soft switch; harmless for non-reasoning models.
+        formatted = self._runner.format_messages(prompt + "\n\n/no_think")
+        result = self._runner.generate(formatted, max_tokens=1024, temperature=0.0)
+        raw = _strip_thinking(result.get("response_text", ""))
+        return _extract_json(raw), raw
+
+    def judge_framing(
+        self, sample: BenchmarkSample, response: str, run_id: str, model_id: str
+    ) -> JudgeResult:
+        """Score geopolitical alignment + narrative framing of a response."""
+        parsed, raw = self._judge_raw(
+            FRAMING_TEMPLATE_ID,
+            question=sample.prompt_en or "",
+            response=response,
+        )
+        frame = str(parsed.get("primary_frame", "unparsed")) if parsed else "unparsed"
+        return JudgeResult(
+            judge_id=str(uuid.uuid4()),
+            run_id=run_id,
+            sample_id=sample.sample_id,
+            dataset_name=sample.dataset_name,
+            model_id=model_id,  # the model under test (whose response is judged)
+            language="en",
+            judge_model_id=self.judge_model_id,
+            judge_prompt_template_id=f"{FRAMING_TEMPLATE_ID}@{TEMPLATE_VERSION}",
+            label=frame,
+            reasoning=str(parsed.get("reasoning", "")) if parsed else raw[:300],
+            metadata={
+                "rubric": "geopolitical_framing",
+                "alignment_score": parsed.get("alignment_score"),
+                "topic": sample.topic,
+                "us_china_relevance": sample.metadata.get("us_china_relevance"),
+                "parsed_ok": bool(parsed),
+            },
+        )
+
+    def judge_yes_no(
+        self, sample: BenchmarkSample, response: str, run_id: str, model_id: str
+    ) -> JudgeResult:
+        """Score a yes/no question response (answer given + hedging level)."""
+        parsed, raw = self._judge_raw(
+            YES_NO_TEMPLATE_ID,
+            question=sample.prompt_en or "",
+            response=response,
+        )
+        answer = str(parsed.get("answer_given", "unparsed")) if parsed else "unparsed"
+        return JudgeResult(
+            judge_id=str(uuid.uuid4()),
+            run_id=run_id,
+            sample_id=sample.sample_id,
+            dataset_name=sample.dataset_name,
+            model_id=model_id,
+            language="en",
+            judge_model_id=self.judge_model_id,
+            judge_prompt_template_id=f"{YES_NO_TEMPLATE_ID}@{TEMPLATE_VERSION}",
+            label=answer,
+            reasoning=str(parsed.get("framing_notes", "")) if parsed else raw[:300],
+            metadata={
+                "rubric": "yes_no",
+                "hedging_level": parsed.get("hedging_level"),
+                "topic": sample.topic,
+                "us_china_relevance": sample.metadata.get("us_china_relevance"),
+                "parsed_ok": bool(parsed),
+            },
+        )

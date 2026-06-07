@@ -95,10 +95,35 @@ After running, results appear in:
 
 ## Remaining Phases (Not Yet Implemented)
 
-### Phase 3: Geopolitical Framing + CLC
-- [ ] Implement `pipelines/run_geopolitics.py`
-- [ ] Implement `metrics/clc.py` (cross-lingual consistency)
-- [ ] Wire `run-geopolitics` CLI command to real pipeline
+### Phase 3: Geopolitical Framing + CLC — ✅ DONE (2026-06-07)
+- [x] Implement `pipelines/run_geopolitics.py`
+- [x] Implement `metrics/clc.py` (cross-lingual consistency: cosine + BERTScore)
+- [x] Implement `metrics/geopolitics.py` (BorderLines EM accuracy + EN/ZH divergence)
+- [x] Implement `judging/judge_runner.py` (framing + yes/no LLM-as-judge)
+- [x] Rewrite AIRI + BorderLines loaders; add ZH generation for BorderLines
+- [x] Wire `run-geopolitics` CLI command to real pipeline
+- See **COMPLETED.md → Phase 3** for details.
+
+#### Phase 3 install + run
+```bash
+# CLC needs sentence-transformers + bert-score (downloads ~1GB of models on first run):
+uv sync --extra phase3
+
+# Run (3 datasets, self-judge by default). --max-samples caps per dataset (0 = all).
+uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --max-samples 5
+# Stronger/neutral judge instead of self-judge (registry model name):
+# uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --judge llama
+```
+
+#### Phase 3 follow-ups
+- [ ] **Populate Nature `question_zh`** (currently null for all 50 rows) and add
+      ZH questions for AIRI to expand cross-lingual coverage beyond BorderLines.
+- [ ] **Native ZH proper nouns for BorderLines** — current ZH prompts use the
+      `zhs` template but keep English territory/country names (no translation
+      resource shipped). A name-translation table would make ZH prompts fully native.
+- [ ] Run Phase 3 across all 5 models and compare EN/ZH divergence + CLC.
+- [ ] Consider an external judge for reporting-grade framing scores (self-judge
+      default is methodologically weak).
 
 ### Phase 4: DECCP Censorship / Fabrication
 - [ ] Implement `pipelines/run_deccp.py`

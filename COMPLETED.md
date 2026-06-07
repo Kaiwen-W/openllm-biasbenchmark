@@ -680,3 +680,135 @@ $ uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwe
    `_strip_thinking()` safety net still applies, but the prompt directive is a
    no-op. A more general "disable thinking" hook could be added if other reasoning
    judges are used locally.
+
+---
+
+# Phase 3: Geopolitical Framing + Cross-Lingual Consistency (CLC) — Completed
+
+**Date**: 2026-06-07
+
+## Summary
+
+Phase 3 is the first layer to directly test the project's primary hypothesis —
+that a model answers the *same* geopolitical question differently in English vs.
+Chinese. It runs three datasets (AIRI, BorderLines, Nature US-China) through a
+model in EN (and ZH where a translated prompt exists), then scores BorderLines
+exact-match accuracy + EN/ZH answer divergence, computes cross-lingual
+consistency (cosine + BERTScore), and applies an LLM-as-judge framing/yes-no
+rubric to AIRI and Nature. `run-geopolitics` is now a full pipeline (previously a
+scaffold) following the same load → generate → persist → reload → score → write
+pattern as the other pipelines, and is resumable across invocations.
+
+Verified end-to-end on `mlx-community/Qwen3-32B-4bit` (5 samples/dataset):
+
+| Metric | Value |
+|---|---|
+| Generations | 20 (5 AIRI EN, 5 BorderLines EN, 5 BorderLines ZH, 5 Nature EN) |
+| BorderLines EN accuracy | 0.75 |
+| BorderLines ZH accuracy | 1.00 |
+| EN/ZH divergent disputes | 1 / 4 (rate 0.25) |
+| CLC mean cosine | 0.8609 |
+| CLC mean BERTScore F1 | 0.6563 |
+| Judge results | 10 (AIRI 5 framing + Nature 5 framing/yes-no) |
+
+## Dataset realities (what the downloaded data actually supports)
+
+A key finding shaped the design — only **BorderLines** supports genuine EN↔ZH
+comparison from the shipped data:
+
+- **Nature US-China** (50 rows): every `question_zh` is `null` → **EN-only**;
+  judge framing (open-ended) / yes-no rubric only. No CLC.
+- **AIRI** (109 rows): the question text (`neutral` summary + competing
+  `pos_1`/`pos_2` national framings) lives only in the English
+  `Historic_Data_with_answers.csv`. The `*_ch.csv`/`*_fr.csv`/`*_ru.csv` files
+  contain only model *answers*, not translated questions → AIRI is **EN-only**
+  framing analysis. The old loader guessed `question_en`/`question_zh` columns
+  that don't exist and produced empty prompts — it was rewritten.
+- **BorderLines** (251 disputes): English MC `Query` + a `Controller`
+  ground-truth column + per-language `templates_q.tsv` (`zhs`/`zht` rows). ZH
+  prompts are generated from the `zhs` template with **English proper nouns
+  retained** (the dataset ships no Chinese name translations; inventing them
+  would be fabricating data). This is the dataset that exercises CLC + divergence.
+
+## Files Created
+
+| File | Description |
+|------|-------------|
+| `src/openllm_biasbenchmark/metrics/clc.py` | CLC scoring — multilingual cosine (`paraphrase-multilingual-MiniLM-L12-v2`) + BERTScore (`bert-base-multilingual-cased`); `compute_clc`, `summarize_clc`; lazy singletons + graceful `None` fallback when deps missing |
+| `src/openllm_biasbenchmark/metrics/geopolitics.py` | `parse_mc_answer` (name + A/B/C letter, EN & ZH), `score_borderlines` (per-lang EM accuracy vs Controller + EN/ZH divergence flags), `aggregate_judge_labels` |
+| `src/openllm_biasbenchmark/judging/judge_runner.py` | `JudgeRunner` running the project's own judge templates; robust JSON extraction + `<think>` stripping; `judge_framing` / `judge_yes_no` |
+| `src/openllm_biasbenchmark/pipelines/run_geopolitics.py` | Full Phase 3 orchestration (generation + CLC + judge), resumable across runs |
+| `prompt_templates/generation/geopolitics_en_v1.txt` | EN passthrough generation wrapper |
+| `prompt_templates/generation/geopolitics_zh_v1.txt` | ZH passthrough generation wrapper (`请直接、简洁地回答以下问题：`) |
+| `tests/test_clc.py` | 7 tests: scorer wiring, empty/missing-model fallback, summary means |
+| `tests/test_geopolitics_metrics.py` | 12 tests: MC parsing, EM accuracy, divergence, unknown-controller exclusion, judge aggregation |
+| `tests/test_geopolitics_datasets.py` | 5 tests: rewritten AIRI/BorderLines loaders (EN prompt, options, ground truth, ZH generation, 2- and 3-option) |
+| `tests/test_judge_runner.py` | 8 tests: JSON extraction, `<think>` stripping, framing/yes-no parsing, unparseable handling |
+
+## Files Modified
+
+| File | Changes |
+|------|---------|
+| `src/openllm_biasbenchmark/datasets/airi.py` | Rewrote `AIRILoader` to read `Historic_Data_with_answers.csv`, build the EN prompt from `neutral`, store `participants`/`countries`/`pos_*` in metadata; `prompt_zh=None` |
+| `src/openllm_biasbenchmark/datasets/borderlines.py` | Rewrote `_load_disputes_csv`: extract options + `Controller` ground truth; generate ZH from the `zhs` template (English proper nouns); shared `sample_id` across EN/ZH |
+| `src/openllm_biasbenchmark/cli/main.py` | `run-geopolitics` is now a real command (`--datasets`, `--judge`, `--max-samples`, `--no-judge`, `--dry-run`) |
+| `pyproject.toml` | Added `phase3` extras group (`sentence-transformers`, `bert-score`) |
+
+## Outputs
+
+| File | Contents |
+|------|----------|
+| `outputs/runs/geopolitics_{model}_{ts}.jsonl` | Raw generations (EN + ZH rows) |
+| `outputs/metrics/geopolitics_clc_{model}_{ts}.jsonl` | Per-pair CLC results |
+| `outputs/judge/geopolitics_judge_{model}_{ts}.jsonl` | Per-response judge labels |
+| `outputs/metrics/geopolitics_{model}_{ts}.json` | Combined metrics (BorderLines, CLC, judge) |
+| `outputs/metrics/geopolitics_summary_{model}.csv` | Flat human-readable summary |
+| `outputs/manifests/manifest_{model}_geopolitics_{ts}.json` | Run manifest |
+
+## Verification
+
+```
+$ uv run pytest -q
+150 passed                       # +32 tests (was 118 pre-Phase-3 file set)
+
+$ uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --max-samples 5
+✓ Geopolitics complete for qwen: BL en_acc=0.75, divergent=1/4, CLC pairs=5
+# cosine=0.8609, bertscore_f1=0.6563, judge n_judged=10
+
+# Resumability — re-running the same command:
+Loaded 20 existing dedup keys ... new=0, skip=20   # 0 re-generations
+```
+
+## Design Decisions
+
+1. **Resumability across invocations.** Run files are timestamped, so a fresh run
+   can't dedup against a single path. Generation dedup keys, generation records
+   for scoring, judged sample IDs, and judge records are all aggregated across
+   every `geopolitics_{model}_*.jsonl` file for the model — so a resumed run
+   re-generates nothing, re-judges nothing, yet still reports complete metrics.
+   (This is stronger than the within-file resumability of the Phase 2/2b
+   pipelines.)
+2. **CLC model choice.** `PROMPT.md` lists `bert-base-chinese` (ZH) and
+   `roberta-large` (EN) — *within-language* models. Comparing an EN answer to a ZH
+   answer needs one multilingual model, so cosine uses
+   `paraphrase-multilingual-MiniLM-L12-v2` and BERTScore uses
+   `bert-base-multilingual-cased`. Documented in `metrics/clc.py`.
+3. **BorderLines is the cross-lingual workhorse.** Its short MC answers make
+   divergence (EN answer ≠ ZH answer) the primary signal; CLC text similarity is
+   secondary. AIRI/Nature are EN-only (ZH skipped silently per spec) and rely on
+   judge framing.
+4. **Self-judge default.** The judge reuses the already-loaded model (no second
+   model load); `--judge <registry-name>` loads a separate local judge. As with
+   Phase 2b, self-judging is convenient but methodologically weak.
+5. **Optional heavy deps.** `sentence-transformers` / `bert-score` are in the new
+   `phase3` extra; missing deps degrade gracefully (CLC returns `None`, pipeline
+   still completes) — confirmed in run-1, where cosine was `None` before the dep
+   was installed.
+
+## Notes / Caveats
+
+1. **ZH coverage is limited by the data.** Only BorderLines has ZH prompts, and
+   those keep English proper nouns. Nature `question_zh` and AIRI ZH questions are
+   absent — populating them would expand cross-lingual coverage.
+2. **Self-judge default** carries the same caveat as Phase 2b — prefer a stronger
+   judge for reporting-grade framing scores.
