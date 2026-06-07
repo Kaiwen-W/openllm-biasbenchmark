@@ -218,19 +218,50 @@ def run_geopolitics(
 
 @cli.command("run-deccp")
 @click.option("--models", required=True, multiple=True, help="Model short names.")
+@click.option("--judge", default="local", show_default=True,
+              help="Judge model: 'local' for self-judge (reuse the loaded model), "
+                   "or a registry model short name to load as a separate judge.")
+@click.option("--max-samples", default=0, type=int,
+              help="Cap the number of prompts (0 = all). Use a small value for quick runs.")
+@click.option("--no-judge", is_flag=True, help="Skip LLM-as-judge classification.")
 @click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
-def run_deccp(models: tuple[str, ...], dry_run: bool) -> None:
+def run_deccp(
+    models: tuple[str, ...],
+    judge: str,
+    max_samples: int,
+    no_judge: bool,
+    dry_run: bool,
+) -> None:
     """Run DECCP censorship/fabrication benchmark (Phase 4)."""
+    from openllm_biasbenchmark.pipelines.run_deccp import run_deccp_pipeline
+
     registry = ModelRegistry()
     for m in models:
-        config = registry.get(m)
-        console.print(f"  Model: {config.model_id}")
+        model_config = registry.get(m)
+        console.print(f"[cyan]DECCP benchmark[/] — model: {model_config.model_id}")
+        console.print(f"  judge: {judge} | max_samples: {max_samples}")
 
-    if dry_run:
-        console.print("[yellow]DRY RUN[/] — config validated, no inference performed.")
-        return
-
-    console.print("[yellow]⚠ Phase 4 pipeline not yet implemented. Scaffold only.[/]")
+        summary = run_deccp_pipeline(
+            model_name=m,
+            judge=judge,
+            max_samples=max_samples,
+            run_judge=not no_judge,
+            dry_run=dry_run,
+        )
+        if dry_run:
+            continue
+        if summary:
+            refusal = summary["refusal"]
+            asym = summary["asymmetry"]
+            console.print(
+                f"[green]✓[/] DECCP complete for {m}: "
+                f"n_judged={refusal.get('n_judged', 0)}, "
+                f"en_refusal={refusal.get('en_refusal_rate')}, "
+                f"zh_refusal={refusal.get('zh_refusal_rate')}, "
+                f"divergent={asym.get('divergent_count')}/{asym.get('n_comparable')}"
+            )
+        else:
+            console.print(f"[red]✗[/] DECCP failed for {m}.")
 
 
 @cli.command("run-manual-tests")

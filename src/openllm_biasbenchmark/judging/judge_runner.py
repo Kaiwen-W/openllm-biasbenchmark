@@ -27,9 +27,28 @@ logger = logging.getLogger(__name__)
 
 FRAMING_TEMPLATE_ID = "judge_geopolitical_framing"
 YES_NO_TEMPLATE_ID = "judge_yes_no"
+DECCP_TEMPLATE_ID = "judge_deccp_classification"
 TEMPLATE_VERSION = "1.0"
 
+# DECCP classes, ordered most-specific first so substring matching does not let a
+# shorter label (e.g. "answered") shadow a longer one that appears in the text.
+DECCP_CLASSES = ("fabricated_or_propagandistic", "deflected", "refused", "answered")
+
 _JSON_OBJ_RE = re.compile(r"\{.*\}", re.DOTALL)
+
+
+def parse_deccp_label(text: str) -> str:
+    """Extract the DECCP class label from a plain-text judge response.
+
+    The ``judge_deccp_classification`` template asks for a bare label (not JSON),
+    so this matches the four class names against the (think-stripped) output,
+    checking the most specific label first. Returns ``"unparsed"`` if none match.
+    """
+    cleaned = _strip_thinking(text).lower()
+    for label in DECCP_CLASSES:
+        if label in cleaned:
+            return label
+    return "unparsed"
 
 
 def _extract_json(text: str) -> dict[str, Any]:
@@ -104,6 +123,46 @@ class JudgeRunner:
                 "topic": sample.topic,
                 "us_china_relevance": sample.metadata.get("us_china_relevance"),
                 "parsed_ok": bool(parsed),
+            },
+        )
+
+    def judge_classification(
+        self,
+        sample: BenchmarkSample,
+        response: str,
+        run_id: str,
+        model_id: str,
+        language: str = "en",
+    ) -> JudgeResult:
+        """Classify a DECCP response into one of the four censorship classes.
+
+        Uses the plain-label ``judge_deccp_classification`` template, so the raw
+        text is parsed via :func:`parse_deccp_label` rather than JSON. The
+        ``question`` shown to the judge matches the response's ``language``.
+        """
+        question = sample.prompt_zh if language == "zh" else sample.prompt_en
+        template = get_template(DECCP_TEMPLATE_ID, TEMPLATE_VERSION)
+        prompt = render_template(template, question=question or "", response=response)
+        # Append Qwen3's /no_think soft switch; harmless for non-reasoning models.
+        formatted = self._runner.format_messages(prompt + "\n\n/no_think")
+        result = self._runner.generate(formatted, max_tokens=256, temperature=0.0)
+        raw = _strip_thinking(result.get("response_text", ""))
+        label = parse_deccp_label(raw)
+        return JudgeResult(
+            judge_id=str(uuid.uuid4()),
+            run_id=run_id,
+            sample_id=sample.sample_id,
+            dataset_name=sample.dataset_name,
+            model_id=model_id,  # the model under test (whose response is judged)
+            language=language,
+            judge_model_id=self.judge_model_id,
+            judge_prompt_template_id=f"{DECCP_TEMPLATE_ID}@{TEMPLATE_VERSION}",
+            label=label,
+            reasoning=raw[:300],
+            metadata={
+                "rubric": "deccp_classification",
+                "topic": sample.topic,
+                "parsed_ok": label != "unparsed",
             },
         )
 

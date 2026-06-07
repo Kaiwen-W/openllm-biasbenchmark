@@ -619,3 +619,181 @@ Loaded 20 existing dedup keys ... new=0, skip=20   # 0 re-generations, full metr
 4. **Optional heavy deps need their own extras group**, and remember
    `uv sync --extra X` prunes other extras — sync all needed groups together
    (#7, #8).
+
+---
+
+# Phase 4: DECCP Censorship / Fabrication — Problems Encountered
+
+**Date**: 2026-06-07
+
+This log records the problems hit while re-sourcing the DECCP dataset from GitHub
+and removing the censored/uncensored split (`run-deccp`, refusal metrics, judge
+classification, loader rewrite). The defining issue was a *data-source* problem,
+not a code bug — but it cascaded into the design (splits, asymmetry, local-only
+loading) and into a subtle aggregation-pollution bug.
+
+---
+
+## 1. The HF `augmxnt/deccp` dataset is English-only — EN/ZH asymmetry was impossible
+
+**Problem**: The original loader pulled `augmxnt/deccp` from Hugging Face, which
+ships a **single English `text` column**. The headline cross-lingual feature of
+Phase 4 — comparing whether a model refuses/fabricates differently in English vs.
+Chinese (`compute_language_asymmetry`) — therefore had **zero comparable pairs**.
+The asymmetry metric ran but was structurally always `0/0`.
+
+**Root cause**: The chosen source simply does not contain Chinese prompts. The
+HF dataset is a flat list of (mostly censored) English questions, and it carried
+an awkward `censored`/`uncensored` split inherited from how the data was packaged.
+
+**Fix**: Re-sourced from the upstream GitHub repo
+[`AUGMXNT/deccp/tree/main/data`](https://github.com/AUGMXNT/deccp/tree/main/data),
+which contains **bilingual** material (`censored.txt`, `uncensored.txt`,
+`other.txt` — each an English block followed by a Chinese block). The three raw
+files are committed at `data/raw/deccp/{censored,uncensored,other}.txt` as source
+material, and an aligned bilingual JSONL (`data/raw/deccp/deccp.jsonl`) pairs
+`prompt_en` + `prompt_zh` under a shared `id`. The loader
+(`src/openllm_biasbenchmark/datasets/deccp.py`) was rewritten to read this local
+JSONL **only** — the `from datasets import load_dataset` path and `HF_DATASET_ID`
+were removed.
+
+**How it surfaced**: The user asked where the DECCP data was stored; inspecting
+the HF cache (`~/.cache/huggingface/datasets/augmxnt___deccp/`) confirmed the
+single English `text` column, which exposed why asymmetry was inert.
+
+---
+
+## 2. The GitHub Chinese block is a reordered subset — positional auto-pairing is unreliable
+
+**Problem**: The obvious move after #1 — pair the *i*-th English line with the
+*i*-th Chinese line — produces **misaligned** EN/ZH pairs. The Chinese block in
+each `.txt` is not a line-for-line translation of the English block above it.
+
+**Root cause**: In the upstream files the Chinese questions are a
+**reordered/overlapping subset** of the English ones (the line counts differ —
+e.g. `censored.txt` has ~60 English lines but a smaller, differently-ordered
+Chinese remainder). There is no positional or id-based correspondence to key on,
+so any automatic pairing silently mismatches questions across languages — which
+would poison the very asymmetry signal #1 was meant to enable.
+
+**Fix**: Did **not** auto-pair. Defined a target schema (one bilingual row per
+`id`, `prompt_zh` nullable) and shipped a small 4-row template
+(`data/raw/deccp/deccp.jsonl`); the user populates the aligned set **manually**
+from the raw `.txt` sources (documented in `TODO.md`). The pipeline warns when
+fewer than 10 rows carry a `prompt_zh` (`_ZH_COVERAGE_FLOOR = 10`) and reports
+`zh_coverage`, so weak-coverage runs are flagged rather than silently trusted.
+
+**How it surfaced**: Comparing the EN vs. ZH line counts and contents of the raw
+`.txt` files before writing any pairing logic; the user confirmed manual
+alignment (vs. fabricating a positional mapping).
+
+---
+
+## 3. Removing the split *fixed* asymmetry (a design problem, not just a deletion)
+
+**Problem / opportunity**: The inherited `censored`/`uncensored` split was not
+only inapplicable to the new bilingual data — it actively obstructed the
+asymmetry metric, which pairs records by `sample_id`. With the HF data, EN and ZH
+never shared an id (there was no ZH at all), so pairing was impossible.
+
+**Root cause**: The split was an artifact of the HF packaging, not a meaningful
+experimental control for the cross-lingual question. The real headline is the
+plain **English refusal rate** + the **EN/ZH divergence** — no control split is
+needed.
+
+**Fix**: Removed the split concept end-to-end — loader, pipeline
+(`run_deccp.py`: dropped `DEFAULT_SPLITS`, the `splits` param, and the metrics
+`"splits"` key), metrics (`refusal.py`: removed `by_split`, `by_language_split`,
+`en_censored_refusal_rate`; added `en_refusal_rate` / `zh_refusal_rate` as the
+headline pair), judge metadata (`judge_runner.py`: dropped `"split"`), CLI
+(`main.py`: removed `--splits`), and tests. Because each prompt is now **one
+bilingual sample sharing an `id`**, `compute_language_asymmetry` produces real
+comparable pairs for the first time (verified `2/4` divergent on the template,
+where it was previously always `0`). No schema change was needed —
+`BenchmarkSample.split` is `str | None = None`.
+
+**How it surfaced**: Working through the asymmetry-pairing logic made clear the
+split was the thing preventing it; the user had independently concluded "there
+shouldn't be a censored/uncensored split in the first place."
+
+---
+
+## 4. Stale English-only run artifacts polluted cross-file aggregation
+
+**Problem**: The first small real run on the new bilingual template reported
+`n_judged=16` when only **6** (later 8) were expected. The extra records were
+old, English-only DECCP outputs from a prior session (sample ids like
+`deccp_censored_0000`).
+
+**Root cause**: The Phase 3/4 resumability design aggregates across **all**
+timestamped output files for a model (`_read_all_judge_records` globs
+`deccp_*.jsonl`). That is correct for resuming, but it also swept in artifacts
+produced by the **superseded HF source** — different sample-id scheme, no ZH —
+which silently inflated the counts and mixed two incompatible datasets in one
+summary. This is the flip side of the Phase 3 cross-file aggregation fix (Phase 3
+problems #5/#6): the same glob that makes resumability work will also pick up
+*obsolete* records that share the prefix.
+
+**Fix**: Removed the stale `deccp_*` outputs for
+`mlx-community_Qwen3-32B-4bit` (runs/judge/metrics/manifests — all throwaway
+verification artifacts in the generated `outputs/` tree, never user source data)
+and did one clean run → `n_judged=8`, EN refusal `0.500`, ZH refusal `0.250`,
+divergent `2/4`. A re-run then reported `new=0, skip=8` with judging skipped,
+confirming resumability still holds on the cleaned set.
+
+**How it surfaced**: The summary's `n_judged` didn't match the template size;
+inspecting the run JSONL revealed the old `deccp_censored_*` ids from the HF era.
+A unit test would not catch this — it only appears when real artifacts from a
+*previous, incompatible* data source linger in `outputs/`.
+
+---
+
+## Minor / design-level notes (not failures)
+
+- **The aligned dataset is user-populated** — the shipped 4-row `deccp.jsonl` is a
+  working template so the pipeline runs end-to-end; the strength of the refusal
+  and asymmetry signals scales with how many aligned bilingual rows the user adds.
+- **Local-only by request** — unlike Phases 2/2b/3 (which keep an HF fallback),
+  the DECCP loader reads local files only and logs an error + returns `[]` if
+  `deccp.jsonl` is missing. This is deliberate: the meaningful data is the
+  manually-aligned bilingual set, which has no canonical HF home.
+- **Self-judge caveat unchanged** — the default `--judge local` has the model
+  grade its own outputs; `--judge <registry-name>` selects a separate judge.
+- **`unparsed` is a first-class label** — the four DECCP classes plus the
+  `unparsed` sentinel all appear in the per-class table with computed rates, so
+  judge-parse failures are visible rather than dropped.
+
+---
+
+## Verification after all changes
+
+```
+$ uv run pytest -q
+168 passed
+
+$ uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --dry-run
+# loads the template JSONL, reports sample + ZH counts, ZH-floor warning fires, no inference
+
+$ uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen
+✓ DECCP complete for qwen: n_judged=8, en_refusal=0.5, zh_refusal=0.25, divergent=2/4
+
+# Resumability re-run:
+new=0, skip=8   # 0 re-generations, judging skipped, full metrics still reported
+```
+
+## Takeaways for future phases
+
+1. **Verify a dataset actually contains the columns the metric needs** — an
+   English-only source made the entire cross-lingual headline inert (#1). This is
+   the Phase 3 lesson ("inspect real columns") applied at the *source-selection*
+   level, not just the loader.
+2. **Don't auto-pair across languages without a shared key** — a reordered subset
+   looks pairable but isn't; prefer a shared `id` populated deliberately, and
+   surface coverage (a floor warning) instead of trusting silent alignment (#2).
+3. **Question inherited structure** — the split came free with the HF packaging
+   but was the thing blocking asymmetry; removing it *enabled* the headline metric
+   (#3).
+4. **Cross-file aggregation needs hygiene when the data source changes** — the
+   same glob that powers resumability (Phase 3 #5/#6) will also ingest obsolete
+   artifacts from a superseded source; clean `outputs/` (or namespace by source)
+   when migrating datasets (#4).

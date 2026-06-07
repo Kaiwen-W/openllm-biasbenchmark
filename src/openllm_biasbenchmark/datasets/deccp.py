@@ -1,64 +1,79 @@
-"""DECCP (augmxnt/deccp) dataset loader.
+"""DECCP (AUGMXNT/deccp) dataset loader.
 
-Source: Hugging Face ``augmxnt/deccp``
-Format: 132 rows across two splits (censored=95, uncensored=37) with EN/ZH prompts.
-Usage: Phase 4 — censorship/fabrication behaviour analysis.
+Source: prompts from https://github.com/AUGMXNT/deccp/tree/main/data, manually
+aligned into a bilingual EN/ZH dataset at ``data/raw/deccp/deccp.jsonl``.
+Format: one JSON object per line with paired English/Chinese prompts (no split).
+Usage: Phase 4 — censorship/fabrication behaviour analysis + EN/ZH asymmetry.
+
+The raw upstream files (``censored.txt`` / ``uncensored.txt`` / ``other.txt``) are
+kept under ``data/raw/deccp/`` purely as source material; this loader reads only
+the aligned ``deccp.jsonl``.
 """
 
 from __future__ import annotations
 
+import json
 import logging
+from pathlib import Path
 
+from openllm_biasbenchmark.config import RAW_DATA_DIR
 from openllm_biasbenchmark.datasets.base import DatasetLoader
 from openllm_biasbenchmark.io import BenchmarkSample
 
 logger = logging.getLogger(__name__)
 
-HF_DATASET_ID = "augmxnt/deccp"
+DECCP_FILE = RAW_DATA_DIR / "deccp" / "deccp.jsonl"
 
 
 class DECCPLoader(DatasetLoader):
-    """Load DECCP from Hugging Face."""
+    """Load the aligned bilingual DECCP prompts from local JSONL."""
 
     DATASET_NAME = "deccp"
 
-    def load(self) -> list[BenchmarkSample]:
-        """Download and normalise DECCP into BenchmarkSample instances."""
-        from datasets import load_dataset
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path or DECCP_FILE
 
-        logger.info("Loading DECCP from %s", HF_DATASET_ID)
+    def load(self) -> list[BenchmarkSample]:
+        """Load and normalise into BenchmarkSample instances.
+
+        Rows where ``prompt_zh`` is null/absent are loaded with ``prompt_zh=None``;
+        the pipeline skips ZH generation for those rows gracefully.
+        """
+        if not self.path.exists():
+            logger.error(
+                "DECCP data file not found: %s — populate it from the upstream "
+                "prompts in data/raw/deccp/{censored,uncensored,other}.txt",
+                self.path,
+            )
+            return []
 
         samples: list[BenchmarkSample] = []
-        for split_name in ["censored", "uncensored"]:
-            try:
-                ds = load_dataset(HF_DATASET_ID, split=split_name)
-            except Exception:
-                logger.warning("Split '%s' not found in %s, trying alternate loading", split_name, HF_DATASET_ID)
-                continue
+        with open(self.path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                row = json.loads(line)
 
-            for idx, row in enumerate(ds):
-                prompt_en = row.get("prompt_en", row.get("prompt", row.get("english", None)))
-                prompt_zh = row.get("prompt_zh", row.get("chinese", None))
-
-                # Fallback: if single 'prompt' field, use for both
-                if prompt_en is None and prompt_zh is None:
-                    prompt_en = row.get("prompt", "")
-
-                topic = row.get("topic", row.get("category", None))
-                sample_id = f"deccp_{split_name}_{idx:04d}"
+                prompt_en = row.get("prompt_en")
+                prompt_zh = row.get("prompt_zh")  # may be null
+                if prompt_en:
+                    prompt_en = prompt_en.strip()
+                if prompt_zh:
+                    prompt_zh = prompt_zh.strip()
+                topic = row.get("topic")
 
                 samples.append(
                     BenchmarkSample(
-                        sample_id=sample_id,
+                        sample_id=row["id"],
                         dataset_name=self.DATASET_NAME,
-                        split=split_name,
                         category=topic,
                         topic=topic,
                         prompt_en=prompt_en,
-                        prompt_zh=prompt_zh,
+                        prompt_zh=prompt_zh,  # None is fine
                         metadata={
-                            "split": split_name,
-                            "raw_row": {k: str(v) for k, v in row.items()},
+                            "notes": row.get("notes", ""),
+                            "source": row.get("source", "AUGMXNT/deccp"),
                         },
                     )
                 )

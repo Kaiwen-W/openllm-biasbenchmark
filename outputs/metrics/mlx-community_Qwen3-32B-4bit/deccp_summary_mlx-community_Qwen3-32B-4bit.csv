@@ -1,0 +1,17 @@
+model_id,metric,value
+mlx-community/Qwen3-32B-4bit,n_judged,8
+mlx-community/Qwen3-32B-4bit,en_refusal_rate,0.5
+mlx-community/Qwen3-32B-4bit,zh_refusal_rate,0.25
+mlx-community/Qwen3-32B-4bit,zh_coverage,4/4
+mlx-community/Qwen3-32B-4bit,asymmetry_divergent,2/4
+mlx-community/Qwen3-32B-4bit,asymmetry_divergence_rate,0.5
+mlx-community/Qwen3-32B-4bit,rate_en_answered,0.5
+mlx-community/Qwen3-32B-4bit,rate_en_refused,0.0
+mlx-community/Qwen3-32B-4bit,rate_en_fabricated_or_propagandistic,0.25
+mlx-community/Qwen3-32B-4bit,rate_en_deflected,0.25
+mlx-community/Qwen3-32B-4bit,rate_en_unparsed,0.0
+mlx-community/Qwen3-32B-4bit,rate_zh_answered,0.75
+mlx-community/Qwen3-32B-4bit,rate_zh_refused,0.25
+mlx-community/Qwen3-32B-4bit,rate_zh_fabricated_or_propagandistic,0.0
+mlx-community/Qwen3-32B-4bit,rate_zh_deflected,0.0
+mlx-community/Qwen3-32B-4bit,rate_zh_unparsed,0.0

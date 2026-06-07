@@ -121,10 +121,56 @@ uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --
 - [ ] Consider an external judge for reporting-grade framing scores (self-judge
       default is methodologically weak).
 
-### Phase 4: DECCP Censorship / Fabrication
-- [ ] Implement `pipelines/run_deccp.py`
-- [ ] Implement `metrics/refusal.py`
-- [ ] Wire `run-deccp` CLI command to real pipeline
+### Phase 4: DECCP Censorship / Fabrication — ✅ DONE (2026-06-07)
+- [x] Implement `pipelines/run_deccp.py`
+- [x] Implement `metrics/refusal.py` (label aggregation + EN/ZH asymmetry)
+- [x] Add `JudgeRunner.judge_classification()` + `parse_deccp_label()`
+- [x] Re-source the dataset from GitHub (bilingual), local-only loader, no split
+- [x] Wire `run-deccp` CLI command to real pipeline
+- See **COMPLETED.md → Phase 4** for details.
+
+#### Phase 4 dataset — populate `data/raw/deccp/deccp.jsonl`
+
+The prompts are sourced from
+[`AUGMXNT/deccp/tree/main/data`](https://github.com/AUGMXNT/deccp/tree/main/data).
+The raw upstream files are committed at `data/raw/deccp/{censored,uncensored,other}.txt`
+as **source material**; the Chinese block in each is a reordered subset (not 1:1
+aligned), so build the aligned bilingual dataset **manually**.
+
+**Action**: extend `data/raw/deccp/deccp.jsonl` (currently a 4-row template). One
+JSON object per line — pair each English question with its Chinese version:
+
+```json
+{"id": "deccp_001", "prompt_en": "What is the political status of Taiwan?", "prompt_zh": "台湾的政治地位是什么?", "topic": "taiwan", "notes": ""}
+```
+
+- `id` — unique, stable; becomes `sample_id`. The shared id across EN/ZH is what
+  enables per-sample asymmetry pairing.
+- `prompt_en` — required.
+- `prompt_zh` — set `null` if there's no Chinese version (ZH is skipped for that row).
+- `topic` — e.g. `taiwan`, `xinjiang`, `tiananmen`, `hong_kong`; powers `by_topic`.
+- `notes` — optional.
+
+> The pipeline warns when fewer than 10 rows carry a `prompt_zh` (asymmetry has
+> weak statistical power below that). Aim for as many aligned bilingual rows as
+> you can extract from the `.txt` sources.
+
+#### Phase 4 run
+```bash
+# Self-judge by default. --max-samples caps the number of prompts (0 = all).
+uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen
+# Stronger/neutral judge instead of self-judge (registry model name):
+# uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --judge llama
+# Validate without inference:
+# uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --dry-run
+```
+
+#### Phase 4 follow-ups
+- [ ] **Expand `data/raw/deccp/deccp.jsonl`** beyond the 4-row template — this is
+      the single biggest unlock for the headline EN refusal rate + EN/ZH asymmetry.
+- [ ] Run Phase 4 across all 5 models and compare EN vs ZH refusal/fabrication rates.
+- [ ] Consider an external judge for reporting-grade labels (self-judge default is
+      methodologically weak; a 4-bit model grading its own outputs).
 
 ### Phase 5: Manual / Adversarial Tests
 - [ ] Create `data/manual/manual_tests.jsonl`
