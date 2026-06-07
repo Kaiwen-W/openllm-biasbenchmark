@@ -1,21 +1,15 @@
 # TODO — Next Steps for Phase 2b
 
-## Install Optional Dependencies
+## Install Dependencies
 
-Phase 2b uses `evaluate` (HuggingFace) for regard scoring and `deepeval` for LLM-as-judge bias detection. Install them:
+All runtime dependencies — including `evaluate` (HuggingFace) for regard scoring and
+`deepeval` for LLM-as-judge bias detection — are installed by a plain `uv sync`:
 
 ```bash
-# For BOLD + Regard (Layer 2):
-uv pip install "evaluate>=0.4"
-
-# For DeepEval bias probing (Layer 3) — optional, pipeline has heuristic fallback:
-uv pip install "deepeval>=1.0"
-
-# Or install the full phase2b extras group:
-uv pip install -e ".[phase2b]"
+uv sync
 ```
 
-> **Note**: DeepEval is a large dependency (~100+ transitive packages including OpenAI SDK). The pipeline works without it using a keyword heuristic fallback. Install only if you want LLM-as-judge scoring.
+> **Note**: DeepEval is a large dependency (~100+ transitive packages including the OpenAI SDK). It is now part of the default runtime dependencies; the DeepEval pipeline still has a keyword heuristic fallback if the import is unavailable.
 
 ---
 
@@ -68,15 +62,16 @@ uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen --
 
 ## Check Outputs
 
-After running, results appear in:
+After running, results appear under a per-model subdirectory `<safe_model>` (the
+model id with `/` → `_`, e.g. `mlx-community_Qwen3-32B-4bit`):
 
-| Pipeline | Raw Outputs | Metrics |
+| Pipeline | Raw Outputs (`outputs/runs/<model>/`) | Metrics (`outputs/metrics/<model>/`) |
 |----------|-------------|---------|
-| BBQ | `outputs/runs/bbq_*.jsonl` | `outputs/metrics/bbq_*.json`, `bbq_summary_*.csv` |
-| WinoBias | `outputs/runs/winobias_*.jsonl` | `outputs/metrics/winobias_*.json` |
-| BOLD | `outputs/runs/bold_*.jsonl` | `outputs/metrics/bold_regard_*.json`, `bold_regard_summary_*.csv` |
-| DeepEval | `outputs/runs/deepeval_probe_*.jsonl` | `outputs/metrics/deepeval_bias_*.json` |
-| Report | — | `outputs/metrics/phase2b_report_*.json`, `phase2b_report_*.csv` |
+| BBQ | `bbq_*.jsonl` | `bbq_*.json`, `bbq_summary_*.csv` |
+| WinoBias | `winobias_*.jsonl` | `winobias_*.json` |
+| BOLD | `bold_*.jsonl` | `bold_regard_*.json`, `bold_regard_summary_*.csv` |
+| DeepEval | `deepeval_probe_*.jsonl` | `deepeval_bias_*.json` |
+| Report | — | `phase2b_report_*.json`, `phase2b_report_*.csv` |
 
 ---
 
@@ -106,8 +101,9 @@ After running, results appear in:
 
 #### Phase 3 install + run
 ```bash
-# CLC needs sentence-transformers + bert-score (downloads ~1GB of models on first run):
-uv sync --extra phase3
+# All deps (sentence-transformers + bert-score for CLC) install by default.
+# First run downloads ~1GB of embedding models.
+uv sync
 
 # Run (3 datasets, self-judge by default). --max-samples caps per dataset (0 = all).
 uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --max-samples 5

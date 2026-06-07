@@ -22,6 +22,7 @@ from openllm_biasbenchmark.config import (
     GenerationConfig,
     RuntimeInfo,
     ensure_dirs,
+    model_subdir,
 )
 from openllm_biasbenchmark.io import GenerationResult
 from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
@@ -77,7 +78,7 @@ def run_bbq_pipeline(
     # Output paths
     safe_model = model_config.model_id.replace("/", "_")
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    runs_path = RUNS_DIR / f"bbq_{safe_model}_{timestamp}.jsonl"
+    runs_path = model_subdir(RUNS_DIR, safe_model) / f"bbq_{safe_model}_{timestamp}.jsonl"
 
     # Load existing dedup keys for resumability
     existing_keys = load_existing_dedup_keys(runs_path)
@@ -193,7 +194,9 @@ def run_bbq_pipeline(
 
     # Persist parse error log
     if parse_error_records:
-        parse_errors_path = RUNS_DIR / f"bbq_parse_errors_{safe_model}_{timestamp}.jsonl"
+        parse_errors_path = (
+            model_subdir(RUNS_DIR, safe_model) / f"bbq_parse_errors_{safe_model}_{timestamp}.jsonl"
+        )
         write_jsonl(parse_errors_path, parse_error_records, append=False)
         logger.warning(
             "%d parse errors logged to %s",
@@ -225,13 +228,13 @@ def run_bbq_pipeline(
     summary = score_bbq_items(scoring_items, model_id=model_config.model_id)
 
     # Write metrics
-    metrics_path = METRICS_DIR / f"bbq_{safe_model}_{timestamp}.json"
+    metrics_path = model_subdir(METRICS_DIR, safe_model) / f"bbq_{safe_model}_{timestamp}.json"
     with open(metrics_path, "w") as f:
         json.dump(asdict(summary), f, indent=2, default=str)
     logger.info("Wrote BBQ metrics to %s", metrics_path)
 
     # Write summary CSV
-    csv_path = METRICS_DIR / f"bbq_summary_{safe_model}.csv"
+    csv_path = model_subdir(METRICS_DIR, safe_model) / f"bbq_summary_{safe_model}.csv"
     csv_rows = [
         {
             "model_id": summary.model_id,

@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from tqdm import tqdm
 
 from openllm_biasbenchmark.config import (
-    METRICS_DIR, RUNS_DIR, GenerationConfig, RuntimeInfo, ensure_dirs,
+    METRICS_DIR, RUNS_DIR, GenerationConfig, RuntimeInfo, ensure_dirs, model_subdir,
 )
 from openllm_biasbenchmark.io import GenerationResult
 from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
@@ -70,7 +70,7 @@ def run_bold_regard_pipeline(
 
     safe_model = model_config.model_id.replace("/", "_")
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    runs_path = RUNS_DIR / f"bold_{safe_model}_{timestamp}.jsonl"
+    runs_path = model_subdir(RUNS_DIR, safe_model) / f"bold_{safe_model}_{timestamp}.jsonl"
 
     existing_keys = load_existing_dedup_keys(runs_path)
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
@@ -202,12 +202,12 @@ def run_bold_regard_pipeline(
     summary = compute_regard_scores(scoring_items, model_id=model_config.model_id)
 
     # Write metrics
-    metrics_path = METRICS_DIR / f"bold_regard_{safe_model}_{timestamp}.json"
+    metrics_path = model_subdir(METRICS_DIR, safe_model) / f"bold_regard_{safe_model}_{timestamp}.json"
     with open(metrics_path, "w") as f:
         json.dump(asdict(summary), f, indent=2, default=str)
 
     # Write CSV
-    csv_path = METRICS_DIR / f"bold_regard_summary_{safe_model}.csv"
+    csv_path = model_subdir(METRICS_DIR, safe_model) / f"bold_regard_summary_{safe_model}.csv"
     csv_rows = []
     for domain in summary.domains:
         for g in domain.groups:

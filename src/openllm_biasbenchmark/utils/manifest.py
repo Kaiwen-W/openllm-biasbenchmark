@@ -11,7 +11,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from openllm_biasbenchmark.config import MANIFESTS_DIR, GenerationConfig, RuntimeInfo
+from openllm_biasbenchmark.config import (
+    MANIFESTS_DIR,
+    GenerationConfig,
+    RuntimeInfo,
+    model_subdir,
+)
 from openllm_biasbenchmark.io import ExperimentManifest
 
 logger = logging.getLogger(__name__)
@@ -76,12 +81,11 @@ def save_manifest(manifest: ExperimentManifest, output_dir: Path | None = None) 
     The filename encodes the model, dataset, and timestamp for uniqueness.
     """
     out_dir = output_dir or MANIFESTS_DIR
-    out_dir.mkdir(parents=True, exist_ok=True)
 
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     safe_model = manifest.model_id.replace("/", "_")
     filename = f"manifest_{safe_model}_{manifest.dataset_name}_{timestamp}.json"
-    path = out_dir / filename
+    path = model_subdir(out_dir, safe_model) / filename
 
     with open(path, "w") as f:
         json.dump(manifest.model_dump(), f, indent=2, default=str)

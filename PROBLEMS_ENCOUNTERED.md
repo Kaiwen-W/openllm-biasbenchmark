@@ -519,6 +519,10 @@ succeed. Documented this combined-sync requirement in the final summary and TODO
 **How it was caught**: Reading the `uv sync` output (the `-` removal lines for
 `ruff`, `pytest-cov`, etc.) before running the test suite.
 
+**Later resolved**: The `analysis`, `phase2b`, and `phase3` extras were folded into
+the main `[project] dependencies` (only `dev` remains an extra). A plain `uv sync`
+now installs everything, so the combined-extra sync above is no longer needed.
+
 ---
 
 ## 9. `JudgeResult.model_id` set to the judge instead of the model under test
@@ -540,6 +544,41 @@ before running tests.
 
 ---
 
+## 10. BERTScore reloaded the BERT model once per CLC pair
+
+**Problem**: Every geopolitics run printed the transformers `BertModel LOAD
+REPORT` (with seven `UNEXPECTED` `cls.*` keys) **once per CLC pair** — five
+times for a 5-sample run. The repeated report was the visible symptom; the real
+cost was reloading a ~700 MB multilingual BERT model on every pair, which scales
+to hundreds of reloads on a full BorderLines run.
+
+**Root cause**: `bertscore()` in `src/openllm_biasbenchmark/metrics/clc.py` used
+the **functional** `bert_score.score(...)` API, which constructs (and so reloads)
+the underlying model on *every* call. `compute_clc` invokes `bertscore()` once
+per EN/ZH pair, so the model was reloaded per pair. The sibling embedding model
+right above it was already a cached singleton (`_get_embed_model`), which is why
+only BERTScore — not the sentence-transformer — spammed the log.
+
+The `UNEXPECTED` keys themselves are benign and unrelated to the bug: they are
+the masked-LM (`cls.predictions.*`) and next-sentence-prediction
+(`cls.seq_relationship.*`) pretraining heads, which BERTScore's bare `BertModel`
+encoder legitimately drops. The reload is what made them print N times.
+
+**Fix** (`src/openllm_biasbenchmark/metrics/clc.py`): Added a cached
+`_get_bertscorer()` lazy singleton (mirroring `_get_embed_model`) that builds a
+`bert_score.BERTScorer(model_type=…, num_layers=9)` once, and rewrote
+`bertscore()` to call `scorer.score([cand], [ref])` per pair. The model now loads
+exactly once; the load report prints once; large runs avoid hundreds of reloads.
+Failure to load sets `_bertscorer_failed` so BERTScore degrades to `None` without
+retrying, matching the existing optional-dependency pattern.
+
+**How it was caught**: The user noticed the `LOAD REPORT` block repeating five
+times in the e2e log. Verified after the fix with
+`run-geopolitics --models qwen --max-samples 5 | grep -c "LOAD REPORT"` → `1`
+(was `5`); `tests/test_clc.py` still passes (7 passed).
+
+---
+
 ## Minor / environmental (no code change required)
 
 - **zoxide shell warning** noise on every `Bash` invocation ("zoxide: detected a
@@ -547,9 +586,11 @@ before running tests.
   command returned empty — worked around by prefixing commands with
   `export _ZO_DOCTOR=0` and using `find` / explicit globs instead of relying on
   shell hooks.
-- **matplotlib font-cache + `transformers` BERT "UNEXPECTED" key warnings**
-  during CLC scoring — benign (the BERTScore model legitimately drops the MLM/NSP
-  heads); no action needed.
+- **matplotlib font-cache** noise on first plot import — benign; no action needed.
+- **`transformers` BERT "UNEXPECTED" key warnings** during CLC scoring — the
+  warning itself is benign (the BERTScore model legitimately drops the MLM/NSP
+  heads), but its *repetition* per pair revealed a real reload inefficiency; see
+  problem #10 above.
 
 ---
 

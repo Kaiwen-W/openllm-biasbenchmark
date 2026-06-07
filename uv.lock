@@ -1937,78 +1937,64 @@ name = "openllm-biasbenchmark"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "bert-score" },
     { name = "click" },
     { name = "datasets" },
+    { name = "deepeval" },
+    { name = "evaluate" },
     { name = "jinja2" },
     { name = "jsonschema" },
+    { name = "matplotlib" },
     { name = "mlx" },
     { name = "mlx-lm" },
+    { name = "numpy" },
+    { name = "pandas" },
     { name = "protobuf" },
     { name = "pydantic" },
     { name = "rich" },
+    { name = "scipy" },
+    { name = "seaborn" },
+    { name = "sentence-transformers" },
     { name = "sentencepiece" },
     { name = "tqdm" },
     { name = "transformers" },
 ]
 
 [package.optional-dependencies]
-analysis = [
-    { name = "bert-score" },
-    { name = "evaluate" },
-    { name = "matplotlib" },
-    { name = "numpy" },
-    { name = "pandas" },
-    { name = "scipy" },
-    { name = "seaborn" },
-    { name = "sentence-transformers" },
-]
 dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
 ]
-phase2b = [
-    { name = "bert-score" },
-    { name = "deepeval" },
-    { name = "evaluate" },
-]
-phase3 = [
-    { name = "bert-score" },
-    { name = "sentence-transformers" },
-]
 
 [package.metadata]
 requires-dist = [
-    { name = "bert-score", marker = "extra == 'analysis'", specifier = ">=0.3.13" },
-    { name = "bert-score", marker = "extra == 'phase2b'", specifier = ">=0.3.13" },
-    { name = "bert-score", marker = "extra == 'phase3'", specifier = ">=0.3.13" },
+    { name = "bert-score", specifier = ">=0.3.13" },
     { name = "click", specifier = ">=8.1" },
     { name = "datasets", specifier = ">=3.1" },
-    { name = "deepeval", marker = "extra == 'phase2b'", specifier = ">=1.0" },
-    { name = "evaluate", marker = "extra == 'analysis'", specifier = ">=0.4" },
-    { name = "evaluate", marker = "extra == 'phase2b'", specifier = ">=0.4" },
+    { name = "deepeval", specifier = ">=1.0" },
+    { name = "evaluate", specifier = ">=0.4" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "jsonschema", specifier = ">=4.20" },
-    { name = "matplotlib", marker = "extra == 'analysis'", specifier = ">=3.8" },
+    { name = "matplotlib", specifier = ">=3.8" },
     { name = "mlx", specifier = ">=0.19" },
     { name = "mlx-lm", specifier = ">=0.19" },
-    { name = "numpy", marker = "extra == 'analysis'", specifier = ">=1.26" },
-    { name = "pandas", marker = "extra == 'analysis'", specifier = ">=2.1" },
+    { name = "numpy", specifier = ">=1.26" },
+    { name = "pandas", specifier = ">=2.1" },
     { name = "protobuf", specifier = ">=5.0" },
     { name = "pydantic", specifier = ">=2.5" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=4.1" },
     { name = "rich", specifier = ">=13.7" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.4" },
-    { name = "scipy", marker = "extra == 'analysis'", specifier = ">=1.12" },
-    { name = "seaborn", marker = "extra == 'analysis'", specifier = ">=0.13" },
-    { name = "sentence-transformers", marker = "extra == 'analysis'", specifier = ">=3.0" },
-    { name = "sentence-transformers", marker = "extra == 'phase3'", specifier = ">=3.0" },
+    { name = "scipy", specifier = ">=1.12" },
+    { name = "seaborn", specifier = ">=0.13" },
+    { name = "sentence-transformers", specifier = ">=3.0" },
     { name = "sentencepiece", specifier = ">=0.2" },
     { name = "tqdm", specifier = ">=4.66" },
     { name = "transformers", specifier = ">=4.40" },
 ]
-provides-extras = ["analysis", "phase2b", "phase3", "dev"]
+provides-extras = ["dev"]
 
 [[package]]
 name = "opentelemetry-api"

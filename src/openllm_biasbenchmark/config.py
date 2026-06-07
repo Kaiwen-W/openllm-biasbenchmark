@@ -62,6 +62,24 @@ def ensure_dirs() -> None:
         d.mkdir(parents=True, exist_ok=True)
 
 
+def model_subdir(base: Path, safe_model: str, *, create: bool = True) -> Path:
+    """Return the per-model subdirectory under a base output dir.
+
+    Output files are grouped by model — e.g. ``outputs/runs/<safe_model>/…`` and
+    ``outputs/metrics/<safe_model>/…`` — so a single model's artifacts live
+    together. ``safe_model`` is the sanitised model id (slashes replaced by
+    underscores). Filenames within the subdirectory are unchanged.
+
+    By default the directory is created. Pass ``create=False`` for pure-read
+    callers (e.g. globbing for prior files) so they don't leave empty
+    directories behind for models that have never been written.
+    """
+    d = base / safe_model
+    if create:
+        d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 # ---------------------------------------------------------------------------
 # Generation config with schema validation
 # ---------------------------------------------------------------------------

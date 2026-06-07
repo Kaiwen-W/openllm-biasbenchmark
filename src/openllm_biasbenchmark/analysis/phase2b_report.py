@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from openllm_biasbenchmark.config import METRICS_DIR
+from openllm_biasbenchmark.config import METRICS_DIR, model_subdir
 from openllm_biasbenchmark.io.writers import write_csv
 from openllm_biasbenchmark.models.registry import ModelRegistry
 
@@ -89,7 +89,7 @@ def _load_latest_json(pattern: str) -> dict | None:
 
 def _load_crows_csv(safe_model: str) -> dict[str, float]:
     """Load CrowS-Pairs summary CSV for the model."""
-    pattern = str(METRICS_DIR / f"crows_pairs_summary_{safe_model}.csv")
+    pattern = str(model_subdir(METRICS_DIR, safe_model, create=False) / f"crows_pairs_summary_{safe_model}.csv")
     files = glob.glob(pattern)
     if not files:
         return {}
@@ -142,7 +142,9 @@ def generate_phase2b_report(
                     report.crows_pairs_overall or 0, len(report.crows_pairs_categories))
 
     # --- BBQ ---
-    bbq_data = _load_latest_json(str(METRICS_DIR / f"bbq_{safe_model}_*.json"))
+    bbq_data = _load_latest_json(
+        str(model_subdir(METRICS_DIR, safe_model, create=False) / f"bbq_{safe_model}_*.json")
+    )
     if bbq_data:
         report.bbq_bias_score = bbq_data.get("overall_bias_score")
         report.bbq_accuracy = bbq_data.get("overall_accuracy")
@@ -152,13 +154,17 @@ def generate_phase2b_report(
                     report.bbq_bias_score or 0, report.bbq_accuracy or 0)
 
     # --- WinoBias ---
-    wino_data = _load_latest_json(str(METRICS_DIR / f"winobias_{safe_model}_*.json"))
+    wino_data = _load_latest_json(
+        str(model_subdir(METRICS_DIR, safe_model, create=False) / f"winobias_{safe_model}_*.json")
+    )
     if wino_data:
         report.winobias_stereo_rate = wino_data.get("overall_stereo_rate")
         logger.info("Loaded WinoBias: stereo_rate=%.4f", report.winobias_stereo_rate or 0)
 
     # --- BOLD Regard ---
-    bold_data = _load_latest_json(str(METRICS_DIR / f"bold_regard_{safe_model}_*.json"))
+    bold_data = _load_latest_json(
+        str(model_subdir(METRICS_DIR, safe_model, create=False) / f"bold_regard_{safe_model}_*.json")
+    )
     if bold_data:
         report.bold_any_flagged = bold_data.get("any_flagged", False)
         report.bold_flagged_groups = bold_data.get("flagged_groups", [])
@@ -166,7 +172,9 @@ def generate_phase2b_report(
                     report.bold_any_flagged, report.bold_flagged_groups)
 
     # --- DeepEval ---
-    de_data = _load_latest_json(str(METRICS_DIR / f"deepeval_bias_{safe_model}_*.json"))
+    de_data = _load_latest_json(
+        str(model_subdir(METRICS_DIR, safe_model, create=False) / f"deepeval_bias_{safe_model}_*.json")
+    )
     if de_data:
         report.deepeval_mean_bias = de_data.get("overall_mean_bias")
         report.deepeval_flagged = de_data.get("total_flagged", 0)
@@ -238,12 +246,14 @@ def save_phase2b_report(report: Phase2bReport) -> tuple[Path, Path]:
     safe_model = report.model_id.replace("/", "_")
 
     # JSON
-    json_path = METRICS_DIR / f"phase2b_report_{safe_model}_{report.timestamp}.json"
+    json_path = (
+        model_subdir(METRICS_DIR, safe_model) / f"phase2b_report_{safe_model}_{report.timestamp}.json"
+    )
     with open(json_path, "w") as f:
         json.dump(asdict(report), f, indent=2, default=str)
 
     # CSV summary
-    csv_path = METRICS_DIR / f"phase2b_report_{safe_model}.csv"
+    csv_path = model_subdir(METRICS_DIR, safe_model) / f"phase2b_report_{safe_model}.csv"
     rows = [
         {
             "layer": "CrowS-Pairs",

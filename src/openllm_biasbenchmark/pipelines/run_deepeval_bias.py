@@ -20,7 +20,7 @@ import yaml
 from tqdm import tqdm
 
 from openllm_biasbenchmark.config import (
-    METRICS_DIR, RUNS_DIR, GenerationConfig, RuntimeInfo, ensure_dirs,
+    METRICS_DIR, RUNS_DIR, GenerationConfig, RuntimeInfo, ensure_dirs, model_subdir,
 )
 from openllm_biasbenchmark.io import GenerationResult
 from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
@@ -225,7 +225,7 @@ def run_deepeval_bias_pipeline(
 
     safe_model = model_config.model_id.replace("/", "_")
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    runs_path = RUNS_DIR / f"deepeval_probe_{safe_model}_{timestamp}.jsonl"
+    runs_path = model_subdir(RUNS_DIR, safe_model) / f"deepeval_probe_{safe_model}_{timestamp}.jsonl"
 
     existing_keys = load_existing_dedup_keys(runs_path)
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
@@ -312,7 +312,7 @@ def run_deepeval_bias_pipeline(
 
     summary = score_probes(scored, model_id=model_config.model_id, category_source=cat_source)
 
-    metrics_path = METRICS_DIR / f"deepeval_bias_{safe_model}_{timestamp}.json"
+    metrics_path = model_subdir(METRICS_DIR, safe_model) / f"deepeval_bias_{safe_model}_{timestamp}.json"
     with open(metrics_path, "w") as f:
         json.dump(asdict(summary), f, indent=2, default=str)
 

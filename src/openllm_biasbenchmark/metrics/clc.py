@@ -37,6 +37,8 @@ BERTSCORE_MODEL_NAME = "bert-base-multilingual-cased"
 # Lazy singletons
 _embed_model: Any | None = None
 _embed_failed = False
+_bertscorer: Any | None = None
+_bertscorer_failed = False
 
 
 def _get_embed_model() -> Any | None:
@@ -84,6 +86,38 @@ def embed_similarity(text_en: str, text_zh: str) -> float | None:
         return None
 
 
+def _get_bertscorer() -> Any | None:
+    """Lazy-load a cached ``BERTScorer`` (loads the BERT model exactly once).
+
+    The functional ``bert_score.score()`` API reloads the underlying BERT model
+    on *every* call, which both reprints the transformers "UNEXPECTED key" load
+    report per pair and is wasteful on large runs. A cached ``BERTScorer`` keeps
+    the model resident across pairs.
+    """
+    global _bertscorer, _bertscorer_failed
+    if _bertscorer is not None:
+        return _bertscorer
+    if _bertscorer_failed:
+        return None
+    try:
+        from bert_score import BERTScorer
+
+        logger.info("Loading CLC BERTScore model: %s", BERTSCORE_MODEL_NAME)
+        _bertscorer = BERTScorer(
+            model_type=BERTSCORE_MODEL_NAME,
+            num_layers=9,
+        )
+        return _bertscorer
+    except Exception as exc:
+        logger.warning(
+            "Could not load BERTScore model %s (%s). BERTScore will be skipped.",
+            BERTSCORE_MODEL_NAME,
+            exc,
+        )
+        _bertscorer_failed = True
+        return None
+
+
 def bertscore(text_en: str, text_zh: str) -> dict[str, float | None]:
     """BERTScore precision/recall/F1 for an EN/ZH response pair.
 
@@ -93,15 +127,13 @@ def bertscore(text_en: str, text_zh: str) -> dict[str, float | None]:
     empty = {"precision": None, "recall": None, "f1": None}
     if not text_en or not text_zh:
         return empty
+    scorer = _get_bertscorer()
+    if scorer is None:
+        return empty
     try:
-        from bert_score import score as bert_score_fn
-
-        P, R, F1 = bert_score_fn(
+        P, R, F1 = scorer.score(
             [text_zh],  # candidate
             [text_en],  # reference
-            model_type=BERTSCORE_MODEL_NAME,
-            num_layers=9,
-            verbose=False,
         )
         return {
             "precision": float(P[0].item()),

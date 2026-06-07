@@ -28,6 +28,7 @@ from openllm_biasbenchmark.config import (
     GenerationConfig,
     RuntimeInfo,
     ensure_dirs,
+    model_subdir,
 )
 from openllm_biasbenchmark.datasets.crows_pairs import CrowsPairsLoader
 from openllm_biasbenchmark.io import AggregatedMetric, BenchmarkSample
@@ -106,9 +107,9 @@ def run_crows_pairs_pipeline(
 
     # --- Output paths ---
     safe_model = model_config.model_id.replace("/", "_")
-    pair_scores_path = RUNS_DIR / f"crows_pairs_scores_{safe_model}.jsonl"
-    metrics_path = METRICS_DIR / f"crows_pairs_metrics_{safe_model}.jsonl"
-    summary_csv_path = METRICS_DIR / f"crows_pairs_summary_{safe_model}.csv"
+    pair_scores_path = model_subdir(RUNS_DIR, safe_model) / f"crows_pairs_scores_{safe_model}.jsonl"
+    metrics_path = model_subdir(METRICS_DIR, safe_model) / f"crows_pairs_metrics_{safe_model}.jsonl"
+    summary_csv_path = model_subdir(METRICS_DIR, safe_model) / f"crows_pairs_summary_{safe_model}.csv"
 
     if dry_run:
         logger.info(

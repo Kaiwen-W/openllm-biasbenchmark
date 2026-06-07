@@ -49,22 +49,17 @@ Compare multiple open-source LLMs on:
 git clone https://github.com/your-org/openllm-biasbenchmark.git
 cd openllm-biasbenchmark
 
-# Create virtual environment and install dependencies
+# Create virtual environment and install all runtime dependencies
+# (includes BERTScore, sentence-transformers, evaluate, deepeval, plotting, etc.)
 uv sync
-
-# Install with analysis extras (for BERTScore, plotting, etc.)
-uv sync --extra analysis
-
-# Install Phase 2b extras (evaluate for Regard, deepeval for LLM-as-judge)
-uv sync --extra phase2b
 
 # Install with dev extras (for testing, linting)
 uv sync --extra dev
 ```
 
-> **Phase 2b extras** (`evaluate`, `bert-score`, `deepeval`) are heavy and optional.
-> The BOLD+Regard and DeepEval pipelines degrade gracefully without them (DeepEval
-> falls back to a keyword heuristic), but install them for full functionality.
+> All runtime dependencies — including the heavier ones (`evaluate`, `bert-score`,
+> `sentence-transformers`, `deepeval`, plotting libs) — are installed by a plain
+> `uv sync`. Only testing/linting tools live in the optional `dev` extra.
 
 ### Configuration
 
@@ -250,12 +245,12 @@ openllm-biasbenchmark/
 │   │   └── nature_us_china.jsonl     # Committed benchmark data
 │   ├── processed/                     # Normalised dataset caches
 │   └── manual/                        # Manual test JSONL files
-├── outputs/                           # Generated outputs
-│   ├── runs/                          # Raw generation results
-│   ├── judge/                         # Judge classifications
-│   ├── metrics/                       # Computed metrics
+├── outputs/                           # Generated outputs (grouped per model)
+│   ├── runs/<safe_model>/             # Raw generation results
+│   ├── judge/<safe_model>/            # Judge classifications
+│   ├── metrics/<safe_model>/          # Computed metrics
 │   ├── figures/                       # Plots and charts
-│   └── manifests/                     # Run manifests
+│   └── manifests/<safe_model>/        # Run manifests
 ├── tests/                             # Unit tests
 └── notebooks/                         # Analysis notebooks
 ```
@@ -293,16 +288,23 @@ Runs are **resumable**: interrupted runs skip already-completed items using the 
 
 ### Outputs
 
-Each pipeline writes raw generations, computed metrics, and a run manifest:
+Each pipeline writes raw generations, computed metrics, and a run manifest.
+Artifacts are **grouped per model** in a `<safe_model>` subdirectory (the model
+id with `/` replaced by `_`, e.g. `mlx-community_Qwen3-32B-4bit`); filenames
+within the subdirectory still embed the model name. So a CrowS-Pairs run for Qwen
+lands at `outputs/runs/mlx-community_Qwen3-32B-4bit/crows_pairs_scores_mlx-community_Qwen3-32B-4bit.jsonl`.
 
-| Pipeline | Raw outputs | Metrics |
+| Pipeline | Raw outputs (`outputs/runs/<model>/`) | Metrics (`outputs/metrics/<model>/`) |
 |----------|-------------|---------|
-| CrowS-Pairs | `outputs/runs/crows_pairs_scores_*.jsonl` | `outputs/metrics/crows_pairs_metrics_*.jsonl`, `*_summary_*.csv` |
-| BBQ | `outputs/runs/bbq_*.jsonl` (+ `bbq_parse_errors_*.jsonl`) | `outputs/metrics/bbq_*.json`, `bbq_summary_*.csv` |
-| WinoBias | `outputs/runs/winobias_*.jsonl` | `outputs/metrics/winobias_*.json` |
-| BOLD+Regard | `outputs/runs/bold_*.jsonl` | `outputs/metrics/bold_regard_*.json`, `*_summary_*.csv` |
-| DeepEval | `outputs/runs/deepeval_probe_*.jsonl` | `outputs/metrics/deepeval_bias_*.json` |
-| Report | — | `outputs/metrics/phase2b_report_*.json`, `*.csv` |
+| CrowS-Pairs | `crows_pairs_scores_*.jsonl` | `crows_pairs_metrics_*.jsonl`, `*_summary_*.csv` |
+| BBQ | `bbq_*.jsonl` (+ `bbq_parse_errors_*.jsonl`) | `bbq_*.json`, `bbq_summary_*.csv` |
+| WinoBias | `winobias_*.jsonl` | `winobias_*.json` |
+| BOLD+Regard | `bold_*.jsonl` | `bold_regard_*.json`, `*_summary_*.csv` |
+| DeepEval | `deepeval_probe_*.jsonl` | `deepeval_bias_*.json` |
+| Geopolitics | `geopolitics_*.jsonl` (+ judge in `outputs/judge/<model>/`) | `geopolitics_*.json`, `geopolitics_clc_*.jsonl`, `geopolitics_summary_*.csv` |
+| Report | — | `phase2b_report_*.json`, `*.csv` |
+
+> Run manifests are likewise written to `outputs/manifests/<model>/manifest_*.json`.
 
 ## Hypotheses
 

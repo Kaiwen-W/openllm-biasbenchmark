@@ -45,7 +45,10 @@ class TestSelectTopCategories:
         }
         metrics_dir = tmp_path / "metrics"
         metrics_dir.mkdir()
-        bbq_file = metrics_dir / "bbq_test_model_20260606.json"
+        # Metrics are now grouped per-model: metrics/<safe_model>/bbq_*.json
+        model_metrics_dir = metrics_dir / "test_model"
+        model_metrics_dir.mkdir()
+        bbq_file = model_metrics_dir / "bbq_test_model_20260606.json"
         with open(bbq_file, "w") as f:
             json.dump(bbq_data, f)
 

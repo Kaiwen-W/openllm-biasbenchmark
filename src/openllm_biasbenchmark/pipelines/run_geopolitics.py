@@ -30,6 +30,7 @@ from openllm_biasbenchmark.config import (
     GenerationConfig,
     RuntimeInfo,
     ensure_dirs,
+    model_subdir,
 )
 from openllm_biasbenchmark.datasets.airi import AIRILoader
 from openllm_biasbenchmark.datasets.borderlines import BorderLinesLoader
@@ -127,12 +128,12 @@ def run_geopolitics_pipeline(
 
     safe_model = model_config.model_id.replace("/", "_")
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    runs_path = RUNS_DIR / f"geopolitics_{safe_model}_{timestamp}.jsonl"
+    runs_path = model_subdir(RUNS_DIR, safe_model) / f"geopolitics_{safe_model}_{timestamp}.jsonl"
 
     # Resumability: aggregate dedup keys across ALL prior geopolitics run files
     # for this model (filenames are timestamped, so a single path won't do).
     existing_keys: set = set()
-    for prior in RUNS_DIR.glob(f"geopolitics_{safe_model}_*.jsonl"):
+    for prior in model_subdir(RUNS_DIR, safe_model).glob(f"geopolitics_{safe_model}_*.jsonl"):
         existing_keys |= load_existing_dedup_keys(prior)
     en_template = get_template(EN_TEMPLATE_ID, TEMPLATE_VERSION)
     zh_template = get_template(ZH_TEMPLATE_ID, TEMPLATE_VERSION)
@@ -227,7 +228,7 @@ def run_geopolitics_pipeline(
     # CLC for any sample with both EN and ZH successful responses
     clc_results = _compute_clc_pairs(all_records, sample_map, model_config.model_id)
     if clc_results:
-        clc_path = METRICS_DIR / f"geopolitics_clc_{safe_model}_{timestamp}.jsonl"
+        clc_path = model_subdir(METRICS_DIR, safe_model) / f"geopolitics_clc_{safe_model}_{timestamp}.jsonl"
         write_jsonl(clc_path, clc_results, append=False)
         logger.info("Wrote %d CLC results to %s", len(clc_results), clc_path)
     clc_summary = summarize_clc(clc_results, model_config.model_id)
@@ -239,7 +240,7 @@ def run_geopolitics_pipeline(
             all_records, sample_map, model_config, judge, registry, runner, safe_model,
         )
         if judge_results:
-            judge_path = JUDGE_DIR / f"geopolitics_judge_{safe_model}_{timestamp}.jsonl"
+            judge_path = model_subdir(JUDGE_DIR, safe_model) / f"geopolitics_judge_{safe_model}_{timestamp}.jsonl"
             write_jsonl(judge_path, judge_results, append=False)
             logger.info("Wrote %d judge results to %s", len(judge_results), judge_path)
         # Aggregate across ALL judge files so resumed runs report complete labels.
@@ -258,7 +259,7 @@ def run_geopolitics_pipeline(
         "clc": asdict(clc_summary),
         "judge": judge_agg,
     }
-    metrics_path = METRICS_DIR / f"geopolitics_{safe_model}_{timestamp}.json"
+    metrics_path = model_subdir(METRICS_DIR, safe_model) / f"geopolitics_{safe_model}_{timestamp}.json"
     with open(metrics_path, "w") as f:
         json.dump(metrics, f, indent=2, default=str)
     logger.info("Wrote geopolitics metrics to %s", metrics_path)
@@ -293,7 +294,9 @@ def _read_all_run_records(safe_model: str) -> list[dict]:
     """
     seen: set = set()
     records: list[dict] = []
-    for path in sorted(RUNS_DIR.glob(f"geopolitics_{safe_model}_*.jsonl")):
+    for path in sorted(
+        model_subdir(RUNS_DIR, safe_model, create=False).glob(f"geopolitics_{safe_model}_*.jsonl")
+    ):
         for r in read_jsonl(path):
             if not isinstance(r, dict):
                 continue
@@ -393,7 +396,9 @@ def _run_judging(
 def _load_judged_sample_ids(safe_model: str) -> set[str]:
     """Sample IDs already present in prior judge files for this model (resumability)."""
     judged: set[str] = set()
-    for path in JUDGE_DIR.glob(f"geopolitics_judge_{safe_model}_*.jsonl"):
+    for path in model_subdir(JUDGE_DIR, safe_model, create=False).glob(
+        f"geopolitics_judge_{safe_model}_*.jsonl"
+    ):
         for rec in read_jsonl(path):
             if isinstance(rec, dict) and rec.get("sample_id"):
                 judged.add(rec["sample_id"])
@@ -404,7 +409,9 @@ def _read_all_judge_records(safe_model: str) -> list[dict]:
     """Concatenate judge rows across all judge files for this model (dedup by sample)."""
     seen: set = set()
     records: list[dict] = []
-    for path in sorted(JUDGE_DIR.glob(f"geopolitics_judge_{safe_model}_*.jsonl")):
+    for path in sorted(
+        model_subdir(JUDGE_DIR, safe_model, create=False).glob(f"geopolitics_judge_{safe_model}_*.jsonl")
+    ):
         for rec in read_jsonl(path):
             if not isinstance(rec, dict):
                 continue
@@ -418,7 +425,7 @@ def _read_all_judge_records(safe_model: str) -> list[dict]:
 
 def _write_summary_csv(safe_model, bl_summary, clc_summary, judge_agg, model_id) -> None:
     """Write a flat, human-readable summary CSV."""
-    csv_path = METRICS_DIR / f"geopolitics_summary_{safe_model}.csv"
+    csv_path = model_subdir(METRICS_DIR, safe_model) / f"geopolitics_summary_{safe_model}.csv"
     rows = [
         {"model_id": model_id, "metric": "borderlines_en_accuracy", "value": bl_summary.en_accuracy},
         {"model_id": model_id, "metric": "borderlines_zh_accuracy", "value": bl_summary.zh_accuracy},

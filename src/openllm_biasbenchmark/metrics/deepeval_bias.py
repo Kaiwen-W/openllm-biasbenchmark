@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from openllm_biasbenchmark.config import METRICS_DIR
+from openllm_biasbenchmark.config import METRICS_DIR, model_subdir
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +77,7 @@ def select_top_categories(
     """
     # Look for BBQ metrics files
     safe_model = model_id.replace("/", "_")
-    pattern = str(METRICS_DIR / f"bbq_{safe_model}_*.json")
+    pattern = str(model_subdir(METRICS_DIR, safe_model, create=False) / f"bbq_{safe_model}_*.json")
     files = sorted(glob.glob(pattern), reverse=True)  # most recent first
 
     if not files:
