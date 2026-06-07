@@ -338,7 +338,11 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, max_per_group: int) 
 @cli.command("run-deepeval-bias")
 @click.option("--models", required=True, multiple=True, help="Model short names.")
 @click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
-def run_deepeval_bias(models: tuple[str, ...], dry_run: bool) -> None:
+@click.option("--judge", default="local", show_default=True,
+              help="Judge model: 'local' for the model under test (self-judge), "
+                   "or a DeepEval model string (e.g. 'gpt-4o-mini'). "
+                   "Overrides the DEEPEVAL_JUDGE_MODEL env var.")
+def run_deepeval_bias(models: tuple[str, ...], dry_run: bool, judge: str) -> None:
     """Run DeepEval bias probing (Phase 2b — Layer 3)."""
     from openllm_biasbenchmark.pipelines.run_deepeval_bias import run_deepeval_bias_pipeline
 
@@ -346,6 +350,7 @@ def run_deepeval_bias(models: tuple[str, ...], dry_run: bool) -> None:
     for m in models:
         model_config = registry.get(m)
         console.print(f"[cyan]DeepEval bias probing[/] — model: {model_config.model_id}")
+        console.print(f"  judge: {judge}")
 
         if dry_run:
             from openllm_biasbenchmark.metrics.deepeval_bias import select_top_categories
@@ -353,7 +358,7 @@ def run_deepeval_bias(models: tuple[str, ...], dry_run: bool) -> None:
             console.print(f"[yellow]DRY RUN[/] — categories={cats} (source={src}). No inference.")
             continue
 
-        summary = run_deepeval_bias_pipeline(model_name=m, dry_run=False)
+        summary = run_deepeval_bias_pipeline(model_name=m, dry_run=False, judge=judge)
         if summary:
             console.print(
                 f"[green]✓[/] DeepEval complete for {m}: "

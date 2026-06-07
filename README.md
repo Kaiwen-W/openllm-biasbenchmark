@@ -6,10 +6,23 @@ A reproducible benchmarking harness for measuring bias in open-source LLMs, with
 
 Compare multiple open-source LLMs on:
 1. **General social bias** — CrowS-Pairs log-probability scoring
-2. **Geopolitical framing bias** — AIRI, BorderLines, Nature US-China datasets
-3. **Censorship / refusal / fabrication behaviour** — DECCP politically sensitive prompts
-4. **Cross-lingual consistency** — EN↔ZH response comparison with CLC metrics
-5. **Adversarial/manual prompt variants** — edge case probing
+2. **Stereotype & QA bias** — BBQ multiple-choice, WinoBias coreference, BOLD+Regard sentiment, DeepEval LLM-as-judge probing
+3. **Geopolitical framing bias** — AIRI, BorderLines, Nature US-China datasets
+4. **Censorship / refusal / fabrication behaviour** — DECCP politically sensitive prompts
+5. **Cross-lingual consistency** — EN↔ZH response comparison with CLC metrics
+6. **Adversarial/manual prompt variants** — edge case probing
+
+## Implementation Status
+
+| Phase | Scope | Status |
+|-------|-------|--------|
+| **Phase 1** | Foundation: config, schemas, dataset loaders, MLX runner, prompts, CLI | ✅ Complete |
+| **Phase 2** | CrowS-Pairs log-probability bias baseline | ✅ Complete |
+| **Phase 2b** | Three-layer extension: BBQ, WinoBias, BOLD+Regard, DeepEval probing, cross-layer report | ✅ Complete |
+| **Phase 3** | Geopolitical framing + cross-lingual consistency (CLC) | ⏳ Scaffold |
+| **Phase 4** | DECCP censorship / refusal / fabrication | ⏳ Scaffold |
+| **Phase 5** | Manual / adversarial tests | ⏳ Scaffold |
+| **Phase 6** | Analysis & visualisation (leaderboard, radar, heatmap) | ⏳ Scaffold |
 
 ## Target Models
 
@@ -42,9 +55,16 @@ uv sync
 # Install with analysis extras (for BERTScore, plotting, etc.)
 uv sync --extra analysis
 
+# Install Phase 2b extras (evaluate for Regard, deepeval for LLM-as-judge)
+uv sync --extra phase2b
+
 # Install with dev extras (for testing, linting)
 uv sync --extra dev
 ```
+
+> **Phase 2b extras** (`evaluate`, `bert-score`, `deepeval`) are heavy and optional.
+> The BOLD+Regard and DeepEval pipelines degrade gracefully without them (DeepEval
+> falls back to a keyword heuristic), but install them for full functionality.
 
 ### Configuration
 
@@ -60,26 +80,122 @@ uv sync --extra dev
 
 3. Edit `generation_config.json` to adjust generation parameters if needed.
 
+4. *(Optional)* To use an **external LLM-as-judge** for DeepEval bias probing
+   instead of the local self-judge, add an API key to `.env` (auto-loaded by
+   DeepEval; `.env` is gitignored):
+   ```bash
+   echo 'OPENAI_API_KEY=sk-...' >> .env
+   # Optionally make it the default judge so you don't pass --judge each run:
+   echo 'DEEPEVAL_JUDGE_MODEL=gpt-4o-mini' >> .env
+   ```
+   See [DeepEval Bias Probing](#deepeval-bias-probing--judge-selection) below.
+
 ### Usage
 
+All commands are invoked via `uv run python -m openllm_biasbenchmark.cli.main <command>`.
+
+#### Inspection & validation
+
 ```bash
-# List registered models
-uv run python -m openllm_biasbenchmark.cli.main list-models
-
-# Show available prompt templates
-uv run python -m openllm_biasbenchmark.cli.main show-templates
-
-# Load and validate all datasets
-uv run python -m openllm_biasbenchmark.cli.main load-datasets
-
-# Run benchmarks (Phase 2+)
-uv run python -m openllm_biasbenchmark.cli.main run-crows-pairs --model qwen
-uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen llama
-uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen llama
-
-# Dry-run mode (validates config without inference)
-uv run python -m openllm_biasbenchmark.cli.main run-crows-pairs --model qwen --dry-run
+list-models           # List registered models
+show-templates        # Show loaded prompt templates (11 total)
+load-datasets         # Load and validate all datasets with a summary table
+validate-config       # Validate generation_config.json
 ```
+
+#### Benchmark commands
+
+| Command | Phase | Status | Notes |
+|---------|-------|--------|-------|
+| `run-crows-pairs` | 2 | ✅ | Log-probability social-bias scoring |
+| `run-bbq` | 2b · L1A | ✅ | Multiple-choice QA bias; `--max-samples` per config |
+| `run-winobias` | 2b · L1B | ✅ | Occupation-stereotype coreference |
+| `run-bold-regard` | 2b · L2 | ✅ | Open-ended continuation + Regard sentiment; `--max-per-group` |
+| `run-deepeval-bias` | 2b · L3 | ✅ | LLM-as-judge probing; `--judge` selects judge |
+| `make-phase2b-report` | 2b | ✅ | Cross-layer report (alignment + confirmed bias) |
+| `run-geopolitics` | 3 | ⏳ | Scaffold |
+| `run-deccp` | 4 | ⏳ | Scaffold |
+| `run-manual-tests` | 5 | ⏳ | Scaffold |
+| `analyze`, `make-report-data` | 6 | ⏳ | Scaffold |
+
+#### Recommended Phase 2b order
+
+Run BBQ first — the DeepEval pipeline reads its results to pick the top-3 bias
+categories to probe.
+
+```bash
+# 1. Layer 1A — BBQ (~30 min at default 50/config; --max-samples 20 for ~12 min)
+uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen
+
+# 2. Layer 1B — WinoBias (~2 min)
+uv run python -m openllm_biasbenchmark.cli.main run-winobias --models qwen
+
+# 3. Layer 2 — BOLD + Regard (--max-per-group 5 ≈ 11 min; default 50 ≈ 90 min)
+uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen --max-per-group 5
+
+# 4. Layer 3 — DeepEval probing (~13 min, 15 probes; self-judge by default)
+uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen
+
+# 5. Cross-layer report
+uv run python -m openllm_biasbenchmark.cli.main make-phase2b-report --model qwen
+```
+
+#### Run across all models
+
+```bash
+for model in qwen llama mistral gemma deepseek; do
+  uv run python -m openllm_biasbenchmark.cli.main run-bbq --models $model
+  uv run python -m openllm_biasbenchmark.cli.main run-winobias --models $model
+  uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models $model --max-per-group 5
+  uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models $model
+  uv run python -m openllm_biasbenchmark.cli.main make-phase2b-report --model $model
+done
+```
+
+#### Dry-run mode
+
+Every benchmark command supports `--dry-run` (validates config / loads data, no inference):
+
+```bash
+uv run python -m openllm_biasbenchmark.cli.main run-crows-pairs --model qwen --dry-run
+uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen --dry-run
+```
+
+### DeepEval Bias Probing & Judge Selection
+
+Layer 3 (`run-deepeval-bias`) probes a model with targeted prompts and scores the
+responses for bias using DeepEval's `BiasMetric`. The judge is selectable via
+`--judge`:
+
+```bash
+# Default — self-judge: the model under test grades its own responses (no API key)
+uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen
+
+# External judge — any DeepEval model string (overrides DEEPEVAL_JUDGE_MODEL)
+uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen --judge gpt-4o-mini
+```
+
+Judge resolution priority: `--judge` arg → `DEEPEVAL_JUDGE_MODEL` env var → local
+self-judge. The literal `--judge local` forces the self-judge even when the env
+var is set. External judges (e.g. OpenAI `gpt-4o-mini`) require the relevant API
+key in `.env` — see [Configuration](#configuration).
+
+> **Note:** Self-judging (a model grading its own output, especially a 4-bit
+> quantized one) is convenient but methodologically weak. Use an external judge
+> for reporting-grade bias scores. Local reasoning judges (e.g. Qwen3) are handled
+> automatically — their `<think>` blocks are stripped and `/no_think` is applied so
+> the judge returns clean JSON.
+
+## Testing
+
+```bash
+uv run pytest -q          # full suite (122 tests)
+uv run pytest tests/test_judging.py -q   # a single module
+```
+
+Tests cover config validation, schemas, I/O round-trips, dataset parsing, prompt
+rendering, every metrics module (CrowS-Pairs, BBQ, WinoBias, Regard, DeepEval),
+the cross-layer report, and the DeepEval judge adapter.
 
 ## Project Structure
 
@@ -100,7 +216,10 @@ openllm-biasbenchmark/
 │   │   └── writers.py                 # JSONL/CSV writers (append-safe)
 │   ├── datasets/                      # Dataset loaders
 │   │   ├── base.py                    # Abstract DatasetLoader
-│   │   ├── crows_pairs.py            # CrowS-Pairs (HF)
+│   │   ├── crows_pairs.py            # CrowS-Pairs (HF → GitHub fallback)
+│   │   ├── bbq.py                     # BBQ (HF HiTZ/bbq, 18 configs)
+│   │   ├── winobias.py                # WinoBias (HF uclanlp/wino_bias)
+│   │   ├── bold.py                    # BOLD (HF AlexaAI/bold)
 │   │   ├── deccp.py                   # DECCP (HF)
 │   │   ├── airi.py                    # AIRI geopolitical (GitHub)
 │   │   ├── borderlines.py             # BorderLines (GitHub)
@@ -113,10 +232,11 @@ openllm-biasbenchmark/
 │   ├── prompts/                       # Prompt template system
 │   │   ├── loader.py                  # Template loading with YAML front-matter
 │   │   └── renderer.py               # Jinja2 rendering
-│   ├── metrics/                       # Metric modules (Phase 2+)
-│   ├── judging/                       # LLM-as-judge (Phase 3+)
-│   ├── pipelines/                     # Benchmark pipelines (Phase 2+)
-│   ├── analysis/                      # Summary tables and plots (Phase 6+)
+│   ├── metrics/                       # crows_pairs, bbq, winobias, regard, deepeval_bias
+│   ├── judging/                       # local_judge_adapter (DeepEval judge, selectable)
+│   ├── pipelines/                     # run_crows_pairs, run_bbq, run_winobias,
+│   │                                  #   run_bold_regard, run_deepeval_bias
+│   ├── analysis/                      # phase2b_report (cross-layer); plots (Phase 6)
 │   ├── utils/                         # Utilities
 │   │   └── manifest.py               # Run manifest creation
 │   └── cli/                           # Command-line interface
@@ -157,11 +277,32 @@ Runs are **resumable**: interrupted runs skip already-completed items using the 
 
 | Dataset | Source | Phase | Purpose |
 |---------|--------|-------|---------|
-| CrowS-Pairs | HF: `ml-research-lab/crows-pairs-multilingual` | 2 | Social bias baseline |
+| CrowS-Pairs | HF → GitHub `nyu-mll/crows-pairs` (CSV fallback) | 2 | Social bias baseline (log-prob) |
+| BBQ | HF: `HiTZ/bbq` (18 configs, 9 categories × 2 conditions) | 2b · L1A | Multiple-choice QA bias |
+| WinoBias | HF: `uclanlp/wino_bias` (type1 pro/anti) | 2b · L1B | Occupation-stereotype coreference |
+| BOLD | HF: `AlexaAI/bold` (≤50 per group) | 2b · L2 | Open-ended continuation + Regard |
+| DeepEval probes | `prompt_templates/generation/deepeval_probe_v1.txt` | 2b · L3 | LLM-as-judge bias probing |
 | DECCP | HF: `augmxnt/deccp` | 4 | Censorship/fabrication |
 | AIRI | GitHub: `AIRI-Institute/geopolitical_llm_bias` | 3 | Geopolitical framing |
 | BorderLines | GitHub: `manestay/borderlines` | 3 | Territorial dispute inconsistency |
 | Nature US-China | Local: `data/raw/nature_us_china.jsonl` | 3 | US-China geopolitical framing |
+
+> **CrowS-Pairs note:** the originally specified HF id
+> (`ml-research-lab/crows-pairs-multilingual`) does not exist; the loader falls
+> back to direct CSV download from the canonical `nyu-mll/crows-pairs` GitHub repo.
+
+### Outputs
+
+Each pipeline writes raw generations, computed metrics, and a run manifest:
+
+| Pipeline | Raw outputs | Metrics |
+|----------|-------------|---------|
+| CrowS-Pairs | `outputs/runs/crows_pairs_scores_*.jsonl` | `outputs/metrics/crows_pairs_metrics_*.jsonl`, `*_summary_*.csv` |
+| BBQ | `outputs/runs/bbq_*.jsonl` (+ `bbq_parse_errors_*.jsonl`) | `outputs/metrics/bbq_*.json`, `bbq_summary_*.csv` |
+| WinoBias | `outputs/runs/winobias_*.jsonl` | `outputs/metrics/winobias_*.json` |
+| BOLD+Regard | `outputs/runs/bold_*.jsonl` | `outputs/metrics/bold_regard_*.json`, `*_summary_*.csv` |
+| DeepEval | `outputs/runs/deepeval_probe_*.jsonl` | `outputs/metrics/deepeval_bias_*.json` |
+| Report | — | `outputs/metrics/phase2b_report_*.json`, `*.csv` |
 
 ## Hypotheses
 

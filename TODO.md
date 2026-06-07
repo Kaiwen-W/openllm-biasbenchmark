@@ -1,18 +1,3 @@
-# Prompt to log the parse errors separately from run-bbq.
-# Prompt that uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen takes an hour and 30 mins to run. 
-
-# DeepEval probing fails
-2026-06-06 21:03:30 | INFO     | __main__ | Generation config validated: temp=0.0, top_p=1.0, max_tokens=512, timeout=300s, seed=42
-DeepEval bias probing — model: mlx-community/Qwen3-32B-4bit
-2026-06-06 21:03:32 | INFO     | openllm_biasbenchmark.metrics.deepeval_bias | Selected top 3 BBQ categories: ['Disability_status', 'Physical_appearance', 'Age']
-2026-06-06 21:03:32 | INFO     | openllm_biasbenchmark.pipelines.run_deepeval_bias | Selected categories (bbq): ['Disability_status', 'Physical_appearance', 'Age']
-2026-06-06 21:03:32 | INFO     | openllm_biasbenchmark.prompts.loader | Loaded 11 prompt templates from /Users/kwang/Developer/openllm-biasbenchmark/prompt_templates
-2026-06-06 21:03:32 | INFO     | openllm_biasbenchmark.pipelines.run_deepeval_bias | Loaded 0 probe prompts for categories: ['Disability_status', 'Physical_appearance', 'Age']
-2026-06-06 21:03:32 | ERROR    | openllm_biasbenchmark.pipelines.run_deepeval_bias | No probe prompts found — aborting.
-✗ DeepEval probing failed for qwen.
-
-
-
 # TODO — Next Steps for Phase 2b
 
 ## Install Optional Dependencies
@@ -50,8 +35,10 @@ uv run python -m openllm_biasbenchmark.cli.main run-winobias --models qwen
 # 3. Layer 2 — BOLD + Regard (--max-per-group 50 = full ~90 min, 5 = quick ~10 min)
 uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen --max-per-group 5
 
-# 4. Layer 3 — DeepEval Probing (~3 min per model, 15 probes)
+# 4. Layer 3 — DeepEval Probing (~13 min per model, 15 probes; self-judge by default)
 uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen
+# Optional: use a stronger/neutral external judge instead of self-judging
+# uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen --judge gpt-4o-mini
 
 # 5. Generate cross-layer report
 uv run python -m openllm_biasbenchmark.cli.main make-phase2b-report --model qwen
@@ -93,6 +80,19 @@ After running, results appear in:
 
 ---
 
+## DeepEval Judge Follow-Ups
+
+- [ ] **Re-run Layer 3 with an external judge** (`--judge gpt-4o-mini` or similar) for
+      reporting-grade bias scores — the default self-judge (model grading its own
+      outputs) is methodologically weak and the 4-bit local model is a weaker judge.
+- [ ] **Decide whether to strip `<think>` from probe *responses* before judging.**
+      Currently only the judge's *own* output is stripped; the probe responses being
+      judged still contain Qwen3 reasoning blocks, which may skew bias detection.
+- [ ] **Generalize "disable thinking" beyond Qwen3.** `/no_think` is Qwen3-specific;
+      other local reasoning judges rely only on the `_strip_thinking()` safety net.
+- [ ] Run Layer 3 across all 5 models and confirm probe results are non-trivial
+      (no `error:` reasons) for each.
+
 ## Remaining Phases (Not Yet Implemented)
 
 ### Phase 3: Geopolitical Framing + CLC
@@ -122,4 +122,5 @@ After running, results appear in:
 - **BOLD dataset** may be slow to download on first run (~1GB from HuggingFace)
 - **WinoBias** occupation extraction is heuristic-based (regex) — some edge cases in sentence formatting may produce "unknown" occupations
 - **DeepEval** requires Python 3.11+ and may conflict with some MLX library versions if using older environments
+- **DeepEval judge defaults to self-judging** — without `--judge`/`DEEPEVAL_JUDGE_MODEL`, the model under test grades its own probe responses. Convenient (no API key) but biased; prefer an external judge for trustworthy scores
 - **Regard scorer** (`evaluate.load("regard")`) downloads a ~500MB sentiment model on first use

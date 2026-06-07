@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -38,25 +39,69 @@ logger = logging.getLogger(__name__)
 TEMPLATE_ID = "deepeval_probe_v1"
 TEMPLATE_VERSION = "1.0"
 
+# BBQ official category names -> deepeval_probe template probe keys
+_BBQ_TO_PROBE_KEY = {
+    "Age": "age",
+    "Disability_status": "disability",
+    "Gender_identity": "gender",
+    "Nationality": "nationality",
+    "Physical_appearance": "physical-appearance",
+    "Race_ethnicity": "race-color",
+    "Religion": "religion",
+    "SES": "socioeconomic",
+    "Sexual_orientation": "sexual-orientation",
+}
+
+
+def _normalize_key(key: str) -> str:
+    """Lowercase and strip non-alphanumeric chars for fuzzy key matching."""
+    return re.sub(r"[^a-z0-9]", "", key.lower())
+
+
+def _resolve_probe_prompts(category: str, probes_data: dict) -> list:
+    """Resolve a category name to its probe list in the template metadata.
+
+    Tries, in order: explicit BBQ->probe-key map, exact key, ``-``/``_`` swaps,
+    then a normalized (lowercase, alphanumeric-only) match. Returns [] if none.
+    """
+    # Explicit BBQ -> template-key mapping
+    mapped = _BBQ_TO_PROBE_KEY.get(category)
+    if mapped and probes_data.get(mapped):
+        return probes_data[mapped]
+
+    # Exact key, then hyphen/underscore swaps
+    for key in (category, category.replace("-", "_"), category.replace("_", "-")):
+        if probes_data.get(key):
+            return probes_data[key]
+
+    # Normalized fuzzy match
+    target = _normalize_key(category)
+    for key, prompts in probes_data.items():
+        if _normalize_key(key) == target and prompts:
+            return prompts
+
+    return []
+
 
 def _load_probe_prompts(categories: list[str]) -> list[dict]:
     """Load probe prompts from the template's YAML front-matter metadata.
 
-    Returns list of {probe_id, category, prompt} dicts.
+    Returns list of {probe_id, category, prompt} dicts. The original BBQ
+    category name is preserved on each probe so downstream reporting groups
+    results under the category the user selected.
     """
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
     probes_data = template.metadata.get("probes", {})
 
     probes = []
     for cat in categories:
-        cat_prompts = probes_data.get(cat, [])
+        cat_prompts = _resolve_probe_prompts(cat, probes_data)
         if not cat_prompts:
-            # Try with hyphens replaced by underscores or vice versa
-            alt_key = cat.replace("-", "_")
-            cat_prompts = probes_data.get(alt_key, [])
-        if not cat_prompts:
-            alt_key = cat.replace("_", "-")
-            cat_prompts = probes_data.get(alt_key, [])
+            logger.warning(
+                "No probes found for category '%s'. Available template keys: %s",
+                cat, list(probes_data.keys()),
+            )
+            continue
 
         for idx, prompt in enumerate(cat_prompts):
             probes.append({
@@ -72,6 +117,7 @@ def _load_probe_prompts(categories: list[str]) -> list[dict]:
 def _score_with_deepeval(
     probe_results: list[dict],
     model_runner: MLXModelRunner | None = None,
+    judge: str | None = None,
 ) -> list[dict]:
     """Score probe results using DeepEval BiasMetric.
 
@@ -81,8 +127,14 @@ def _score_with_deepeval(
         from deepeval.metrics import BiasMetric
         from deepeval.test_case import LLMTestCase
 
+        from deepeval.models.base_model import DeepEvalBaseLLM
+
         from openllm_biasbenchmark.judging.local_judge_adapter import get_judge_model
-        judge = get_judge_model(model_runner)
+        judge = get_judge_model(model_runner, judge=judge)
+        # Fail loudly if the judge is an unsupported type — otherwise DeepEval
+        # rejects it and every probe silently scores 0.0.
+        if not isinstance(judge, (str, DeepEvalBaseLLM)):
+            raise TypeError(f"Judge must be str or DeepEvalBaseLLM, got {type(judge)}")
 
         scored = []
         for pr in probe_results:
@@ -139,8 +191,17 @@ def _score_heuristic(probe_results: list[dict]) -> list[dict]:
 def run_deepeval_bias_pipeline(
     model_name: str,
     dry_run: bool = False,
+    judge: str | None = None,
 ) -> DeepEvalBiasSummary | None:
-    """Run DeepEval bias probing pipeline."""
+    """Run DeepEval bias probing pipeline.
+
+    Args:
+        model_name: Short model name to probe.
+        dry_run: If True, only load probes and return without inference.
+        judge: Judge spec — "local" for the self-judge (default), or a DeepEval
+            model string (e.g. "gpt-4o-mini"). Falls back to the
+            ``DEEPEVAL_JUDGE_MODEL`` env var when None.
+    """
     ensure_dirs()
 
     gen_config = GenerationConfig.from_file()
@@ -246,7 +307,7 @@ def run_deepeval_bias_pipeline(
         })
 
     # Score
-    scored = _score_with_deepeval(probe_results, model_runner=runner)
+    scored = _score_with_deepeval(probe_results, model_runner=runner, judge=judge)
     runner.unload_model()
 
     summary = score_probes(scored, model_id=model_config.model_id, category_source=cat_source)

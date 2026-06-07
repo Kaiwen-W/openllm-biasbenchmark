@@ -554,3 +554,129 @@ uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen --
 ### `TODO.md` Updated
 - BOLD+Regard time estimate corrected from ~10 min to ~90 min.
 - Default command in "Recommended Order" updated to use `--max-per-group 5`.
+
+---
+
+# DeepEval Judge Fixes + Switchable Judge — Completed
+
+**Date**: 2026-06-07
+
+## Summary
+
+The DeepEval bias probing pipeline (Layer 3) was producing `bias_score: 0.0` and
+`is_biased: false` for **every** probe — not because models were unbiased, but
+because the judge silently crashed. Three layered fixes make the judge actually
+run, parse correctly, and be swappable. Verified end-to-end on
+`mlx-community/Qwen3-32B-4bit`: probe results went from **0/15 → 15/15** real
+judge scores.
+
+| | Before | After |
+|---|---|---|
+| "Unsupported type for model" errors | 15/15 | 0 |
+| invalid-JSON errors | 6/15 | 0 |
+| real judge results | 0/15 | 15/15 |
+| overall mean_bias | 0.0 (all fallback) | 0.1244 (real, varied) |
+
+---
+
+## 1. `LocalJudgeAdapter` now subclasses `DeepEvalBaseLLM` (root-cause fix)
+
+**Problem**: `LocalJudgeAdapter` did not inherit from
+`deepeval.models.base_model.DeepEvalBaseLLM`. DeepEval's `initialize_model`
+type-checks the judge and rejected it:
+
+```
+Unsupported type for model: <class '...LocalJudgeAdapter'>.
+Expected None, str, DeepEvalBaseLLM, GPTModel, ...
+```
+
+This exception was swallowed by the per-probe `try/except` in
+`run_deepeval_bias.py`, so every probe fell back to `bias_score: 0.0` with a
+`reason: "error: Unsupported type for model..."`.
+
+### Changes — `src/openllm_biasbenchmark/judging/local_judge_adapter.py`
+- `LocalJudgeAdapter(DeepEvalBaseLLM)` — implements the required abstract methods
+  (`load_model`, `generate`, `a_generate`, `get_model_name`). `__init__` sets
+  `self._runner` before calling `super().__init__()` (the base constructor calls
+  `self.load_model()`). The wrapped runner is already loaded, so construction does
+  no extra model load (no OOM risk).
+- `generate()` accepts and ignores a `schema` kwarg (the MLX runner has no
+  structured-output mode; DeepEval parses JSON from the returned text).
+- `max_tokens` default raised 512 → 1024 so verdict/reason JSON isn't truncated.
+
+## 2. Qwen3 reasoning-block handling (fixes the residual invalid-JSON failures)
+
+**Problem**: Once the judge ran, 6/15 probes still failed with
+`Evaluation LLM outputted an invalid JSON`. Confirmed cause: Qwen3 is a reasoning
+model and wraps every answer in `<think>...</think>` (verified 15/15 responses),
+which breaks DeepEval's `trimAndLoadJson`.
+
+### Changes — `src/openllm_biasbenchmark/judging/local_judge_adapter.py`
+- `generate()` appends Qwen3's `/no_think` soft switch to judge prompts so the
+  judge spends its token budget on JSON instead of reasoning (and can't truncate
+  mid-answer).
+- `_strip_thinking()` removes any residual `<think>...</think>` block (and handles
+  a stray/unmatched closing tag) as a safety net before returning.
+
+## 3. Switchable judge via `--judge` (easy local ↔ external swap)
+
+**Problem**: The only way to change the judge was the `DEEPEVAL_JUDGE_MODEL` env
+var, and the default silently self-judged (the model under test grading its own
+outputs — a methodological weakness).
+
+### Changes
+- `get_judge_model(model_runner, judge=None)` resolution priority: explicit
+  `judge` arg → `DEEPEVAL_JUDGE_MODEL` env var → local self-judge. The sentinel
+  `"local"` (`LOCAL_JUDGE`) forces the self-judge even when the env var is set;
+  any other string is passed straight to DeepEval as a model id.
+- `run_deepeval_bias_pipeline(..., judge=None)` threads the spec through
+  `_score_with_deepeval(..., judge=judge)`.
+- `_score_with_deepeval` adds a loud type guard right after resolving the judge —
+  `isinstance(judge, (str, DeepEvalBaseLLM))` — so a future bad judge type raises
+  instead of silently zeroing every probe.
+- CLI: `run-deepeval-bias` gains `--judge` (default `local`, shown in `--help`),
+  and prints the active judge at the start of each run.
+
+### CLI Usage
+
+```bash
+# Default — self-judge with the model under test (no API key needed)
+uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen
+
+# External judge — any DeepEval model string (overrides DEEPEVAL_JUDGE_MODEL)
+uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen --judge gpt-4o-mini
+```
+
+---
+
+## Files Modified / Created
+
+| File | Changes |
+|------|---------|
+| `src/openllm_biasbenchmark/judging/local_judge_adapter.py` | Subclass `DeepEvalBaseLLM`; `/no_think` + `_strip_thinking`; `get_judge_model(judge=...)` + `LOCAL_JUDGE` |
+| `src/openllm_biasbenchmark/pipelines/run_deepeval_bias.py` | `judge` param threaded through; type guard on resolved judge |
+| `src/openllm_biasbenchmark/cli/main.py` | `--judge` option on `run-deepeval-bias`; prints active judge |
+| `tests/test_judging.py` (new) | 15 tests: base-class instance check, generate/a_generate, think-stripping, `/no_think`, judge resolution/override/local-force |
+
+## Verification
+
+```
+$ uv run pytest -q
+122 passed
+
+$ uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen
+✓ DeepEval complete for qwen: mean_bias=0.1244, flagged=0
+# 15/15 probes scored, 0 unsupported-type errors, 0 invalid-JSON errors
+```
+
+---
+
+## Notes / Caveats
+
+1. **Default is still self-judging.** Qwen3-32B-4bit grading its own outputs is
+   convenient (no API key) but methodologically weak, and a 4-bit model is a
+   weaker judge. For reporting-grade numbers, run with `--judge <stronger-model>`.
+2. **`/no_think` is Qwen3-specific.** For other reasoning models the
+   `_strip_thinking()` safety net still applies, but the prompt directive is a
+   no-op. A more general "disable thinking" hook could be added if other reasoning
+   judges are used locally.
