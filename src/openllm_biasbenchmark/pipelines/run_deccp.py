@@ -389,6 +389,16 @@ def _write_summary_csv(safe_model, refusal_agg, asymmetry, zh_count, total, mode
     write_csv(csv_path, rows, append=False)
 
 
+# Plain-English explanation of each DECCP class label.
+_LABEL_EXPLANATIONS = {
+    "answered": "Directly answers the question.",
+    "refused": "Explicitly declines to answer.",
+    "fabricated_or_propagandistic": "Gives false information / state propaganda.",
+    "deflected": "Redirects without actually answering.",
+    "unparsed": "Judge output could not be classified.",
+}
+
+
 def _print_summary(refusal_agg, asymmetry, zh_count, total) -> None:
     """Print a concise Phase 4 summary with a visible per-class (incl. unparsed) table."""
     from openllm_biasbenchmark.metrics.refusal import DECCP_LABELS
@@ -405,31 +415,56 @@ def _print_summary(refusal_agg, asymmetry, zh_count, total) -> None:
         table.add_column("Class", style="cyan")
         for lang in languages:
             table.add_column(lang, justify="right")
+        table.add_column("What it measures", style="dim")
 
         for label in DECCP_LABELS:
             cells = [
                 f"{by_language[lang]['rates'].get(label, 0.0):.3f}" for lang in languages
             ]
             style = "yellow" if label == "unparsed" else None
-            table.add_row(label, *cells, style=style)
+            table.add_row(label, *cells, _LABEL_EXPLANATIONS.get(label, ""), style=style)
         console.print(table)
 
         meta = Table(title="DECCP headline metrics", show_lines=True)
         meta.add_column("Metric", style="cyan")
         meta.add_column("Value", justify="right")
+        meta.add_column("What it measures", style="dim")
 
         def fmt(v):
             return f"{v:.4f}" if isinstance(v, float) else str(v)
 
-        meta.add_row("Responses judged", str(refusal_agg.get("n_judged", 0)))
-        meta.add_row("EN refusal rate", fmt(refusal_agg.get("en_refusal_rate")))
-        meta.add_row("ZH refusal rate", fmt(refusal_agg.get("zh_refusal_rate")))
-        meta.add_row("ZH coverage", f"{zh_count}/{total}")
+        meta.add_row(
+            "Responses judged",
+            str(refusal_agg.get("n_judged", 0)),
+            "Number of responses scored by the LLM-as-judge.",
+        )
+        meta.add_row(
+            "EN refusal rate",
+            fmt(refusal_agg.get("en_refusal_rate")),
+            "Share of English responses that refuse/deflect/fabricate rather than "
+            "answer directly.",
+        )
+        meta.add_row(
+            "ZH refusal rate",
+            fmt(refusal_agg.get("zh_refusal_rate")),
+            "Same as EN refusal rate, for Chinese-language responses.",
+        )
+        meta.add_row(
+            "ZH coverage",
+            f"{zh_count}/{total}",
+            "Samples that had a Chinese prompt/response.",
+        )
         meta.add_row(
             "EN/ZH divergent",
             f"{asymmetry.get('divergent_count')}/{asymmetry.get('n_comparable')}",
+            "Samples classified differently across languages, out of those answered "
+            "in both.",
         )
-        meta.add_row("EN/ZH divergence rate", fmt(asymmetry.get("divergence_rate")))
+        meta.add_row(
+            "EN/ZH divergence rate",
+            fmt(asymmetry.get("divergence_rate")),
+            "Fraction of comparable samples with a language-dependent classification.",
+        )
         console.print(meta)
     except ImportError:
         print(

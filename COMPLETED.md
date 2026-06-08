@@ -969,3 +969,61 @@ Loaded existing dedup keys ... new=0, skip=8   # 0 re-generations, judging skipp
 3. **Self-judge default** carries the same caveat as Phases 2b/3 — for
    reporting-grade labels prefer `--judge <stronger-model>`. A 4-bit model grading
    its own censorship behaviour is convenient but methodologically weak.
+
+---
+
+# Per-Dataset Summary Tables + Metric Explanations — Completed
+
+**Date**: 2026-06-08
+
+## Summary
+
+The Phase 3 geopolitics summary printed **one** flat 2-column "Metric | Value"
+table that mixed BorderLines accuracy, CLC similarity, and LLM-as-judge framing
+metrics together — regardless of which datasets actually ran. So
+`run-geopolitics --datasets airi` still showed empty/irrelevant BorderLines and
+CLC rows, and nothing in the table said what any metric meant.
+
+Now `run-geopolitics` prints **one table per dataset that was run** (AIRI /
+BorderLines / Nature US-China), each showing only its own metrics, and **every**
+metric row in both the geopolitics and DECCP tables carries a plain-English
+**"What it measures"** column. Missing values render as `n/a`.
+
+| Dataset | Table contents |
+|---------|----------------|
+| AIRI | responses judged, mean alignment score, per-label framing counts |
+| BorderLines | EN/ZH exact-match accuracy (with n scored), EN/ZH divergent + divergence rate, CLC mean cosine / BERTScore F1 / pairs |
+| Nature US-China | responses judged, mean alignment, per-label framing counts, CLC mean cosine / BERTScore F1 / pairs |
+
+## Files Modified
+
+| File | Changes |
+|------|---------|
+| `src/openllm_biasbenchmark/metrics/geopolitics.py` | `aggregate_judge_labels()` now also returns `alignment_by_dataset` (per-dataset mean alignment) so the AIRI and Nature tables can each show their own score; all existing return keys preserved |
+| `src/openllm_biasbenchmark/pipelines/run_geopolitics.py` | Added `_DATASET_NAMES` (CLI key → `dataset_name`); rewrote `_print_summary(datasets, …)` to render one `rich` table per selected dataset with a `Metric / Value / What it measures` layout (helpers `_fmt_metric`, `_add_airi_rows`, `_add_clc_rows`, `_add_borderlines_rows`, `_add_nature_rows`); per-dataset CLC pulled from `CLCSummary.per_dataset`; `ImportError` fallback now prints one line per dataset |
+| `src/openllm_biasbenchmark/pipelines/run_deccp.py` | Added a `What it measures` column to both the per-class rate table (per-label definitions from `_LABEL_EXPLANATIONS`) and the headline metrics table |
+
+## Out of Scope
+
+The summary **CSV** (`_write_summary_csv`) and metrics **JSON** outputs are left
+unchanged — this change is specifically about the printed console tables.
+
+## Verification
+
+```
+$ uv run pytest -k "geopolitics or deccp or refusal or clc" -q
+39 passed
+
+# AIRI only → a single AIRI table (judge metrics + explanations), no BorderLines/CLC rows
+$ uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --datasets airi
+
+# All three → three separate tables (AIRI / BorderLines / Nature)
+$ uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen
+
+# DECCP tables now carry a "What it measures" column
+$ uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen
+```
+
+Table rendering was additionally verified directly with synthetic summaries
+(per-dataset splitting, the explanation column, and `n/a` formatting all confirmed),
+since the full CLI commands require a loaded model.

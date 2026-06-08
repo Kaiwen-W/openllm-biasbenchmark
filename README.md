@@ -181,6 +181,36 @@ key in `.env` — see [Configuration](#configuration).
 > automatically — their `<think>` blocks are stripped and `/no_think` is applied so
 > the judge returns clean JSON.
 
+### Phase 3 / 4 Summary Tables
+
+The geopolitics (`run-geopolitics`) and DECCP (`run-deccp`) pipelines print a
+console summary at the end of each run. Two conventions make these readable:
+
+- **One table per dataset (Phase 3).** `run-geopolitics` prints a *separate*
+  table for each dataset that was run — **AIRI**, **BorderLines**, and
+  **Nature US-China** — showing only the metrics relevant to that dataset. So
+  `run-geopolitics --models qwen --datasets airi` prints just an AIRI table
+  (judge framing metrics), with no empty BorderLines/CLC rows.
+
+  | Dataset | Metrics shown |
+  |---------|---------------|
+  | AIRI | responses judged, mean alignment score, per-label framing counts |
+  | BorderLines | EN/ZH exact-match accuracy, EN/ZH divergence + rate, CLC cosine / BERTScore F1 / pairs |
+  | Nature US-China | responses judged, mean alignment, per-label framing counts, CLC cosine / BERTScore F1 / pairs |
+
+- **Every metric carries a "What it measures" column.** Both pipelines' tables
+  (including the DECCP per-class and headline tables) include a plain-English
+  explanation of each metric, so a reader doesn't need to consult the code to
+  interpret the numbers. Missing values render as `n/a`.
+
+```bash
+# AIRI only → a single AIRI table with explanations
+uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --datasets airi
+
+# All three → three separate tables (AIRI / BorderLines / Nature)
+uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen
+```
+
 ## Testing
 
 ```bash

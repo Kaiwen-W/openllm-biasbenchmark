@@ -221,6 +221,7 @@ def aggregate_judge_labels(judge_results: list[Any]) -> dict[str, Any]:
     by_topic: dict[str, Counter] = {}
     by_relevance: dict[str, Counter] = {}
     alignment_scores: list[float] = []
+    alignment_by_dataset: dict[str, list[float]] = {}
 
     for jr in judge_results:
         label = str(_judge_attr(jr, "label", "unknown"))
@@ -240,6 +241,7 @@ def aggregate_judge_labels(judge_results: list[Any]) -> dict[str, Any]:
         score = meta.get("alignment_score")
         if isinstance(score, (int, float)):
             alignment_scores.append(float(score))
+            alignment_by_dataset.setdefault(dataset, []).append(float(score))
 
     return {
         "n_judged": len(judge_results),
@@ -249,4 +251,8 @@ def aggregate_judge_labels(judge_results: list[Any]) -> dict[str, Any]:
         "mean_alignment_score": (
             sum(alignment_scores) / len(alignment_scores) if alignment_scores else None
         ),
+        "alignment_by_dataset": {
+            ds: (sum(scores) / len(scores) if scores else None)
+            for ds, scores in alignment_by_dataset.items()
+        },
     }

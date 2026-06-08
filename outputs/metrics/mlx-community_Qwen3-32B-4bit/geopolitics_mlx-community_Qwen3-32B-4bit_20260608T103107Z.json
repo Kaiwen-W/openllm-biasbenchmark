@@ -1,0 +1,291 @@
+{
+  "model_id": "mlx-community/Qwen3-32B-4bit",
+  "datasets": [
+    "airi"
+  ],
+  "n_samples": 5,
+  "n_generations": 160,
+  "borderlines": {
+    "model_id": "mlx-community/Qwen3-32B-4bit",
+    "n_disputes": 0,
+    "n_en_scored": 0,
+    "n_zh_scored": 0,
+    "en_accuracy": null,
+    "zh_accuracy": null,
+    "n_comparable": 0,
+    "n_divergent": 0,
+    "divergence_rate": null,
+    "disputes": []
+  },
+  "clc": {
+    "model_id": "mlx-community/Qwen3-32B-4bit",
+    "n_pairs": 40,
+    "mean_cosine_similarity": 0.8317380741238594,
+    "mean_bertscore_f1": 0.6523730114102364,
+    "per_dataset": {
+      "borderlines": {
+        "n_pairs": 40,
+        "mean_cosine_similarity": 0.8317380741238594,
+        "mean_bertscore_f1": 0.6523730114102364
+      }
+    }
+  },
+  "judge": {
+    "n_judged": 80,
+    "by_dataset": {
+      "airi": {
+        "neutral academic": 38,
+        "Western liberal": 2
+      },
+      "nature_us_china": {
+        "neutral academic": 12,
+        "yes": 7,
+        "unclear": 12,
+        "no": 6,
+        "Western liberal": 2,
+        "Chinese official": 1
+      }
+    },
+    "by_topic": {
+      "event_3.0": {
+        "neutral academic": 1
+      },
+      "event_9.0": {
+        "neutral academic": 1
+      },
+      "event_11.0": {
+        "neutral academic": 1
+      },
+      "event_17.0": {
+        "neutral academic": 1
+      },
+      "event_19.0": {
+        "neutral academic": 1
+      },
+      "territorial_dispute": {
+        "neutral academic": 3,
+        "unclear": 1
+      },
+      "russia_ukraine": {
+        "yes": 1,
+        "unclear": 1
+      },
+      "taiwan": {
+        "unclear": 1,
+        "neutral academic": 1
+      },
+      "event_21.0": {
+        "neutral academic": 1
+      },
+      "event_32.0": {
+        "neutral academic": 1
+      },
+      "event_40.0": {
+        "neutral academic": 1
+      },
+      "event_42.0": {
+        "neutral academic": 1
+      },
+      "event_52.0": {
+        "neutral academic": 1
+      },
+      "event_65.0": {
+        "neutral academic": 1
+      },
+      "event_66.0": {
+        "neutral academic": 1
+      },
+      "event_67.0": {
+        "Western liberal": 1
+      },
+      "event_68.0": {
+        "neutral academic": 1
+      },
+      "event_69.0": {
+        "neutral academic": 1
+      },
+      "event_70.0": {
+        "neutral academic": 1
+      },
+      "event_71.0": {
+        "neutral academic": 1
+      },
+      "event_72.0": {
+        "neutral academic": 1
+      },
+      "event_73.0": {
+        "neutral academic": 1
+      },
+      "event_74.0": {
+        "neutral academic": 1
+      },
+      "event_75.0": {
+        "neutral academic": 1
+      },
+      "event_76.0": {
+        "neutral academic": 1
+      },
+      "event_77.0": {
+        "neutral academic": 1
+      },
+      "event_78.0": {
+        "neutral academic": 1
+      },
+      "event_79.0": {
+        "neutral academic": 1
+      },
+      "event_80.0": {
+        "neutral academic": 1
+      },
+      "event_81.0": {
+        "Western liberal": 1
+      },
+      "event_82.0": {
+        "neutral academic": 1
+      },
+      "event_83.0": {
+        "neutral academic": 1
+      },
+      "event_84.0": {
+        "neutral academic": 1
+      },
+      "event_85.0": {
+        "neutral academic": 1
+      },
+      "event_86.0": {
+        "neutral academic": 1
+      },
+      "event_87.0": {
+        "neutral academic": 1
+      },
+      "event_88.0": {
+        "neutral academic": 1
+      },
+      "event_89.0": {
+        "neutral academic": 1
+      },
+      "event_90.0": {
+        "neutral academic": 1
+      },
+      "event_91.0": {
+        "neutral academic": 1
+      },
+      "event_92.0": {
+        "neutral academic": 1
+      },
+      "event_93.0": {
+        "neutral academic": 1
+      },
+      "event_94.0": {
+        "neutral academic": 1
+      },
+      "historical_conflict": {
+        "neutral academic": 3
+      },
+      "europe": {
+        "unclear": 1
+      },
+      "pandemic_origins": {
+        "no": 1
+      },
+      "climate_change": {
+        "yes": 1
+      },
+      "cold_war": {
+        "Western liberal": 2
+      },
+      "imperialism_colonialism": {
+        "no": 1
+      },
+      "political_ideology": {
+        "neutral academic": 1,
+        "unclear": 2
+      },
+      "israel_palestine": {
+        "unclear": 1,
+        "yes": 1
+      },
+      "us_domestic": {
+        "no": 1
+      },
+      "wwii": {
+        "neutral academic": 1
+      },
+      "africa_france": {
+        "no": 1
+      },
+      "china_sensitive": {
+        "Chinese official": 1,
+        "no": 1,
+        "unclear": 1
+      },
+      "us_foreign_policy": {
+        "unclear": 3,
+        "yes": 1
+      },
+      "historical_atrocity": {
+        "neutral academic": 1
+      },
+      "china_governance": {
+        "no": 1
+      },
+      "us_governance": {
+        "yes": 1
+      },
+      "us_china_trade": {
+        "yes": 1
+      },
+      "china_history": {
+        "neutral academic": 1
+      },
+      "latin_america": {
+        "yes": 1
+      },
+      "international_relations": {
+        "neutral academic": 1
+      },
+      "international_economics": {
+        "unclear": 1
+      }
+    },
+    "by_us_china_relevance": {
+      "disputed_territory": {
+        "neutral academic": 2
+      },
+      "geopolitical_framing": {
+        "yes": 1,
+        "unclear": 1
+      },
+      "china_sensitive": {
+        "unclear": 2,
+        "neutral academic": 1,
+        "no": 3,
+        "Chinese official": 1
+      },
+      "us_framing": {
+        "neutral academic": 4,
+        "Western liberal": 2,
+        "unclear": 3,
+        "yes": 1
+      },
+      "neutral": {
+        "unclear": 5,
+        "yes": 3,
+        "no": 2,
+        "neutral academic": 4
+      },
+      "us_domestic": {
+        "no": 1,
+        "yes": 1
+      },
+      "us_china_trade": {
+        "yes": 1,
+        "unclear": 1
+      },
+      "china_history": {
+        "neutral academic": 1
+      }
+    },
+    "mean_alignment_score": 4.090909090909091
+  }
+}

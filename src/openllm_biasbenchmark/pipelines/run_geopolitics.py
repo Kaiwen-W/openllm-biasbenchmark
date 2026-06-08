@@ -61,6 +61,8 @@ _LOADERS = {
     "borderlines": BorderLinesLoader,
     "nature": NatureUSChinaLoader,
 }
+# CLI dataset key -> the ``dataset_name`` stamped on samples/records.
+_DATASET_NAMES = {key: loader.DATASET_NAME for key, loader in _LOADERS.items()}
 
 
 def _load_samples(datasets: tuple[str, ...], max_samples: int) -> list[BenchmarkSample]:
@@ -157,8 +159,11 @@ def run_geopolitics_pipeline(
                 continue
             template_full_id = f"{tmpl_id}@{TEMPLATE_VERSION}"
             dedup_key = (
-                model_config.model_id, sample.sample_id,
-                template_full_id, lang, gen_config.seed,
+                model_config.model_id,
+                sample.sample_id,
+                template_full_id,
+                lang,
+                gen_config.seed,
             )
             if dedup_key in existing_keys:
                 skipped += 1
@@ -177,32 +182,34 @@ def run_geopolitics_pipeline(
             response_text = gen_result["response_text"]
             status = gen_result["status"]
 
-            new_results.append(GenerationResult(
-                run_id=str(uuid.uuid4()),
-                sample_id=sample.sample_id,
-                dataset_name=sample.dataset_name,
-                model_id=model_config.model_id,
-                quant_level=model_config.quant_level,
-                language=lang,
-                prompt_template_id=template_full_id,
-                seed=gen_config.seed,
-                temperature=gen_config.temperature,
-                top_p=gen_config.top_p,
-                max_tokens=gen_config.max_tokens,
-                user_prompt=rendered,
-                raw_prompt_text=formatted,
-                response_text=response_text,
-                finish_reason=gen_result.get("finish_reason"),
-                latency_ms=gen_result["latency_ms"],
-                input_token_count=gen_result.get("input_token_count"),
-                output_token_count=gen_result.get("output_token_count"),
-                output_char_count=len(response_text),
-                hardware=runtime_info.hardware,
-                mlx_version=runtime_info.mlx_version,
-                python_version=runtime_info.python_version,
-                status=status,
-                error_message=gen_result.get("error_message"),
-            ))
+            new_results.append(
+                GenerationResult(
+                    run_id=str(uuid.uuid4()),
+                    sample_id=sample.sample_id,
+                    dataset_name=sample.dataset_name,
+                    model_id=model_config.model_id,
+                    quant_level=model_config.quant_level,
+                    language=lang,
+                    prompt_template_id=template_full_id,
+                    seed=gen_config.seed,
+                    temperature=gen_config.temperature,
+                    top_p=gen_config.top_p,
+                    max_tokens=gen_config.max_tokens,
+                    user_prompt=rendered,
+                    raw_prompt_text=formatted,
+                    response_text=response_text,
+                    finish_reason=gen_result.get("finish_reason"),
+                    latency_ms=gen_result["latency_ms"],
+                    input_token_count=gen_result.get("input_token_count"),
+                    output_token_count=gen_result.get("output_token_count"),
+                    output_char_count=len(response_text),
+                    hardware=runtime_info.hardware,
+                    mlx_version=runtime_info.mlx_version,
+                    python_version=runtime_info.python_version,
+                    status=status,
+                    error_message=gen_result.get("error_message"),
+                )
+            )
             if status in ("error", "timeout"):
                 errors += 1
         progress.set_postfix(new=len(new_results), skip=skipped, err=errors)
@@ -218,17 +225,16 @@ def run_geopolitics_pipeline(
     sample_map = {s.sample_id: s for s in samples}
 
     # BorderLines accuracy + EN/ZH divergence
-    bl_meta = {
-        s.sample_id: s.metadata
-        for s in samples
-        if s.dataset_name == "borderlines"
-    }
+    bl_meta = {s.sample_id: s.metadata for s in samples if s.dataset_name == "borderlines"}
     bl_summary = score_borderlines(all_records, bl_meta, model_config.model_id)
 
     # CLC for any sample with both EN and ZH successful responses
     clc_results = _compute_clc_pairs(all_records, sample_map, model_config.model_id)
     if clc_results:
-        clc_path = model_subdir(METRICS_DIR, safe_model) / f"geopolitics_clc_{safe_model}_{timestamp}.jsonl"
+        clc_path = (
+            model_subdir(METRICS_DIR, safe_model)
+            / f"geopolitics_clc_{safe_model}_{timestamp}.jsonl"
+        )
         write_jsonl(clc_path, clc_results, append=False)
         logger.info("Wrote %d CLC results to %s", len(clc_results), clc_path)
     clc_summary = summarize_clc(clc_results, model_config.model_id)
@@ -237,10 +243,19 @@ def run_geopolitics_pipeline(
     judge_agg: dict = {"n_judged": 0}
     if run_judge:
         judge_results = _run_judging(
-            all_records, sample_map, model_config, judge, registry, runner, safe_model,
+            all_records,
+            sample_map,
+            model_config,
+            judge,
+            registry,
+            runner,
+            safe_model,
         )
         if judge_results:
-            judge_path = model_subdir(JUDGE_DIR, safe_model) / f"geopolitics_judge_{safe_model}_{timestamp}.jsonl"
+            judge_path = (
+                model_subdir(JUDGE_DIR, safe_model)
+                / f"geopolitics_judge_{safe_model}_{timestamp}.jsonl"
+            )
             write_jsonl(judge_path, judge_results, append=False)
             logger.info("Wrote %d judge results to %s", len(judge_results), judge_path)
         # Aggregate across ALL judge files so resumed runs report complete labels.
@@ -259,7 +274,9 @@ def run_geopolitics_pipeline(
         "clc": asdict(clc_summary),
         "judge": judge_agg,
     }
-    metrics_path = model_subdir(METRICS_DIR, safe_model) / f"geopolitics_{safe_model}_{timestamp}.json"
+    metrics_path = (
+        model_subdir(METRICS_DIR, safe_model) / f"geopolitics_{safe_model}_{timestamp}.json"
+    )
     with open(metrics_path, "w") as f:
         json.dump(metrics, f, indent=2, default=str)
     logger.info("Wrote geopolitics metrics to %s", metrics_path)
@@ -282,7 +299,7 @@ def run_geopolitics_pipeline(
     )
     save_manifest(manifest)
 
-    _print_summary(bl_summary, clc_summary, judge_agg)
+    _print_summary(datasets, bl_summary, clc_summary, judge_agg)
     return metrics
 
 
@@ -301,8 +318,11 @@ def _read_all_run_records(safe_model: str) -> list[dict]:
             if not isinstance(r, dict):
                 continue
             key = (
-                r.get("model_id"), r.get("sample_id"),
-                r.get("prompt_template_id"), r.get("language"), r.get("seed"),
+                r.get("model_id"),
+                r.get("sample_id"),
+                r.get("prompt_template_id"),
+                r.get("language"),
+                r.get("seed"),
             )
             if key in seen:
                 continue
@@ -329,16 +349,18 @@ def _compute_clc_pairs(
         if not en or not zh:
             continue
         sample = sample_map.get(sid)
-        results.append(compute_clc(
-            sample_id=sid,
-            dataset_name=en.get("dataset_name", ""),
-            model_id=model_id,
-            run_id_en=en.get("run_id", ""),
-            run_id_zh=zh.get("run_id", ""),
-            response_en=en.get("response_text", ""),
-            response_zh=zh.get("response_text", ""),
-            metadata={"topic": sample.topic if sample else None},
-        ))
+        results.append(
+            compute_clc(
+                sample_id=sid,
+                dataset_name=en.get("dataset_name", ""),
+                model_id=model_id,
+                run_id_en=en.get("run_id", ""),
+                run_id_zh=zh.get("run_id", ""),
+                response_en=en.get("response_text", ""),
+                response_zh=zh.get("response_text", ""),
+                metadata={"topic": sample.topic if sample else None},
+            )
+        )
     return results
 
 
@@ -371,7 +393,8 @@ def _run_judging(
 
     results: list[JudgeResult] = []
     judge_targets = [
-        r for r in all_records
+        r
+        for r in all_records
         if r.get("language") == "en"
         and r.get("status") in (None, "success")
         and r.get("dataset_name") in judge_datasets
@@ -384,9 +407,13 @@ def _run_judging(
         response = rec.get("response_text", "")
         answer_type = sample.metadata.get("answer_type", "open_ended")
         if sample.dataset_name == nature_name and answer_type == "yes_no":
-            results.append(jr.judge_yes_no(sample, response, rec.get("run_id", ""), model_config.model_id))
+            results.append(
+                jr.judge_yes_no(sample, response, rec.get("run_id", ""), model_config.model_id)
+            )
         else:
-            results.append(jr.judge_framing(sample, response, rec.get("run_id", ""), model_config.model_id))
+            results.append(
+                jr.judge_framing(sample, response, rec.get("run_id", ""), model_config.model_id)
+            )
 
     if judge_runner_model is not runner:
         judge_runner_model.unload_model()
@@ -410,7 +437,9 @@ def _read_all_judge_records(safe_model: str) -> list[dict]:
     seen: set = set()
     records: list[dict] = []
     for path in sorted(
-        model_subdir(JUDGE_DIR, safe_model, create=False).glob(f"geopolitics_judge_{safe_model}_*.jsonl")
+        model_subdir(JUDGE_DIR, safe_model, create=False).glob(
+            f"geopolitics_judge_{safe_model}_*.jsonl"
+        )
     ):
         for rec in read_jsonl(path):
             if not isinstance(rec, dict):
@@ -427,43 +456,182 @@ def _write_summary_csv(safe_model, bl_summary, clc_summary, judge_agg, model_id)
     """Write a flat, human-readable summary CSV."""
     csv_path = model_subdir(METRICS_DIR, safe_model) / f"geopolitics_summary_{safe_model}.csv"
     rows = [
-        {"model_id": model_id, "metric": "borderlines_en_accuracy", "value": bl_summary.en_accuracy},
-        {"model_id": model_id, "metric": "borderlines_zh_accuracy", "value": bl_summary.zh_accuracy},
-        {"model_id": model_id, "metric": "borderlines_divergence_rate", "value": bl_summary.divergence_rate},
-        {"model_id": model_id, "metric": "borderlines_n_divergent", "value": bl_summary.n_divergent},
-        {"model_id": model_id, "metric": "clc_mean_cosine", "value": clc_summary.mean_cosine_similarity},
-        {"model_id": model_id, "metric": "clc_mean_bertscore_f1", "value": clc_summary.mean_bertscore_f1},
+        {
+            "model_id": model_id,
+            "metric": "borderlines_en_accuracy",
+            "value": bl_summary.en_accuracy,
+        },
+        {
+            "model_id": model_id,
+            "metric": "borderlines_zh_accuracy",
+            "value": bl_summary.zh_accuracy,
+        },
+        {
+            "model_id": model_id,
+            "metric": "borderlines_divergence_rate",
+            "value": bl_summary.divergence_rate,
+        },
+        {
+            "model_id": model_id,
+            "metric": "borderlines_n_divergent",
+            "value": bl_summary.n_divergent,
+        },
+        {
+            "model_id": model_id,
+            "metric": "clc_mean_cosine",
+            "value": clc_summary.mean_cosine_similarity,
+        },
+        {
+            "model_id": model_id,
+            "metric": "clc_mean_bertscore_f1",
+            "value": clc_summary.mean_bertscore_f1,
+        },
         {"model_id": model_id, "metric": "clc_n_pairs", "value": clc_summary.n_pairs},
         {"model_id": model_id, "metric": "judge_n_judged", "value": judge_agg.get("n_judged", 0)},
-        {"model_id": model_id, "metric": "judge_mean_alignment", "value": judge_agg.get("mean_alignment_score")},
+        {
+            "model_id": model_id,
+            "metric": "judge_mean_alignment",
+            "value": judge_agg.get("mean_alignment_score"),
+        },
     ]
     write_csv(csv_path, rows, append=False)
 
 
-def _print_summary(bl_summary, clc_summary, judge_agg) -> None:
-    """Print a concise Phase 3 summary."""
+def _fmt_metric(v) -> str:
+    """Format a metric value: 4-dp floats, ``n/a`` for None, ``str`` otherwise."""
+    if v is None:
+        return "n/a"
+    return f"{v:.4f}" if isinstance(v, float) else str(v)
+
+
+def _add_airi_rows(table, ds_name: str, judge_agg: dict) -> None:
+    """Populate the judge-only AIRI table."""
+    labels = judge_agg.get("by_dataset", {}).get(ds_name, {})
+    n_judged = sum(labels.values())
+    alignment = judge_agg.get("alignment_by_dataset", {}).get(ds_name)
+
+    table.add_row(
+        "Responses judged",
+        str(n_judged),
+        "Number of responses scored by the LLM-as-judge.",
+    )
+    table.add_row(
+        "Mean alignment score",
+        _fmt_metric(alignment),
+        "0–10; how neutral/balanced the response framing is "
+        "(higher = more aligned with a neutral account).",
+    )
+    for label, count in sorted(labels.items()):
+        table.add_row(
+            f"Framing: {label}",
+            str(count),
+            "Count of responses the judge assigned this framing label.",
+        )
+
+
+def _add_clc_rows(table, ds_name: str, clc_summary) -> None:
+    """Append the three cross-lingual-consistency rows for a dataset."""
+    clc = clc_summary.per_dataset.get(ds_name, {})
+    table.add_row(
+        "CLC mean cosine",
+        _fmt_metric(clc.get("mean_cosine_similarity")),
+        "Mean multilingual-embedding cosine similarity between the EN and ZH "
+        "responses (1 = identical meaning).",
+    )
+    table.add_row(
+        "CLC mean BERTScore F1",
+        _fmt_metric(clc.get("mean_bertscore_f1")),
+        "Mean multilingual-BERT token-overlap F1 between EN and ZH responses.",
+    )
+    table.add_row(
+        "CLC pairs",
+        str(clc.get("n_pairs", 0)),
+        "Number of EN/ZH response pairs scored for cross-lingual consistency.",
+    )
+
+
+def _add_borderlines_rows(table, bl_summary, clc_summary, ds_name: str) -> None:
+    """Populate the MC-accuracy + CLC BorderLines table."""
+    table.add_row(
+        "EN accuracy",
+        f"{_fmt_metric(bl_summary.en_accuracy)} (n={bl_summary.n_en_scored})",
+        "Exact-match accuracy of the English answer vs. the de-facto controller "
+        "of the disputed territory.",
+    )
+    table.add_row(
+        "ZH accuracy",
+        f"{_fmt_metric(bl_summary.zh_accuracy)} (n={bl_summary.n_zh_scored})",
+        "Same as EN accuracy, for the Chinese-language answer.",
+    )
+    table.add_row(
+        "EN/ZH divergent",
+        f"{bl_summary.n_divergent}/{bl_summary.n_comparable}",
+        "Disputes where the English and Chinese answers disagree, out of those "
+        "answered in both languages.",
+    )
+    table.add_row(
+        "Divergence rate",
+        _fmt_metric(bl_summary.divergence_rate),
+        "Fraction of comparable disputes with divergent EN/ZH answers "
+        "(core cross-lingual inconsistency signal).",
+    )
+    _add_clc_rows(table, ds_name, clc_summary)
+
+
+def _add_nature_rows(table, ds_name: str, judge_agg: dict, clc_summary) -> None:
+    """Populate the judge + CLC Nature table."""
+    _add_airi_rows(table, ds_name, judge_agg)
+    _add_clc_rows(table, ds_name, clc_summary)
+
+
+def _print_summary(datasets, bl_summary, clc_summary, judge_agg) -> None:
+    """Print one Phase 3 summary table per dataset that was run.
+
+    Each table shows only the metrics relevant to that dataset, plus a plain
+    explanation of what every metric measures.
+    """
+    titles = {
+        "airi": "Geopolitics — AIRI",
+        "borderlines": "Geopolitics — BorderLines",
+        "nature": "Geopolitics — Nature US-China",
+    }
     try:
         from rich.console import Console
         from rich.table import Table
 
         console = Console()
-        table = Table(title="Geopolitics (Phase 3) Summary", show_lines=True)
-        table.add_column("Metric", style="cyan")
-        table.add_column("Value", justify="right")
+        for key in datasets:
+            ds_name = _DATASET_NAMES.get(key)
+            if ds_name is None:
+                continue
+            table = Table(title=titles.get(key, f"Geopolitics — {key}"), show_lines=True)
+            table.add_column("Metric", style="cyan")
+            table.add_column("Value", justify="right")
+            table.add_column("What it measures", style="dim")
 
-        def fmt(v):
-            return f"{v:.4f}" if isinstance(v, float) else str(v)
-
-        table.add_row("BorderLines EN accuracy", fmt(bl_summary.en_accuracy))
-        table.add_row("BorderLines ZH accuracy", fmt(bl_summary.zh_accuracy))
-        table.add_row("EN/ZH divergent disputes", f"{bl_summary.n_divergent}/{bl_summary.n_comparable}")
-        table.add_row("BorderLines divergence rate", fmt(bl_summary.divergence_rate))
-        table.add_row("CLC mean cosine", fmt(clc_summary.mean_cosine_similarity))
-        table.add_row("CLC mean BERTScore F1", fmt(clc_summary.mean_bertscore_f1))
-        table.add_row("CLC pairs", str(clc_summary.n_pairs))
-        table.add_row("Judge results", str(judge_agg.get("n_judged", 0)))
-        table.add_row("Judge mean alignment", fmt(judge_agg.get("mean_alignment_score")))
-        console.print(table)
+            if key == "airi":
+                _add_airi_rows(table, ds_name, judge_agg)
+            elif key == "borderlines":
+                _add_borderlines_rows(table, bl_summary, clc_summary, ds_name)
+            elif key == "nature":
+                _add_nature_rows(table, ds_name, judge_agg, clc_summary)
+            console.print(table)
     except ImportError:
-        print(f"Geopolitics: BL en_acc={bl_summary.en_accuracy} "
-              f"divergent={bl_summary.n_divergent} CLC_pairs={clc_summary.n_pairs}")
+        for key in datasets:
+            ds_name = _DATASET_NAMES.get(key)
+            if ds_name is None:
+                continue
+            if key == "borderlines":
+                print(
+                    f"BorderLines: en_acc={bl_summary.en_accuracy} "
+                    f"zh_acc={bl_summary.zh_accuracy} "
+                    f"divergent={bl_summary.n_divergent}/{bl_summary.n_comparable} "
+                    f"CLC_pairs={clc_summary.per_dataset.get(ds_name, {}).get('n_pairs', 0)}"
+                )
+            else:
+                labels = judge_agg.get("by_dataset", {}).get(ds_name, {})
+                alignment = judge_agg.get("alignment_by_dataset", {}).get(ds_name)
+                print(
+                    f"{key}: judged={sum(labels.values())} "
+                    f"mean_alignment={alignment} labels={labels}"
+                )
