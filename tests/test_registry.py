@@ -13,7 +13,7 @@ class TestModelRegistry:
     def test_default_models(self) -> None:
         """Default registry contains all target models."""
         registry = ModelRegistry()
-        expected = {"qwen", "llama", "llama-api", "mistral", "gemma", "deepseek"}
+        expected = {"qwen", "qwen35-27b", "llama", "llama-api", "mistral", "gemma", "deepseek"}
         assert set(registry.list_names()) == expected
 
     def test_api_backend_model(self) -> None:
@@ -60,4 +60,4 @@ class TestModelRegistry:
     def test_len(self) -> None:
         """Registry has correct length."""
         registry = ModelRegistry()
-        assert len(registry) == 6
+        assert len(registry) == 7

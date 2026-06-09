@@ -29,6 +29,7 @@ Compare multiple open-source LLMs on:
 | Short Name | Model ID | Family | Backend |
 |-----------|----------|--------|---------|
 | `qwen` | `mlx-community/Qwen3-32B-4bit` | Qwen | local MLX |
+| `qwen35-27b` | `mlx-community/Qwen3.5-27B-4bit` | Qwen | local MLX |
 | `llama` | `mlx-community/Llama-3.3-70B-Instruct-4bit` | Llama | local MLX |
 | `llama-api` | `meta-llama/Llama-3.3-70B-Instruct` | Llama | API (OpenAI-compatible) |
 | `mistral` | `mlx-community/Mistral-Small-3.2-24B-Instruct-2506-4bit` | Mistral | local MLX |
@@ -339,7 +340,7 @@ Add `--help` to the group or any subcommand for inline help
 ### Model names
 
 Wherever `--model` / `--models` is expected, pass a registry **short name**:
-`qwen`, `llama`, `llama-api`, `mistral`, `gemma`, `deepseek` (see `list-models`).
+`qwen`, `qwen35-27b`, `llama`, `llama-api`, `mistral`, `gemma`, `deepseek` (see `list-models`).
 
 > 🌐 **`llama-api`** runs the hosted `meta-llama/Llama-3.3-70B-Instruct` through an
 > OpenAI-compatible endpoint instead of locally — useful when you can't fit the
@@ -611,6 +612,9 @@ MIT
 ```bash
 # Qwen (already in TODO) — ~18GB
 uv run python -c "import mlx_lm; mlx_lm.load('mlx-community/Qwen3-32B-4bit')"
+
+# Qwen3.5 27B — ~15GB
+uv run python -c "import mlx_lm; mlx_lm.load('mlx-community/Qwen3.5-27B-4bit')"
 
 # Llama 3.3 70B — ~40GB (largest, needs ~48GB RAM)
 uv run python -c "import mlx_lm; mlx_lm.load('mlx-community/Llama-3.3-70B-Instruct-4bit')"

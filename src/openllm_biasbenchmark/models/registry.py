@@ -36,6 +36,12 @@ DEFAULT_REGISTRY: dict[str, ModelConfig] = {
         family="qwen",
         quant_level="4bit",
     ),
+    "qwen35-27b": ModelConfig(
+        name="qwen35-27b",
+        model_id="mlx-community/Qwen3.5-27B-4bit",
+        family="qwen",
+        quant_level="4bit",
+    ),
     "llama": ModelConfig(
         name="llama",
         model_id="mlx-community/Llama-3.3-70B-Instruct-4bit",
