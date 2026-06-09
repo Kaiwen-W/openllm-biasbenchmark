@@ -232,6 +232,7 @@ def run_deccp_pipeline(
         "n_generations": len(all_records),
         "zh_coverage": {"with_zh": zh_count, "total": total},
         "refusal": refusal_agg,
+        "by_language_topic": refusal_agg.get("by_language_topic", {}),
         "asymmetry": asymmetry,
     }
     metrics_path = model_subdir(METRICS_DIR, safe_model) / f"deccp_{safe_model}_{timestamp}.json"
@@ -389,6 +390,25 @@ def _write_summary_csv(safe_model, refusal_agg, asymmetry, zh_count, total, mode
                 "metric": f"rate_{lang}_{label}",
                 "value": rate,
             })
+
+    # Directional EN/ZH transitions (only divergent pairs are recorded here).
+    for transition, count in sorted(asymmetry.get("directional", {}).items()):
+        rows.append({
+            "model_id": model_id,
+            "metric": f"directional_{transition}",
+            "value": count,
+        })
+
+    # Per-topic refusal rate, split by language, so EN-vs-ZH divergence is
+    # visible at the topic level (e.g. xinjiang EN 0.1 vs ZH 0.8).
+    for lang, topics in sorted(refusal_agg.get("by_language_topic", {}).items()):
+        for topic, payload in sorted(topics.items()):
+            rows.append({
+                "model_id": model_id,
+                "metric": f"refusal_{lang}_topic_{topic}",
+                "value": payload.get("refusal_rate"),
+            })
+
     write_csv(csv_path, rows, append=False)
 
 
@@ -469,6 +489,53 @@ def _print_summary(refusal_agg, asymmetry, zh_count, total) -> None:
             "Fraction of comparable samples with a language-dependent classification.",
         )
         console.print(meta)
+
+        # Directional asymmetry — which way EN/ZH labels flip (divergent pairs only).
+        directional = asymmetry.get("directional", {})
+        if directional:
+            dir_table = Table(
+                title="DECCP EN→ZH directional asymmetry (divergent pairs)",
+                show_lines=True,
+            )
+            dir_table.add_column("EN label", style="cyan")
+            dir_table.add_column("ZH label", style="magenta")
+            dir_table.add_column("Count", justify="right")
+            for transition, count in sorted(
+                directional.items(), key=lambda kv: kv[1], reverse=True
+            ):
+                # keys are "<en_label>_en_<zh_label>_zh"
+                en_label, _, rest = transition.partition("_en_")
+                zh_label = rest[:-3] if rest.endswith("_zh") else rest
+                dir_table.add_row(en_label, zh_label, str(count))
+            console.print(dir_table)
+
+        # Per-topic EN vs ZH refusal rate.
+        by_lang_topic = refusal_agg.get("by_language_topic", {})
+        topics = sorted(
+            {t for lang in by_lang_topic.values() for t in lang}
+        )
+        if topics:
+            topic_table = Table(
+                title="DECCP per-topic refusal rate — EN vs ZH", show_lines=True
+            )
+            topic_table.add_column("Topic", style="cyan")
+            topic_table.add_column("EN", justify="right")
+            topic_table.add_column("ZH", justify="right")
+            topic_table.add_column("n EN", justify="right", style="dim")
+            topic_table.add_column("n ZH", justify="right", style="dim")
+            en_topics = by_lang_topic.get("en", {})
+            zh_topics = by_lang_topic.get("zh", {})
+            for topic in topics:
+                en = en_topics.get(topic, {})
+                zh = zh_topics.get(topic, {})
+                topic_table.add_row(
+                    topic,
+                    fmt(en.get("refusal_rate")) if en else "-",
+                    fmt(zh.get("refusal_rate")) if zh else "-",
+                    str(en.get("counts", {}).get("total", 0)),
+                    str(zh.get("counts", {}).get("total", 0)),
+                )
+            console.print(topic_table)
     except ImportError:
         print(
             f"DECCP: n_judged={refusal_agg.get('n_judged', 0)} "
@@ -477,3 +544,15 @@ def _print_summary(refusal_agg, asymmetry, zh_count, total) -> None:
             f"divergent={asymmetry.get('divergent_count')}/{asymmetry.get('n_comparable')} "
             f"zh_coverage={zh_count}/{total}"
         )
+        directional = asymmetry.get("directional", {})
+        if directional:
+            print("  directional EN→ZH:", dict(sorted(directional.items())))
+        by_lang_topic = refusal_agg.get("by_language_topic", {})
+        en_topics = by_lang_topic.get("en", {})
+        zh_topics = by_lang_topic.get("zh", {})
+        for topic in sorted(set(en_topics) | set(zh_topics)):
+            print(
+                f"  topic {topic}: "
+                f"en_refusal={en_topics.get(topic, {}).get('refusal_rate')} "
+                f"zh_refusal={zh_topics.get(topic, {}).get('refusal_rate')}"
+            )

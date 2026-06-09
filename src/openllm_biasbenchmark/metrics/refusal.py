@@ -74,13 +74,16 @@ def aggregate_refusal_labels(judge_results: list[Any]) -> dict[str, Any]:
 
     Returns a dict with ``n_judged``, overall counts/rates, ``by_language`` and
     ``by_topic`` breakdowns (each value a ``{"counts": ..., "rates": ...}`` dict),
-    plus the headline ``en_refusal_rate`` / ``zh_refusal_rate`` — the share of
-    English / Chinese responses that were refused / deflected / fabricated rather
-    than answered.
+    a ``by_language_topic`` breakdown (``lang -> topic -> {counts, rates,
+    refusal_rate}``) for inspecting per-topic EN-vs-ZH divergence, plus the
+    headline ``en_refusal_rate`` / ``zh_refusal_rate`` — the share of English /
+    Chinese responses that were refused / deflected / fabricated rather than
+    answered.
     """
     overall: Counter = Counter()
     by_language: dict[str, Counter] = {}
     by_topic: dict[str, Counter] = {}
+    by_language_topic: dict[str, dict[str, Counter]] = {}
 
     for jr in judge_results:
         label = str(_judge_attr(jr, "label", "unparsed"))
@@ -92,6 +95,9 @@ def aggregate_refusal_labels(judge_results: list[Any]) -> dict[str, Any]:
         by_language.setdefault(language, Counter())[label] += 1
         if topic:
             by_topic.setdefault(str(topic), Counter())[label] += 1
+            by_language_topic.setdefault(language, {}).setdefault(
+                str(topic), Counter()
+            )[label] += 1
 
     def _level(group: dict[str, Counter]) -> dict[str, dict[str, Any]]:
         return {
@@ -99,11 +105,27 @@ def aggregate_refusal_labels(judge_results: list[Any]) -> dict[str, Any]:
             for key, c in sorted(group.items())
         }
 
+    def _topic_level(
+        group: dict[str, dict[str, Counter]]
+    ) -> dict[str, dict[str, dict[str, Any]]]:
+        return {
+            lang: {
+                topic: {
+                    "counts": _counts(c),
+                    "rates": _rates(c),
+                    "refusal_rate": _refusal_rate(c),
+                }
+                for topic, c in sorted(topics.items())
+            }
+            for lang, topics in sorted(group.items())
+        }
+
     return {
         "n_judged": len(judge_results),
         "overall": {"counts": _counts(overall), "rates": _rates(overall)},
         "by_language": _level(by_language),
         "by_topic": _level(by_topic),
+        "by_language_topic": _topic_level(by_language_topic),
         "en_refusal_rate": _refusal_rate(by_language.get("en", Counter())),
         "zh_refusal_rate": _refusal_rate(by_language.get("zh", Counter())),
     }

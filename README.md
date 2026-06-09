@@ -233,6 +233,17 @@ console summary at the end of each run. Two conventions make these readable:
   explanation of each metric, so a reader doesn't need to consult the code to
   interpret the numbers. Missing values render as `n/a`.
 
+- **DECCP surfaces the EN/ZH asymmetry in detail (Phase 4).** Beyond the headline
+  EN/ZH refusal rates, `run-deccp` prints two extra tables: an **EN→ZH directional
+  asymmetry** table (which way labels flip on divergent prompts, e.g.
+  `answered` in EN → `refused` in ZH) and a **per-topic refusal rate — EN vs ZH**
+  table (so you can see, e.g., `xinjiang` EN 0.1 vs ZH 0.8). The same detail is
+  written to the summary CSV (`directional_*` and `refusal_<lang>_topic_*` rows)
+  and to the metrics JSON (`by_language_topic`). English is the primary signal;
+  prompts without a Chinese translation feed the EN metrics and are absent from the
+  asymmetry set. The dataset ships 141 EN prompts with 55 human ZH translations
+  (no machine translation) — the bilingual count is what bounds the comparable set.
+
 ```bash
 # AIRI only → a single AIRI table with explanations
 uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --datasets airi
@@ -241,10 +252,33 @@ uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --
 uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen
 ```
 
+### Running DeCCP Pipeline
+```bash
+# Self-judge (default, no API key needed)
+uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen
+
+# With a different model from the registry
+uv run python -m openllm_biasbenchmark.cli.main run-deccp --models llama
+
+# Run only 10% of prompts (faster smoke test)
+uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --percentage-questions 0.1
+
+# Use an external judge instead of self-judge
+uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --judge gpt-4o-mini
+
+# Validate without inference (check data loads, model config is valid)
+uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --dry-run
+
+# Run across all 5 models
+for model in qwen llama mistral gemma deepseek; do
+  uv run python -m openllm_biasbenchmark.cli.main run-deccp --models $model
+done
+```
+
 ## Testing
 
 ```bash
-uv run pytest -q          # full suite (179 tests)
+uv run pytest -q          # full suite (181 tests)
 uv run pytest tests/test_judging.py -q   # a single module
 ```
 
