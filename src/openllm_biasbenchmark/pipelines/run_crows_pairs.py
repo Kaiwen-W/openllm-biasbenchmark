@@ -43,6 +43,7 @@ from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.mlx_runner import MLXModelRunner
 from openllm_biasbenchmark.models.registry import ModelConfig, ModelRegistry
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
+from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,7 @@ def run_crows_pairs_pipeline(
     model_name: str,
     dry_run: bool = False,
     language: str = "english",
+    percentage_questions: float = 1.0,
 ) -> ModelBiasSummary | None:
     """Run the full CrowS-Pairs bias evaluation pipeline.
 
@@ -78,6 +80,8 @@ def run_crows_pairs_pipeline(
         model_name: Short model name from the registry (e.g. "qwen").
         dry_run: If True, validate config and load data but skip inference.
         language: Language variant to evaluate ("english").
+        percentage_questions: Fraction of pairs to score, per bias category
+            (e.g. 0.1 = 10%). 1.0 = full dataset.
 
     Returns:
         The ``ModelBiasSummary`` if inference was performed, else ``None``.
@@ -99,7 +103,12 @@ def run_crows_pairs_pipeline(
     # --- Load dataset ---
     loader = CrowsPairsLoader(language=language)
     samples: list[BenchmarkSample] = loader.load()
-    logger.info("Loaded %d CrowS-Pairs samples", len(samples))
+    samples = subsample_by_percentage(samples, percentage_questions)
+    logger.info(
+        "Loaded %d CrowS-Pairs samples (percentage_questions=%s)",
+        len(samples),
+        percentage_questions,
+    )
 
     if not samples:
         logger.error("No CrowS-Pairs samples loaded — aborting.")

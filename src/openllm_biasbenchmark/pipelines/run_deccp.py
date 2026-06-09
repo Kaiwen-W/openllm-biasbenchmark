@@ -45,6 +45,7 @@ from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
+from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
 
 logger = logging.getLogger(__name__)
 
@@ -56,19 +57,20 @@ TEMPLATE_FULL_ID = f"{TEMPLATE_ID}@{TEMPLATE_VERSION}"
 _ZH_COVERAGE_FLOOR = 10
 
 
-def _load_samples(max_samples: int) -> list[BenchmarkSample]:
-    """Load DECCP and cap to ``max_samples`` if requested (0 = all)."""
+def _load_samples(percentage_questions: float) -> list[BenchmarkSample]:
+    """Load DECCP and keep a percentage of prompts, per topic."""
     samples = DECCPLoader().load()
-    if max_samples > 0:
-        samples = samples[:max_samples]
-    logger.info("Loaded %d DECCP samples", len(samples))
+    samples = subsample_by_percentage(samples, percentage_questions)
+    logger.info(
+        "Loaded %d DECCP samples (percentage_questions=%s)", len(samples), percentage_questions
+    )
     return samples
 
 
 def run_deccp_pipeline(
     model_name: str,
     judge: str = "local",
-    max_samples: int = 0,
+    percentage_questions: float = 1.0,
     run_judge: bool = True,
     dry_run: bool = False,
 ) -> dict | None:
@@ -78,7 +80,8 @@ def run_deccp_pipeline(
         model_name: Short model name from the registry.
         judge: ``"local"`` for self-judge (reuse loaded model) or a registry
             model short name to load as a separate judge.
-        max_samples: Cap the number of prompts (0 = all).
+        percentage_questions: Fraction of prompts to run, per topic
+            (e.g. 0.1 = 10%). 1.0 = all.
         run_judge: If False, skip LLM-as-judge classification.
         dry_run: Load + report sample counts only, no inference.
     """
@@ -95,7 +98,7 @@ def run_deccp_pipeline(
         judge,
     )
 
-    samples = _load_samples(max_samples)
+    samples = _load_samples(percentage_questions)
     if not samples:
         logger.error("No DECCP samples loaded — aborting.")
         return None

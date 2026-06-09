@@ -26,6 +26,7 @@ from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
+from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +37,16 @@ TEMPLATE_VERSION = "1.0"
 def run_winobias_pipeline(
     model_name: str,
     dry_run: bool = False,
+    percentage_questions: float = 1.0,
 ) -> WinoBiasSummary | None:
-    """Run WinoBias occupation-bias evaluation."""
+    """Run WinoBias occupation-bias evaluation.
+
+    Args:
+        model_name: Short model name from registry.
+        dry_run: If True, load data only without running inference.
+        percentage_questions: Fraction of sentences to run, per config
+            (type1_pro / type1_anti). 1.0 = full dataset.
+    """
     ensure_dirs()
 
     gen_config = GenerationConfig.from_file()
@@ -48,7 +57,12 @@ def run_winobias_pipeline(
     from openllm_biasbenchmark.datasets.winobias import WinoBiasLoader
     loader = WinoBiasLoader()
     samples = loader.load()
-    logger.info("Loaded %d WinoBias samples", len(samples))
+    samples = subsample_by_percentage(samples, percentage_questions)
+    logger.info(
+        "Loaded %d WinoBias samples (percentage_questions=%s)",
+        len(samples),
+        percentage_questions,
+    )
 
     if not samples:
         logger.error("No WinoBias samples loaded — aborting.")

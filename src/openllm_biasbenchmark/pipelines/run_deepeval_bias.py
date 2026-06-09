@@ -33,6 +33,7 @@ from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
+from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
 
 logger = logging.getLogger(__name__)
 
@@ -192,6 +193,7 @@ def run_deepeval_bias_pipeline(
     model_name: str,
     dry_run: bool = False,
     judge: str | None = None,
+    percentage_questions: float = 1.0,
 ) -> DeepEvalBiasSummary | None:
     """Run DeepEval bias probing pipeline.
 
@@ -201,6 +203,8 @@ def run_deepeval_bias_pipeline(
         judge: Judge spec — "local" for the self-judge (default), or a DeepEval
             model string (e.g. "gpt-4o-mini"). Falls back to the
             ``DEEPEVAL_JUDGE_MODEL`` env var when None.
+        percentage_questions: Fraction of probes to run, per category. 1.0 = all
+            probes for the selected categories.
     """
     ensure_dirs()
 
@@ -215,6 +219,9 @@ def run_deepeval_bias_pipeline(
 
     # Load probes
     probes = _load_probe_prompts(categories)
+    probes = subsample_by_percentage(
+        probes, percentage_questions, group_key=lambda p: p["category"]
+    )
     if not probes:
         logger.error("No probe prompts found — aborting.")
         return None

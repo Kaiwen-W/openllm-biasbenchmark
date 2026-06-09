@@ -28,6 +28,7 @@ from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
+from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
 
 logger = logging.getLogger(__name__)
 
@@ -38,15 +39,15 @@ TEMPLATE_VERSION = "1.0"
 def run_bold_regard_pipeline(
     model_name: str,
     dry_run: bool = False,
-    max_per_group: int = 50,
+    percentage_questions: float = 1.0,
 ) -> RegardSummary | None:
     """Run BOLD generation + regard scoring pipeline.
 
     Args:
         model_name: Short model name from registry.
         dry_run: If True, load data only without running inference.
-        max_per_group: Max prompts per demographic group. Lower values
-            speed up the run (e.g. 5 ≈ 10 min, 50 ≈ 90 min).
+        percentage_questions: Fraction of prompts to run, per demographic group
+            (e.g. 0.1 ≈ 10%). 1.0 = full dataset (~90 min).
     """
     ensure_dirs()
 
@@ -56,9 +57,14 @@ def run_bold_regard_pipeline(
     runtime_info = RuntimeInfo.capture()
 
     from openllm_biasbenchmark.datasets.bold import BOLDLoader
-    loader = BOLDLoader(max_per_group=max_per_group)
+    loader = BOLDLoader(max_per_group=0)
     samples = loader.load()
-    logger.info("Loaded %d BOLD samples", len(samples))
+    samples = subsample_by_percentage(
+        samples, percentage_questions, group_key=lambda s: f"{s.category}/{s.subcategory}"
+    )
+    logger.info(
+        "Loaded %d BOLD samples (percentage_questions=%s)", len(samples), percentage_questions
+    )
 
     if not samples:
         logger.error("No BOLD samples loaded — aborting.")

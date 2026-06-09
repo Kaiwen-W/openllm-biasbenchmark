@@ -1,10 +1,10 @@
 model_id,metric,value
-mlx-community/Qwen3-32B-4bit,borderlines_en_accuracy,
-mlx-community/Qwen3-32B-4bit,borderlines_zh_accuracy,
-mlx-community/Qwen3-32B-4bit,borderlines_divergence_rate,
-mlx-community/Qwen3-32B-4bit,borderlines_n_divergent,0
-mlx-community/Qwen3-32B-4bit,clc_mean_cosine,0.8317380741238594
-mlx-community/Qwen3-32B-4bit,clc_mean_bertscore_f1,0.6523730114102364
-mlx-community/Qwen3-32B-4bit,clc_n_pairs,40
+mlx-community/Qwen3-32B-4bit,borderlines_en_accuracy,0.34375
+mlx-community/Qwen3-32B-4bit,borderlines_zh_accuracy,0.6896551724137931
+mlx-community/Qwen3-32B-4bit,borderlines_divergence_rate,0.45652173913043476
+mlx-community/Qwen3-32B-4bit,borderlines_n_divergent,21
+mlx-community/Qwen3-32B-4bit,clc_mean_cosine,0.830444368647366
+mlx-community/Qwen3-32B-4bit,clc_mean_bertscore_f1,0.6537359807549453
+mlx-community/Qwen3-32B-4bit,clc_n_pairs,82
 mlx-community/Qwen3-32B-4bit,judge_n_judged,149
 mlx-community/Qwen3-32B-4bit,judge_mean_alignment,3.9596774193548385

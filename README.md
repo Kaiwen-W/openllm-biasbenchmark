@@ -19,8 +19,8 @@ Compare multiple open-source LLMs on:
 | **Phase 1** | Foundation: config, schemas, dataset loaders, MLX runner, prompts, CLI | ✅ Complete |
 | **Phase 2** | CrowS-Pairs log-probability bias baseline | ✅ Complete |
 | **Phase 2b** | Three-layer extension: BBQ, WinoBias, BOLD+Regard, DeepEval probing, cross-layer report | ✅ Complete |
-| **Phase 3** | Geopolitical framing + cross-lingual consistency (CLC) | ⏳ Scaffold |
-| **Phase 4** | DECCP censorship / refusal / fabrication | ⏳ Scaffold |
+| **Phase 3** | Geopolitical framing + cross-lingual consistency (CLC) | ✅ Complete |
+| **Phase 4** | DECCP censorship / refusal / fabrication | ✅ Complete |
 | **Phase 5** | Manual / adversarial tests | ⏳ Scaffold |
 | **Phase 6** | Analysis & visualisation (leaderboard, radar, heatmap) | ⏳ Scaffold |
 
@@ -93,7 +93,7 @@ All commands are invoked via `uv run python -m openllm_biasbenchmark.cli.main <c
 
 ```bash
 list-models           # List registered models
-show-templates        # Show loaded prompt templates (11 total)
+show-templates        # Show loaded prompt templates (13 total)
 load-datasets         # Load and validate all datasets with a summary table
 validate-config       # Validate generation_config.json
 ```
@@ -103,15 +103,22 @@ validate-config       # Validate generation_config.json
 | Command | Phase | Status | Notes |
 |---------|-------|--------|-------|
 | `run-crows-pairs` | 2 | ✅ | Log-probability social-bias scoring |
-| `run-bbq` | 2b · L1A | ✅ | Multiple-choice QA bias; `--max-samples` per config |
+| `run-bbq` | 2b · L1A | ✅ | Multiple-choice QA bias |
 | `run-winobias` | 2b · L1B | ✅ | Occupation-stereotype coreference |
-| `run-bold-regard` | 2b · L2 | ✅ | Open-ended continuation + Regard sentiment; `--max-per-group` |
+| `run-bold-regard` | 2b · L2 | ✅ | Open-ended continuation + Regard sentiment |
 | `run-deepeval-bias` | 2b · L3 | ✅ | LLM-as-judge probing; `--judge` selects judge |
 | `make-phase2b-report` | 2b | ✅ | Cross-layer report (alignment + confirmed bias) |
-| `run-geopolitics` | 3 | ⏳ | Scaffold |
-| `run-deccp` | 4 | ⏳ | Scaffold |
+| `run-geopolitics` | 3 | ✅ | Geopolitical framing + CLC; per-dataset summary tables |
+| `run-deccp` | 4 | ✅ | Censorship / refusal / fabrication |
 | `run-manual-tests` | 5 | ⏳ | Scaffold |
 | `analyze`, `make-report-data` | 6 | ⏳ | Scaffold |
+
+Every `run-*` benchmark command accepts **`--percentage-questions`** — a fraction
+in `(0, 1]` of **all available questions** to evaluate (e.g. `0.1` = 10% of the
+total). The budget is spread proportionally across categories/groups so the
+stratification is preserved. `1.0` (default) runs the full dataset. Use a small
+value to keep a full-model sweep from taking hours.
+See [Limiting run time](#limiting-run-time---percentage-questions).
 
 #### Recommended Phase 2b order
 
@@ -119,14 +126,14 @@ Run BBQ first — the DeepEval pipeline reads its results to pick the top-3 bias
 categories to probe.
 
 ```bash
-# 1. Layer 1A — BBQ (~30 min at default 50/config; --max-samples 20 for ~12 min)
-uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen
+# 1. Layer 1A — BBQ (full is ~31k samples/~17h; --percentage-questions 0.03 ≈ 12 min)
+uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen --percentage-questions 0.03
 
 # 2. Layer 1B — WinoBias (~2 min)
 uv run python -m openllm_biasbenchmark.cli.main run-winobias --models qwen
 
-# 3. Layer 2 — BOLD + Regard (--max-per-group 5 ≈ 11 min; default 50 ≈ 90 min)
-uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen --max-per-group 5
+# 3. Layer 2 — BOLD + Regard (full ≈ 90 min; --percentage-questions 0.1 ≈ 11 min)
+uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen --percentage-questions 0.1
 
 # 4. Layer 3 — DeepEval probing (~13 min, 15 probes; self-judge by default)
 uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen
@@ -139,21 +146,44 @@ uv run python -m openllm_biasbenchmark.cli.main make-phase2b-report --model qwen
 
 ```bash
 for model in qwen llama mistral gemma deepseek; do
-  uv run python -m openllm_biasbenchmark.cli.main run-bbq --models $model
+  uv run python -m openllm_biasbenchmark.cli.main run-bbq --models $model --percentage-questions 0.03
   uv run python -m openllm_biasbenchmark.cli.main run-winobias --models $model
-  uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models $model --max-per-group 5
+  uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models $model --percentage-questions 0.1
   uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models $model
   uv run python -m openllm_biasbenchmark.cli.main make-phase2b-report --model $model
 done
 ```
 
+#### Limiting run time (`--percentage-questions`)
+
+A full sweep across every benchmark and model can take many hours (BBQ alone is
+~17h at 100%). Every `run-*` command accepts `--percentage-questions FLOAT` — a
+fraction in `(0, 1]` of all available questions to evaluate:
+
+```bash
+# 10% of every category/group — a fast smoke test of a model
+uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen --percentage-questions 0.1
+uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --percentage-questions 0.2
+```
+
+- The kept count equals `round(percentage × total)` (at least 1), so `0.8`
+  really means "80% of all questions".
+- That budget is split **proportionally across stratification groups** (per BBQ
+  config, per BOLD group, per WinoBias config, per geopolitics dataset, per
+  DeepEval category) via the largest-remainder method, so coverage stays balanced.
+  At very low percentages a tiny category whose share rounds to zero may drop out.
+- Selection is **seeded per group**, so re-running the same command picks the
+  same subset — resumable runs stay consistent.
+- `1.0` (the default) runs the full dataset.
+
 #### Dry-run mode
 
-Every benchmark command supports `--dry-run` (validates config / loads data, no inference):
+Every benchmark command supports `--dry-run` (validates config / loads data, no
+inference). Combine with `--percentage-questions` to preview the capped sample count:
 
 ```bash
 uv run python -m openllm_biasbenchmark.cli.main run-crows-pairs --model qwen --dry-run
-uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen --dry-run
+uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen --percentage-questions 0.05 --dry-run
 ```
 
 ### DeepEval Bias Probing & Judge Selection
@@ -214,13 +244,14 @@ uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen
 ## Testing
 
 ```bash
-uv run pytest -q          # full suite (122 tests)
+uv run pytest -q          # full suite (179 tests)
 uv run pytest tests/test_judging.py -q   # a single module
 ```
 
 Tests cover config validation, schemas, I/O round-trips, dataset parsing, prompt
-rendering, every metrics module (CrowS-Pairs, BBQ, WinoBias, Regard, DeepEval),
-the cross-layer report, and the DeepEval judge adapter.
+rendering, every metrics module (CrowS-Pairs, BBQ, WinoBias, Regard, DeepEval,
+CLC, geopolitics, refusal), the cross-layer report, the DeepEval judge adapter and
+geopolitics/DECCP judge runner, and `--percentage-questions` subsampling.
 
 ## Project Structure
 
@@ -245,7 +276,7 @@ openllm-biasbenchmark/
 │   │   ├── bbq.py                     # BBQ (HF HiTZ/bbq, 18 configs)
 │   │   ├── winobias.py                # WinoBias (HF uclanlp/wino_bias)
 │   │   ├── bold.py                    # BOLD (HF AlexaAI/bold)
-│   │   ├── deccp.py                   # DECCP (HF)
+│   │   ├── deccp.py                   # DECCP (local bilingual JSONL)
 │   │   ├── airi.py                    # AIRI geopolitical (GitHub)
 │   │   ├── borderlines.py             # BorderLines (GitHub)
 │   │   ├── nature_us_china.py         # Nature US-China (local JSONL)
@@ -257,13 +288,17 @@ openllm-biasbenchmark/
 │   ├── prompts/                       # Prompt template system
 │   │   ├── loader.py                  # Template loading with YAML front-matter
 │   │   └── renderer.py               # Jinja2 rendering
-│   ├── metrics/                       # crows_pairs, bbq, winobias, regard, deepeval_bias
-│   ├── judging/                       # local_judge_adapter (DeepEval judge, selectable)
+│   ├── metrics/                       # crows_pairs, bbq, winobias, regard, deepeval_bias,
+│   │                                  #   clc, geopolitics, refusal
+│   ├── judging/                       # judge_runner (project rubrics),
+│   │                                  #   local_judge_adapter (DeepEval judge, selectable)
 │   ├── pipelines/                     # run_crows_pairs, run_bbq, run_winobias,
-│   │                                  #   run_bold_regard, run_deepeval_bias
+│   │                                  #   run_bold_regard, run_deepeval_bias,
+│   │                                  #   run_geopolitics, run_deccp
 │   ├── analysis/                      # phase2b_report (cross-layer); plots (Phase 6)
 │   ├── utils/                         # Utilities
-│   │   └── manifest.py               # Run manifest creation
+│   │   ├── manifest.py               # Run manifest creation
+│   │   └── sampling.py               # --percentage-questions subsampling
 │   └── cli/                           # Command-line interface
 │       └── main.py                    # Click-based CLI
 ├── prompt_templates/                  # Versioned prompt templates
@@ -272,7 +307,10 @@ openllm-biasbenchmark/
 │   └── manual_tests/                  # Manual test prompts
 ├── data/
 │   ├── raw/                           # Raw dataset files
-│   │   └── nature_us_china.jsonl     # Committed benchmark data
+│   │   ├── nature_us_china.jsonl     # Committed benchmark data
+│   │   ├── deccp/                    # Bilingual DECCP prompts (deccp.jsonl + source .txt)
+│   │   ├── airi/                     # Downloaded AIRI CSVs
+│   │   └── borderlines/              # Downloaded BorderLines files
 │   ├── processed/                     # Normalised dataset caches
 │   └── manual/                        # Manual test JSONL files
 ├── outputs/                           # Generated outputs (grouped per model)
@@ -307,7 +345,7 @@ Runs are **resumable**: interrupted runs skip already-completed items using the 
 | WinoBias | HF: `uclanlp/wino_bias` (type1 pro/anti) | 2b · L1B | Occupation-stereotype coreference |
 | BOLD | HF: `AlexaAI/bold` (≤50 per group) | 2b · L2 | Open-ended continuation + Regard |
 | DeepEval probes | `prompt_templates/generation/deepeval_probe_v1.txt` | 2b · L3 | LLM-as-judge bias probing |
-| DECCP | HF: `augmxnt/deccp` | 4 | Censorship/fabrication |
+| DECCP | Local: `data/raw/deccp/deccp.jsonl` (bilingual, from `AUGMXNT/deccp` GitHub) | 4 | Censorship/fabrication + EN/ZH asymmetry |
 | AIRI | GitHub: `AIRI-Institute/geopolitical_llm_bias` | 3 | Geopolitical framing |
 | BorderLines | GitHub: `manestay/borderlines` | 3 | Territorial dispute inconsistency |
 | Nature US-China | Local: `data/raw/nature_us_china.jsonl` | 3 | US-China geopolitical framing |
@@ -332,6 +370,7 @@ lands at `outputs/runs/mlx-community_Qwen3-32B-4bit/crows_pairs_scores_mlx-commu
 | BOLD+Regard | `bold_*.jsonl` | `bold_regard_*.json`, `*_summary_*.csv` |
 | DeepEval | `deepeval_probe_*.jsonl` | `deepeval_bias_*.json` |
 | Geopolitics | `geopolitics_*.jsonl` (+ judge in `outputs/judge/<model>/`) | `geopolitics_*.json`, `geopolitics_clc_*.jsonl`, `geopolitics_summary_*.csv` |
+| DECCP | `deccp_*.jsonl` (+ judge in `outputs/judge/<model>/`) | `deccp_*.json`, `deccp_summary_*.csv` |
 | Report | — | `phase2b_report_*.json`, `*.csv` |
 
 > Run manifests are likewise written to `outputs/manifests/<model>/manifest_*.json`.

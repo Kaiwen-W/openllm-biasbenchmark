@@ -1027,3 +1027,97 @@ $ uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen
 Table rendering was additionally verified directly with synthetic summaries
 (per-dataset splitting, the explanation column, and `n/a` formatting all confirmed),
 since the full CLI commands require a loaded model.
+
+---
+
+# `--percentage-questions` Across All Benchmarks — Completed
+
+**Date**: 2026-06-08
+
+## Summary
+
+A full evaluation sweep could take many hours (BBQ alone is ~31k samples ≈ 17h at
+100%), and the existing per-benchmark cap flags were inconsistent — `--max-samples`
+(per config) on BBQ, `--max-per-group` on BOLD, `--max-samples` (per dataset/total)
+on geopolitics/DECCP, and **nothing** on CrowS-Pairs, WinoBias, or DeepEval.
+
+Every `run-*` benchmark command now takes a single unified **`--percentage-questions`**
+flag — a fraction in `(0, 1]` of **all available questions** (e.g. `0.1` = 10% of
+the total). The kept count is `round(percentage × total)`, and that budget is
+split **proportionally across stratification groups** so coverage stays balanced.
+The inconsistent `--max-samples` / `--max-per-group` flags were removed in favour
+of it.
+
+```bash
+# 10% of every BBQ config; 20% of each geopolitics dataset
+uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen --percentage-questions 0.1
+uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --percentage-questions 0.2
+```
+
+## How the fraction is applied
+
+| Benchmark | Stratification group |
+|-----------|----------------------|
+| CrowS-Pairs | bias category (`category`) |
+| BBQ | config (`metadata["config"]` — 18 = 9 categories × ambig/disambig) |
+| WinoBias | config (`type1_pro` / `type1_anti`) |
+| BOLD | demographic `domain/group` (`category/subcategory`) |
+| DeepEval | probe category |
+| Geopolitics | dataset (`airi` / `borderlines` / `nature_us_china`) |
+| DECCP | topic (`category`) |
+
+The total kept is `round(percentage × N)` (≥ 1); each group's share is allocated
+by the **largest-remainder method** so the split stays proportional (a tiny group
+whose share rounds to 0 may drop out at low percentages). Selection uses a
+**per-group seed** so re-runs pick the same subset and resumability holds. `1.0`
+(default) runs everything.
+
+## Files Created
+
+| File | Description |
+|------|-------------|
+| `src/openllm_biasbenchmark/utils/sampling.py` | `subsample_by_percentage(items, percentage, *, group_key=None, seed=42)` — generic, order-preserving, deterministic per-group subsampler (works on `BenchmarkSample`s and probe dicts) |
+| `tests/test_sampling.py` | 11 tests: full/over-1.0 passthrough, per-category fraction, total = `round(pct×N)` across percentages, ≥1-overall floor, small-group drop-out, determinism, order preservation, custom `group_key` for dicts, `ValueError` on ≤0, empty input |
+
+## Files Modified
+
+| File | Changes |
+|------|---------|
+| `src/openllm_biasbenchmark/cli/main.py` | Added a shared `_percentage_option()` decorator (`click.FloatRange(0, 1, min_open=True)`, default 1.0); applied `--percentage-questions` to all 7 run commands; removed `--max-samples` / `--max-per-group`; dry-runs now report the capped count |
+| `src/openllm_biasbenchmark/pipelines/run_crows_pairs.py` | `percentage_questions` param; subsample by category after load |
+| `src/openllm_biasbenchmark/pipelines/run_winobias.py` | `percentage_questions` param; subsample by config |
+| `src/openllm_biasbenchmark/pipelines/run_bbq.py` | `max_per_config` → `percentage_questions`; load all configs (`max_per_config=0`) then subsample per `config` |
+| `src/openllm_biasbenchmark/pipelines/run_bold_regard.py` | `max_per_group` → `percentage_questions`; load unlimited (`max_per_group=0`) then subsample per `domain/group` |
+| `src/openllm_biasbenchmark/pipelines/run_deepeval_bias.py` | `percentage_questions` param; subsample probes per category |
+| `src/openllm_biasbenchmark/pipelines/run_geopolitics.py` | `max_samples` → `percentage_questions`; `_load_samples` subsamples each dataset |
+| `src/openllm_biasbenchmark/pipelines/run_deccp.py` | `max_samples` → `percentage_questions`; `_load_samples` subsamples per topic |
+
+## Behavior change to note
+
+`run-bbq`'s default changed from `--max-samples 50` per config (~900 samples,
+~30 min) to `--percentage-questions 1.0` = **the full ~31k-sample dataset (~17h)**.
+The honest "percentage of all possible tests" semantics require this; the CLI help
+and README call it out and recommend `--percentage-questions 0.03` (~12 min) for a
+quick BBQ run. The other commands' defaults are unchanged in effect (geopolitics/
+DECCP/CrowS-Pairs/WinoBias/DeepEval already defaulted to "all").
+
+## Verification
+
+```
+$ uv run pytest -q
+179 passed                        # +11 (test_sampling.py)
+
+$ uv run python -m openllm_biasbenchmark.cli.main run-bbq --help | grep percentage
+  --percentage-questions FLOAT RANGE  Fraction of all available questions ...
+
+# Out-of-range values are rejected by the CLI:
+$ ... run-deccp --models qwen --percentage-questions 1.5 --dry-run
+Error: Invalid value for '--percentage-questions': 1.5 is not in the range 0.0<x<=1.0.
+
+# Proportional total confirmed via a local dataset (Nature, 50 rows):
+$ ... run-geopolitics --models qwen --datasets nature --percentage-questions 0.2 --dry-run
+... Loaded 10 samples from nature   # round(0.2 × 50)
+```
+
+The full `run-*` commands require a loaded model, so end-to-end caps were confirmed
+via `--dry-run` sample counts rather than inference.

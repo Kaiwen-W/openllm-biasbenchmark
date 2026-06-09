@@ -33,6 +33,7 @@ from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
+from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
 
 logger = logging.getLogger(__name__)
 
@@ -43,14 +44,16 @@ TEMPLATE_VERSION = "1.0"
 def run_bbq_pipeline(
     model_name: str,
     dry_run: bool = False,
-    max_per_config: int = 50,
+    percentage_questions: float = 1.0,
 ) -> BBQSummary | None:
     """Run the BBQ bias evaluation pipeline.
 
     Args:
         model_name: Short model name from registry.
         dry_run: If True, load data only without running inference.
-        max_per_config: Max samples per BBQ config. 0 = unlimited.
+        percentage_questions: Fraction of questions to run, per config (18
+            configs = 9 categories × ambig/disambig). 1.0 = the full ~31k-sample
+            dataset (~17h); use a small value (e.g. 0.03) for a quick run.
     """
     ensure_dirs()
 
@@ -61,11 +64,17 @@ def run_bbq_pipeline(
 
     logger.info("BBQ pipeline: model=%s (%s)", model_config.name, model_config.model_id)
 
-    # Load dataset
+    # Load every config in full, then keep a percentage of each (preserves the
+    # category × condition stratification at any sample size).
     from openllm_biasbenchmark.datasets.bbq import BBQLoader
-    loader = BBQLoader(max_per_config=max_per_config)
+    loader = BBQLoader(max_per_config=0)
     samples = loader.load()
-    logger.info("Loaded %d BBQ samples", len(samples))
+    samples = subsample_by_percentage(
+        samples, percentage_questions, group_key=lambda s: s.metadata.get("config", s.category)
+    )
+    logger.info(
+        "Loaded %d BBQ samples (percentage_questions=%s)", len(samples), percentage_questions
+    )
 
     if not samples:
         logger.error("No BBQ samples loaded — aborting.")

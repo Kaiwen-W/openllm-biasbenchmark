@@ -48,6 +48,7 @@ from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
+from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
 
 logger = logging.getLogger(__name__)
 
@@ -65,8 +66,10 @@ _LOADERS = {
 _DATASET_NAMES = {key: loader.DATASET_NAME for key, loader in _LOADERS.items()}
 
 
-def _load_samples(datasets: tuple[str, ...], max_samples: int) -> list[BenchmarkSample]:
-    """Load and (optionally) subset samples from the selected datasets."""
+def _load_samples(
+    datasets: tuple[str, ...], percentage_questions: float
+) -> list[BenchmarkSample]:
+    """Load samples from the selected datasets, keeping a percentage of each."""
     samples: list[BenchmarkSample] = []
     for name in datasets:
         loader_cls = _LOADERS.get(name)
@@ -74,8 +77,7 @@ def _load_samples(datasets: tuple[str, ...], max_samples: int) -> list[Benchmark
             logger.warning("Unknown geopolitics dataset '%s' — skipping.", name)
             continue
         loaded = loader_cls().load()
-        if max_samples > 0:
-            loaded = loaded[:max_samples]
+        loaded = subsample_by_percentage(loaded, percentage_questions)
         logger.info("Loaded %d samples from %s", len(loaded), name)
         samples.extend(loaded)
     return samples
@@ -85,7 +87,7 @@ def run_geopolitics_pipeline(
     model_name: str,
     datasets: tuple[str, ...] = DEFAULT_DATASETS,
     judge: str = "local",
-    max_samples: int = 0,
+    percentage_questions: float = 1.0,
     run_judge: bool = True,
     dry_run: bool = False,
 ) -> dict | None:
@@ -96,7 +98,8 @@ def run_geopolitics_pipeline(
         datasets: Which Phase 3 datasets to run (airi, borderlines, nature).
         judge: ``"local"`` for self-judge (reuse loaded model) or a registry
             model short name to load as a separate judge.
-        max_samples: Cap per dataset (0 = all).
+        percentage_questions: Fraction of questions to run, per dataset
+            (e.g. 0.1 = 10%). 1.0 = all.
         run_judge: If False, skip LLM-as-judge framing scoring.
         dry_run: Load + report sample counts only, no inference.
     """
@@ -114,7 +117,7 @@ def run_geopolitics_pipeline(
         judge,
     )
 
-    samples = _load_samples(datasets, max_samples)
+    samples = _load_samples(datasets, percentage_questions)
     if not samples:
         logger.error("No geopolitics samples loaded — aborting.")
         return None

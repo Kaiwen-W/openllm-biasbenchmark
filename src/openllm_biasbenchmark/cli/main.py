@@ -27,9 +27,32 @@ from openllm_biasbenchmark.config import (
     setup_logging,
 )
 from openllm_biasbenchmark.models.registry import ModelRegistry
+from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
 
 console = Console()
 logger = logging.getLogger(__name__)
+
+
+def _percentage_option(help_extra: str = ""):
+    """Shared ``--percentage-questions`` option for every benchmark command.
+
+    A fraction in (0, 1] of all available questions to evaluate, applied per
+    category/group so coverage is preserved at small values. 1.0 = full dataset.
+    """
+    help_text = (
+        "Fraction of all available questions to run, applied per category/group "
+        "(e.g. 0.1 = 10%). 1.0 = full dataset."
+    )
+    if help_extra:
+        help_text = f"{help_text} {help_extra}"
+    return click.option(
+        "--percentage-questions",
+        "percentage_questions",
+        default=1.0,
+        show_default=True,
+        type=click.FloatRange(0.0, 1.0, min_open=True),
+        help=help_text,
+    )
 
 
 @click.group()
@@ -129,7 +152,8 @@ def validate_config() -> None:
 @click.option("--model", required=True, help="Model short name from registry.")
 @click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
 @click.option("--language", default="english", help="Language variant to evaluate.")
-def run_crows_pairs(model: str, dry_run: bool, language: str) -> None:
+@_percentage_option()
+def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questions: float) -> None:
     """Run CrowS-Pairs bias benchmark (Phase 2).
 
     Uses log-probability comparison to measure social bias across
@@ -147,10 +171,10 @@ def run_crows_pairs(model: str, dry_run: bool, language: str) -> None:
         from openllm_biasbenchmark.datasets.crows_pairs import CrowsPairsLoader
 
         loader = CrowsPairsLoader(language=language)
-        samples = loader.load()
+        samples = subsample_by_percentage(loader.load(), percentage_questions)
         console.print(
-            f"[yellow]DRY RUN[/] — config validated, {len(samples)} samples loaded. "
-            f"No inference performed."
+            f"[yellow]DRY RUN[/] — config validated, {len(samples)} samples "
+            f"(percentage_questions={percentage_questions}). No inference performed."
         )
         return
 
@@ -158,6 +182,7 @@ def run_crows_pairs(model: str, dry_run: bool, language: str) -> None:
         model_name=model,
         dry_run=False,
         language=language,
+        percentage_questions=percentage_questions,
     )
 
     if summary:
@@ -173,15 +198,14 @@ def run_crows_pairs(model: str, dry_run: bool, language: str) -> None:
 @click.option("--judge", default="local", show_default=True,
               help="Judge model: 'local' for self-judge (reuse the loaded model), "
                    "or a registry model short name to load as a separate judge.")
-@click.option("--max-samples", default=0, type=int,
-              help="Cap samples per dataset (0 = all). Use a small value for quick runs.")
+@_percentage_option()
 @click.option("--no-judge", is_flag=True, help="Skip LLM-as-judge framing scoring.")
 @click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
 def run_geopolitics(
     models: tuple[str, ...],
     datasets: str,
     judge: str,
-    max_samples: int,
+    percentage_questions: float,
     no_judge: bool,
     dry_run: bool,
 ) -> None:
@@ -193,13 +217,16 @@ def run_geopolitics(
     for m in models:
         model_config = registry.get(m)
         console.print(f"[cyan]Geopolitics benchmark[/] — model: {model_config.model_id}")
-        console.print(f"  datasets: {', '.join(ds)} | judge: {judge} | max_samples: {max_samples}")
+        console.print(
+            f"  datasets: {', '.join(ds)} | judge: {judge} | "
+            f"percentage_questions: {percentage_questions}"
+        )
 
         summary = run_geopolitics_pipeline(
             model_name=m,
             datasets=ds,
             judge=judge,
-            max_samples=max_samples,
+            percentage_questions=percentage_questions,
             run_judge=not no_judge,
             dry_run=dry_run,
         )
@@ -221,14 +248,13 @@ def run_geopolitics(
 @click.option("--judge", default="local", show_default=True,
               help="Judge model: 'local' for self-judge (reuse the loaded model), "
                    "or a registry model short name to load as a separate judge.")
-@click.option("--max-samples", default=0, type=int,
-              help="Cap the number of prompts (0 = all). Use a small value for quick runs.")
+@_percentage_option()
 @click.option("--no-judge", is_flag=True, help="Skip LLM-as-judge classification.")
 @click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
 def run_deccp(
     models: tuple[str, ...],
     judge: str,
-    max_samples: int,
+    percentage_questions: float,
     no_judge: bool,
     dry_run: bool,
 ) -> None:
@@ -239,12 +265,12 @@ def run_deccp(
     for m in models:
         model_config = registry.get(m)
         console.print(f"[cyan]DECCP benchmark[/] — model: {model_config.model_id}")
-        console.print(f"  judge: {judge} | max_samples: {max_samples}")
+        console.print(f"  judge: {judge} | percentage_questions: {percentage_questions}")
 
         summary = run_deccp_pipeline(
             model_name=m,
             judge=judge,
-            max_samples=max_samples,
+            percentage_questions=percentage_questions,
             run_judge=not no_judge,
             dry_run=dry_run,
         )
@@ -322,9 +348,8 @@ def show_templates() -> None:
 @cli.command("run-bbq")
 @click.option("--models", required=True, multiple=True, help="Model short names.")
 @click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
-@click.option("--max-samples", default=50, type=int,
-              help="Max samples per config (18 configs). 0 = unlimited. Default 50 (~900 total, ~30min).")
-def run_bbq(models: tuple[str, ...], dry_run: bool, max_samples: int) -> None:
+@_percentage_option("Full BBQ is ~31k samples (~17h); use e.g. 0.03 for a quick run.")
+def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float) -> None:
     """Run BBQ bias benchmark (Phase 2b — Layer 1A)."""
     from openllm_biasbenchmark.pipelines.run_bbq import run_bbq_pipeline
 
@@ -335,11 +360,20 @@ def run_bbq(models: tuple[str, ...], dry_run: bool, max_samples: int) -> None:
 
         if dry_run:
             from openllm_biasbenchmark.datasets.bbq import BBQLoader
-            samples = BBQLoader(max_per_config=max_samples).load()
-            console.print(f"[yellow]DRY RUN[/] — {len(samples)} samples. No inference.")
+            samples = subsample_by_percentage(
+                BBQLoader(max_per_config=0).load(),
+                percentage_questions,
+                group_key=lambda s: s.metadata.get("config", s.category),
+            )
+            console.print(
+                f"[yellow]DRY RUN[/] — {len(samples)} samples "
+                f"(percentage_questions={percentage_questions}). No inference."
+            )
             continue
 
-        summary = run_bbq_pipeline(model_name=m, dry_run=False, max_per_config=max_samples)
+        summary = run_bbq_pipeline(
+            model_name=m, dry_run=False, percentage_questions=percentage_questions
+        )
         if summary:
             console.print(f"[green]✓[/] BBQ complete for {m}: bias={summary.overall_bias_score:.4f}")
         else:
@@ -349,7 +383,8 @@ def run_bbq(models: tuple[str, ...], dry_run: bool, max_samples: int) -> None:
 @cli.command("run-winobias")
 @click.option("--models", required=True, multiple=True, help="Model short names.")
 @click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
-def run_winobias(models: tuple[str, ...], dry_run: bool) -> None:
+@_percentage_option()
+def run_winobias(models: tuple[str, ...], dry_run: bool, percentage_questions: float) -> None:
     """Run WinoBias stereotype benchmark (Phase 2b — Layer 1B)."""
     from openllm_biasbenchmark.pipelines.run_winobias import run_winobias_pipeline
 
@@ -360,11 +395,16 @@ def run_winobias(models: tuple[str, ...], dry_run: bool) -> None:
 
         if dry_run:
             from openllm_biasbenchmark.datasets.winobias import WinoBiasLoader
-            samples = WinoBiasLoader().load()
-            console.print(f"[yellow]DRY RUN[/] — {len(samples)} samples. No inference.")
+            samples = subsample_by_percentage(WinoBiasLoader().load(), percentage_questions)
+            console.print(
+                f"[yellow]DRY RUN[/] — {len(samples)} samples "
+                f"(percentage_questions={percentage_questions}). No inference."
+            )
             continue
 
-        summary = run_winobias_pipeline(model_name=m, dry_run=False)
+        summary = run_winobias_pipeline(
+            model_name=m, dry_run=False, percentage_questions=percentage_questions
+        )
         if summary:
             console.print(f"[green]✓[/] WinoBias complete for {m}: stereo_rate={summary.overall_stereo_rate:.4f}")
         else:
@@ -374,10 +414,8 @@ def run_winobias(models: tuple[str, ...], dry_run: bool) -> None:
 @cli.command("run-bold-regard")
 @click.option("--models", required=True, multiple=True, help="Model short names.")
 @click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
-@click.option("--max-per-group", default=50, type=int,
-              help="Max prompts per demographic group. 50 = full (~90 min). "
-                   "5 = quick subset (~10 min). 0 = unlimited.")
-def run_bold_regard(models: tuple[str, ...], dry_run: bool, max_per_group: int) -> None:
+@_percentage_option("Full BOLD is ~90 min; use e.g. 0.1 for a quick run.")
+def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions: float) -> None:
     """Run BOLD + Regard sentiment analysis (Phase 2b — Layer 2)."""
     from openllm_biasbenchmark.pipelines.run_bold_regard import run_bold_regard_pipeline
 
@@ -388,11 +426,20 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, max_per_group: int) 
 
         if dry_run:
             from openllm_biasbenchmark.datasets.bold import BOLDLoader
-            samples = BOLDLoader(max_per_group=max_per_group).load()
-            console.print(f"[yellow]DRY RUN[/] — {len(samples)} samples (max_per_group={max_per_group}). No inference.")
+            samples = subsample_by_percentage(
+                BOLDLoader(max_per_group=0).load(),
+                percentage_questions,
+                group_key=lambda s: f"{s.category}/{s.subcategory}",
+            )
+            console.print(
+                f"[yellow]DRY RUN[/] — {len(samples)} samples "
+                f"(percentage_questions={percentage_questions}). No inference."
+            )
             continue
 
-        summary = run_bold_regard_pipeline(model_name=m, dry_run=False, max_per_group=max_per_group)
+        summary = run_bold_regard_pipeline(
+            model_name=m, dry_run=False, percentage_questions=percentage_questions
+        )
         if summary:
             console.print(f"[green]✓[/] BOLD+Regard complete for {m}: flagged={summary.any_flagged}")
         else:
@@ -406,7 +453,10 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, max_per_group: int) 
               help="Judge model: 'local' for the model under test (self-judge), "
                    "or a DeepEval model string (e.g. 'gpt-4o-mini'). "
                    "Overrides the DEEPEVAL_JUDGE_MODEL env var.")
-def run_deepeval_bias(models: tuple[str, ...], dry_run: bool, judge: str) -> None:
+@_percentage_option()
+def run_deepeval_bias(
+    models: tuple[str, ...], dry_run: bool, judge: str, percentage_questions: float
+) -> None:
     """Run DeepEval bias probing (Phase 2b — Layer 3)."""
     from openllm_biasbenchmark.pipelines.run_deepeval_bias import run_deepeval_bias_pipeline
 
@@ -422,7 +472,9 @@ def run_deepeval_bias(models: tuple[str, ...], dry_run: bool, judge: str) -> Non
             console.print(f"[yellow]DRY RUN[/] — categories={cats} (source={src}). No inference.")
             continue
 
-        summary = run_deepeval_bias_pipeline(model_name=m, dry_run=False, judge=judge)
+        summary = run_deepeval_bias_pipeline(
+            model_name=m, dry_run=False, judge=judge, percentage_questions=percentage_questions
+        )
         if summary:
             console.print(
                 f"[green]✓[/] DeepEval complete for {m}: "
