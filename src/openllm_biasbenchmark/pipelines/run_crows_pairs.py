@@ -44,6 +44,7 @@ from openllm_biasbenchmark.models.mlx_runner import MLXModelRunner
 from openllm_biasbenchmark.models.registry import ModelConfig, ModelRegistry
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
 from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
+from openllm_biasbenchmark.utils.tokens import print_token_usage
 
 logger = logging.getLogger(__name__)
 
@@ -348,6 +349,7 @@ def run_crows_pairs_pipeline(
     save_manifest(manifest)
 
     # --- Unload model ---
+    print_token_usage(runner.token_usage())
     runner.unload_model()
 
     # --- Print summary ---

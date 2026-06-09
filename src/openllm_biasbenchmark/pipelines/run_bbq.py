@@ -34,6 +34,7 @@ from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
 from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
+from openllm_biasbenchmark.utils.tokens import print_token_usage
 
 logger = logging.getLogger(__name__)
 
@@ -280,6 +281,7 @@ def run_bbq_pipeline(
     )
     save_manifest(manifest)
 
+    print_token_usage(runner.token_usage())
     runner.unload_model()
 
     # Print summary

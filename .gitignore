@@ -27,7 +27,6 @@ data/processed/
 data/raw/airi/
 data/raw/borderlines/
 data/raw/crows_pairs/
-data/raw/deccp/
 
 # OS
 .DS_Store

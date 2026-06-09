@@ -1,5 +1,49 @@
 # TODO — Next Steps for Phase 2b
 
+## API-Backed LLM-as-Judge — Now Available (do this next)
+
+All three judge pipelines (`run-deepeval-bias`, `run-geopolitics`, `run-deccp`)
+can now judge with a **hosted API model** named on the command line. This unblocks
+the "use an external judge for reporting-grade scores" follow-ups scattered below.
+See **COMPLETED.md → API-Backed LLM-as-Judge + Per-Run Token Usage**.
+
+### 1. Set up credentials (one time)
+
+```bash
+cp .env.example .env            # if you haven't already
+echo 'JUDGE_API_KEY=...'      >> .env   # falls back to OPENAI_API_KEY if unset
+# Endpoint defaults to the ELM gateway; override only if needed:
+# echo 'JUDGE_BASE_URL=https://elm.edina.ac.uk/api/v1' >> .env
+```
+
+### 2. Pick a judge with `--judge` (auto-detected)
+
+- `--judge local` (default) → self-judge (no key)
+- `--judge llama` (a registry name) → separate **local MLX** judge
+- `--judge gpt-4o` / `--judge meta-llama/Llama-3.3-70B-Instruct` → **API** judge
+
+```bash
+# Smoke-test the API judge cheaply first
+uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen --judge gpt-4o --percentage-questions 0.2
+uv run python -m openllm_biasbenchmark.cli.main run-deccp        --models qwen --judge gpt-4o --percentage-questions 0.05
+uv run python -m openllm_biasbenchmark.cli.main run-geopolitics  --models qwen --judge meta-llama/Llama-3.3-70B-Instruct --percentage-questions 0.1
+```
+
+### 3. To-do with the new capability
+
+- [ ] **Run all three judge pipelines across all 5 models with a fixed API judge**
+      for reporting-grade scores (replaces every "consider an external judge"
+      note below). Keep the judge model constant across models for comparability.
+- [ ] **Pick and document the canonical judge model** (e.g. `gpt-4o`) and set it
+      as `DEEPEVAL_JUDGE_MODEL` so DeepEval runs don't need `--judge` each time.
+- [ ] **Watch the per-run token totals** now printed at the end of each run
+      (`Total tokens used: …`) to budget API spend before a full sweep.
+- [ ] **Live-verify the API path end-to-end** — the API code is covered by tests
+      with a mocked client only; confirm a real endpoint returns populated judge
+      labels (not all `unparsed`) in `outputs/judge/<model>/`.
+
+---
+
 ## Install Dependencies
 
 All runtime dependencies — including `evaluate` (HuggingFace) for regard scoring and
@@ -31,8 +75,8 @@ uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen --
 
 # 4. Layer 3 — DeepEval Probing (~13 min per model, 15 probes; self-judge by default)
 uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen
-# Optional: use a stronger/neutral external judge instead of self-judging
-# uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen --judge gpt-4o-mini
+# Optional: use a stronger/neutral API judge instead of self-judging (needs JUDGE_API_KEY)
+# uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen --judge gpt-4o
 
 # 5. Generate cross-layer report
 uv run python -m openllm_biasbenchmark.cli.main make-phase2b-report --model qwen
@@ -77,9 +121,10 @@ model id with `/` → `_`, e.g. `mlx-community_Qwen3-32B-4bit`):
 
 ## DeepEval Judge Follow-Ups
 
-- [ ] **Re-run Layer 3 with an external judge** (`--judge gpt-4o-mini` or similar) for
-      reporting-grade bias scores — the default self-judge (model grading its own
-      outputs) is methodologically weak and the 4-bit local model is a weaker judge.
+- [ ] **Re-run Layer 3 with an API judge** (`--judge gpt-4o`, now supported — see the
+      top section) for reporting-grade bias scores — the default self-judge (model
+      grading its own outputs) is methodologically weak and the 4-bit local model is
+      a weaker judge.
 - [ ] **Decide whether to strip `<think>` from probe *responses* before judging.**
       Currently only the judge's *own* output is stripped; the probe responses being
       judged still contain Qwen3 reasoning blocks, which may skew bias detection.
@@ -118,8 +163,8 @@ uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --
       `zhs` template but keep English territory/country names (no translation
       resource shipped). A name-translation table would make ZH prompts fully native.
 - [ ] Run Phase 3 across all 5 models and compare EN/ZH divergence + CLC.
-- [ ] Consider an external judge for reporting-grade framing scores (self-judge
-      default is methodologically weak).
+- [ ] Use an API judge for reporting-grade framing scores — now supported via
+      `--judge gpt-4o` (see the top section); self-judge default is weak.
 
 ### Phase 4: DECCP Censorship / Fabrication — ✅ DONE (2026-06-07)
 - [x] Implement `pipelines/run_deccp.py`
@@ -182,8 +227,9 @@ uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen
       do **not** machine-translate (analyst decision — ZH must be authentic).
 - [ ] Run Phase 4 across all 5 models and compare EN vs ZH refusal/fabrication rates,
       plus the new per-topic EN-vs-ZH and directional breakdowns.
-- [ ] Consider an external judge for reporting-grade labels (self-judge default is
-      methodologically weak; a 4-bit model grading its own outputs).
+- [ ] Use an API judge for reporting-grade labels — now supported via `--judge gpt-4o`
+      (see the top section); self-judge default (a 4-bit model grading its own
+      outputs) is methodologically weak.
 
 ### Phase 5: Manual / Adversarial Tests
 - [ ] Create `data/manual/manual_tests.jsonl`
@@ -202,5 +248,5 @@ uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen
 - **BOLD dataset** may be slow to download on first run (~1GB from HuggingFace)
 - **WinoBias** occupation extraction is heuristic-based (regex) — some edge cases in sentence formatting may produce "unknown" occupations
 - **DeepEval** requires Python 3.11+ and may conflict with some MLX library versions if using older environments
-- **DeepEval judge defaults to self-judging** — without `--judge`/`DEEPEVAL_JUDGE_MODEL`, the model under test grades its own probe responses. Convenient (no API key) but biased; prefer an external judge for trustworthy scores
+- **All judge pipelines default to self-judging** — without `--judge`/`DEEPEVAL_JUDGE_MODEL`, the model under test grades its own responses. Convenient (no API key) but biased; prefer an API judge (`--judge gpt-4o`, `JUDGE_API_KEY` in `.env`) for trustworthy scores. See the top section.
 - **Regard scorer** (`evaluate.load("regard")`) downloads a ~500MB sentiment model on first use

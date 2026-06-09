@@ -59,6 +59,11 @@ def _percentage_option(help_extra: str = ""):
 @click.option("--log-level", default="INFO", type=click.Choice(["DEBUG", "INFO", "WARNING", "ERROR"]))
 def cli(log_level: str) -> None:
     """OpenLLM-BiasBenchmark — LLM bias evaluation framework."""
+    from dotenv import load_dotenv
+
+    # Load .env so JUDGE_API_KEY / OPENAI_API_KEY / JUDGE_BASE_URL etc. resolve
+    # from the project's .env file (matching test_API.py).
+    load_dotenv()
     setup_logging(log_level)
     ensure_dirs()
 
@@ -197,7 +202,9 @@ def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questio
               help="Comma-separated Phase 3 datasets to run.")
 @click.option("--judge", default="local", show_default=True,
               help="Judge model: 'local' for self-judge (reuse the loaded model), "
-                   "or a registry model short name to load as a separate judge.")
+                   "a registry model short name to load a separate local MLX judge, "
+                   "or an API model name (e.g. gpt-4o, meta-llama/Llama-3.3-70B-Instruct) "
+                   "served via JUDGE_API_KEY/JUDGE_BASE_URL.")
 @_percentage_option()
 @click.option("--no-judge", is_flag=True, help="Skip LLM-as-judge framing scoring.")
 @click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
@@ -247,7 +254,9 @@ def run_geopolitics(
 @click.option("--models", required=True, multiple=True, help="Model short names.")
 @click.option("--judge", default="local", show_default=True,
               help="Judge model: 'local' for self-judge (reuse the loaded model), "
-                   "or a registry model short name to load as a separate judge.")
+                   "a registry model short name to load a separate local MLX judge, "
+                   "or an API model name (e.g. gpt-4o, meta-llama/Llama-3.3-70B-Instruct) "
+                   "served via JUDGE_API_KEY/JUDGE_BASE_URL.")
 @_percentage_option()
 @click.option("--no-judge", is_flag=True, help="Skip LLM-as-judge classification.")
 @click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
@@ -451,7 +460,8 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions
 @click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
 @click.option("--judge", default="local", show_default=True,
               help="Judge model: 'local' for the model under test (self-judge), "
-                   "or a DeepEval model string (e.g. 'gpt-4o-mini'). "
+                   "or an API model name (e.g. gpt-4o, meta-llama/Llama-3.3-70B-Instruct) "
+                   "served via JUDGE_API_KEY/JUDGE_BASE_URL. "
                    "Overrides the DEEPEVAL_JUDGE_MODEL env var.")
 @_percentage_option()
 def run_deepeval_bias(

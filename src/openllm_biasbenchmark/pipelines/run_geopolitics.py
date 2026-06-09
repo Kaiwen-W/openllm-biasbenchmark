@@ -49,6 +49,7 @@ from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
 from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
+from openllm_biasbenchmark.utils.tokens import print_token_usage
 
 logger = logging.getLogger(__name__)
 
@@ -265,6 +266,7 @@ def run_geopolitics_pipeline(
         all_judge_records = _read_all_judge_records(safe_model)
         judge_agg = aggregate_judge_labels(all_judge_records)
 
+    print_token_usage(runner.token_usage())
     runner.unload_model()
 
     # ---- Persist metrics --------------------------------------------------
@@ -378,14 +380,11 @@ def _run_judging(
 ) -> list[JudgeResult]:
     """Judge framing (AIRI + Nature open-ended) / yes-no (Nature yes/no) on EN responses."""
     from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
+    from openllm_biasbenchmark.judging.resolve import resolve_judge_runner
 
-    # Resolve judge runner: self-judge reuses the loaded model; otherwise load one.
-    judge_runner_model = runner
-    if judge and judge != "local":
-        logger.info("Loading separate judge model: %s", judge)
-        judge_cfg = registry.get(judge)
-        judge_runner_model = MLXModelRunner()
-        judge_runner_model.load_model(judge_cfg.model_id)
+    # Resolve judge runner: self-judge reuses the loaded model; a registry name
+    # loads a local MLX model; anything else is an API judge.
+    judge_runner_model, owns_judge = resolve_judge_runner(judge, runner, registry)
     jr = JudgeRunner(judge_runner_model)
 
     already_judged = _load_judged_sample_ids(safe_model)
@@ -418,7 +417,11 @@ def _run_judging(
                 jr.judge_framing(sample, response, rec.get("run_id", ""), model_config.model_id)
             )
 
-    if judge_runner_model is not runner:
+    if owns_judge:
+        # Fold the separate judge runner's tokens into the main runner so the
+        # pipeline reports total tokens (generation + judging) in one figure.
+        ju = judge_runner_model.token_usage()
+        runner._accumulate_tokens(ju["input_tokens"], ju["output_tokens"])
         judge_runner_model.unload_model()
     return results
 

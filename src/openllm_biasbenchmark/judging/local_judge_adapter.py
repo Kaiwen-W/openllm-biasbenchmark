@@ -45,21 +45,27 @@ def get_judge_model(model_runner: Any | None = None, judge: str | None = None) -
     3. Local self-judge adapter wrapping the provided ``ModelRunner``
 
     A value of ``"local"`` (``LOCAL_JUDGE``) in either ``judge`` or the env var
-    forces the local self-judge. Any other string is passed straight to DeepEval
-    as a model identifier (e.g. ``"gpt-4o-mini"``).
+    forces the local self-judge. Any other string (e.g. ``"gpt-4o"`` or
+    ``"meta-llama/Llama-3.3-70B-Instruct"``) is treated as an API model and
+    served through an :class:`APIModelRunner` wrapped by this adapter, so DeepEval
+    uses the same OpenAI-compatible endpoint + key as the other judge pipelines.
 
     Args:
         model_runner: An existing ``ModelRunner`` instance. Required when the
             resolved judge is the local self-judge.
-        judge: Optional judge spec ("local" or a DeepEval model string).
+        judge: Optional judge spec ("local" or an API model name).
 
     Returns:
         A model compatible with DeepEval's ``model`` parameter.
     """
     spec = judge or os.environ.get("DEEPEVAL_JUDGE_MODEL")
     if spec and spec != LOCAL_JUDGE:
-        logger.info("Using external DeepEval judge model: %s", spec)
-        return spec
+        from openllm_biasbenchmark.models.api_runner import APIModelRunner
+
+        logger.info("Using API DeepEval judge model: %s", spec)
+        api_runner = APIModelRunner()
+        api_runner.load_model(spec)
+        return LocalJudgeAdapter(api_runner)
 
     if model_runner is None:
         raise ValueError(

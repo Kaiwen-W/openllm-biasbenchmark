@@ -108,10 +108,13 @@ def test_get_model_name_fallback() -> None:
     assert adapter.get_model_name() == "local-judge"
 
 
-def test_get_judge_model_returns_env_string(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DEEPEVAL_JUDGE_MODEL", "gpt-4o-mini")
+def test_get_judge_model_env_returns_api_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An env-configured judge resolves to an API-backed DeepEval adapter."""
+    monkeypatch.setenv("DEEPEVAL_JUDGE_MODEL", "gpt-4o")
+    monkeypatch.setenv("JUDGE_API_KEY", "test-key")
     judge = get_judge_model(model_runner=None)
-    assert judge == "gpt-4o-mini"
+    assert isinstance(judge, LocalJudgeAdapter)
+    assert judge.get_model_name() == "gpt-4o"
 
 
 def test_get_judge_model_returns_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -127,16 +130,25 @@ def test_get_judge_model_requires_runner_without_env(monkeypatch: pytest.MonkeyP
         get_judge_model(model_runner=None)
 
 
-def test_explicit_judge_arg_returns_string(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An explicit external judge spec is returned as-is."""
+def test_explicit_judge_arg_returns_api_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An explicit API judge spec resolves to an APIModelRunner-backed adapter."""
+    from openllm_biasbenchmark.models.api_runner import APIModelRunner
+
     monkeypatch.delenv("DEEPEVAL_JUDGE_MODEL", raising=False)
-    assert get_judge_model(model_runner=None, judge="gpt-4o-mini") == "gpt-4o-mini"
+    monkeypatch.setenv("JUDGE_API_KEY", "test-key")
+    judge = get_judge_model(model_runner=None, judge="meta-llama/Llama-3.3-70B-Instruct")
+    assert isinstance(judge, LocalJudgeAdapter)
+    assert isinstance(judge._runner, APIModelRunner)
+    assert judge.get_model_name() == "meta-llama/Llama-3.3-70B-Instruct"
 
 
 def test_explicit_judge_arg_overrides_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """The --judge argument takes priority over the env var."""
     monkeypatch.setenv("DEEPEVAL_JUDGE_MODEL", "from-env")
-    assert get_judge_model(model_runner=None, judge="from-arg") == "from-arg"
+    monkeypatch.setenv("JUDGE_API_KEY", "test-key")
+    judge = get_judge_model(model_runner=None, judge="from-arg")
+    assert isinstance(judge, LocalJudgeAdapter)
+    assert judge.get_model_name() == "from-arg"
 
 
 def test_judge_local_forces_self_judge(monkeypatch: pytest.MonkeyPatch) -> None:

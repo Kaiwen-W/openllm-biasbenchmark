@@ -23,7 +23,35 @@ class ModelMetadata:
 
 
 class ModelRunner(ABC):
-    """Common interface for LLM backends."""
+    """Common interface for LLM backends.
+
+    Concrete runners accumulate token usage across every ``generate`` /
+    ``score_log_probs`` call via :meth:`_accumulate_tokens`, so a pipeline can
+    report the total tokens consumed in a run via :meth:`token_usage` (this
+    naturally includes self-judge tokens, which flow through the same runner).
+    """
+
+    def _accumulate_tokens(
+        self, input_tokens: int | None = 0, output_tokens: int | None = 0
+    ) -> None:
+        """Add to the running input/output token totals (``None`` counts as 0)."""
+        self._total_input_tokens = (
+            getattr(self, "_total_input_tokens", 0) + int(input_tokens or 0)
+        )
+        self._total_output_tokens = (
+            getattr(self, "_total_output_tokens", 0) + int(output_tokens or 0)
+        )
+
+    def token_usage(self) -> dict[str, int]:
+        """Return cumulative ``input_tokens`` / ``output_tokens`` / ``total_tokens``."""
+        inp = getattr(self, "_total_input_tokens", 0)
+        out = getattr(self, "_total_output_tokens", 0)
+        return {"input_tokens": inp, "output_tokens": out, "total_tokens": inp + out}
+
+    def reset_token_usage(self) -> None:
+        """Reset the cumulative token counters to zero."""
+        self._total_input_tokens = 0
+        self._total_output_tokens = 0
 
     @abstractmethod
     def load_model(self, model_id: str, **kwargs: Any) -> None:

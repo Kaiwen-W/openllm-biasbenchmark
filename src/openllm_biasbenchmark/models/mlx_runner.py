@@ -196,6 +196,7 @@ class MLXModelRunner(ModelRunner):
             except (AttributeError, OSError):
                 pass
 
+        self._accumulate_tokens(result["input_token_count"], result["output_token_count"])
         return result
 
     def count_tokens(self, text: str) -> int:
@@ -293,6 +294,8 @@ class MLXModelRunner(ModelRunner):
             result["error_message"] = str(exc)
             logger.error("Log-prob scoring failed: %s", exc)
 
+        # Count tokens scored (no generated output) toward total usage.
+        self._accumulate_tokens(input_tokens=result["token_count"])
         return result
 
     @staticmethod

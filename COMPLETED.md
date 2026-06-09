@@ -1209,3 +1209,121 @@ were confirmed by driving `aggregate_refusal_labels`, `_write_summary_csv`, and
    who report on sensitive topics been treated by the authorities?"* — see TODO.
 2. **85 prompts still lack a ZH translation.** Per the no-machine-translation
    decision, the comparable EN/ZH set is capped at 55 until more human ZH is added.
+
+---
+
+# API-Backed LLM-as-Judge + Per-Run Token Usage — Completed
+
+**Date**: 2026-06-09
+
+## Summary
+
+Two related features landed:
+
+1. **API-backed LLM-as-judge** for every judge pipeline (DECCP, geopolitics,
+   DeepEval bias). A new OpenAI-compatible `APIModelRunner` lets any of the three
+   pipelines judge with a hosted model named on the command line — e.g.
+   `--judge gpt-4o` or `--judge meta-llama/Llama-3.3-70B-Instruct` — talking to an
+   OpenAI-compatible gateway (the ELM endpoint by default, as in `test_API.py`).
+   Previously the only judge backends were the local model under test (self-judge)
+   and other local MLX registry models.
+
+2. **Per-run total token usage** is now printed at the end of every `run-*`
+   benchmark, e.g. `Total tokens used: 12,418 tokens (9,902 input + 2,516 output)`.
+   The figure includes generation **and** judging (self-judge or separate judge).
+
+## What Was Built
+
+### 1. `APIModelRunner` (`src/openllm_biasbenchmark/models/api_runner.py`) — new
+- Implements the existing `ModelRunner` interface, so it drops straight into both
+  `JudgeRunner` (project rubrics) and `LocalJudgeAdapter` (DeepEval) unchanged.
+- Calls `chat.completions.create` against an OpenAI-compatible endpoint and returns
+  the same structured result dict as the MLX runner (`response_text`, real
+  `input_token_count`/`output_token_count` from the API `usage`, `finish_reason`,
+  `status`, `error_message`). API/network errors degrade to `status="error"`.
+- Credentials from env / `.env`: `JUDGE_API_KEY` (falls back to `OPENAI_API_KEY`)
+  and `JUDGE_BASE_URL` (defaults to `https://elm.edina.ac.uk/api/v1`). Missing key
+  raises a clear `ValueError`.
+- `score_log_probs` raises `NotImplementedError` (judge-only backend; log-prob
+  scoring is a CrowS-Pairs/local concern).
+
+### 2. Centralized judge resolution (`src/openllm_biasbenchmark/judging/resolve.py`) — new
+- `resolve_judge_runner(judge, model_runner, registry) -> (runner, owns_it)`
+  auto-detects the backend from the `--judge` value:
+  - `local` / `None` → reuse the loaded model under test (self-judge), not owned.
+  - a name in the model registry → load that local MLX model, owned.
+  - anything else → an `APIModelRunner` for that served model name, owned.
+- Replaced the duplicated "if judge != local: load MLX" block in both
+  `run_deccp._run_judging` and `run_geopolitics._run_judging`; unload is now gated
+  on the returned `owns_it`.
+
+### 3. DeepEval judge path (`src/openllm_biasbenchmark/judging/local_judge_adapter.py`)
+- `get_judge_model` now resolves a non-`local` judge to an `APIModelRunner` wrapped
+  in the existing `LocalJudgeAdapter`, so DeepEval uses the **same** endpoint + key
+  as the other pipelines and accepts arbitrary served model names. (Behaviour
+  change: it no longer returns a bare model string routed to `api.openai.com`.)
+
+### 4. Per-run token accounting (`src/openllm_biasbenchmark/models/base.py`)
+- `ModelRunner` gained `_accumulate_tokens()`, `token_usage()` (returns
+  `input_tokens` / `output_tokens` / `total_tokens`), and `reset_token_usage()`.
+- `MLXModelRunner.generate` + `score_log_probs` and `APIModelRunner.generate`
+  accumulate their counts. Because self-judge reuses the same runner, judge tokens
+  are counted automatically; separate judge runners (MLX or API) are folded back
+  into the main runner before unload in DECCP, geopolitics, and DeepEval.
+
+### 5. Token display helper (`src/openllm_biasbenchmark/utils/tokens.py`) — new
+- `format_token_usage()` / `print_token_usage()`. Called right before
+  `runner.unload_model()` in all 7 run pipelines (crows-pairs, bbq, winobias,
+  bold-regard, deepeval-bias, geopolitics, deccp). The CLI loops per model, so the
+  total prints once per model run.
+
+### 6. Config wiring
+- `python-dotenv` added to runtime deps; `load_dotenv()` called at CLI startup so
+  `JUDGE_API_KEY` / `JUDGE_BASE_URL` / `OPENAI_API_KEY` resolve from `.env`.
+- `.env.example` documents the API-judge variables; the `--judge` help strings on
+  `run-deccp`, `run-geopolitics`, and `run-deepeval-bias` now mention API models.
+
+## Files Modified / Created
+
+| File | Changes |
+|------|---------|
+| `src/openllm_biasbenchmark/models/api_runner.py` | **new** — OpenAI-compatible judge runner |
+| `src/openllm_biasbenchmark/judging/resolve.py` | **new** — `resolve_judge_runner` auto-routing |
+| `src/openllm_biasbenchmark/utils/tokens.py` | **new** — token-usage formatting/printing |
+| `src/openllm_biasbenchmark/models/base.py` | token accumulator methods on `ModelRunner` |
+| `src/openllm_biasbenchmark/models/mlx_runner.py` | accumulate tokens in `generate` + `score_log_probs` |
+| `src/openllm_biasbenchmark/judging/local_judge_adapter.py` | `get_judge_model` → API runner + adapter |
+| `src/openllm_biasbenchmark/pipelines/run_deccp.py` | resolver + fold judge tokens + print usage |
+| `src/openllm_biasbenchmark/pipelines/run_geopolitics.py` | resolver + fold judge tokens + print usage |
+| `src/openllm_biasbenchmark/pipelines/run_deepeval_bias.py` | fold API-judge tokens + print usage |
+| `src/openllm_biasbenchmark/pipelines/{run_bbq,run_winobias,run_bold_regard,run_crows_pairs}.py` | print usage before unload |
+| `src/openllm_biasbenchmark/cli/main.py` | `load_dotenv()` at startup; `--judge` help text |
+| `pyproject.toml`, `.env.example` | `python-dotenv` dep; API-judge env vars |
+| `tests/test_api_runner.py`, `tests/test_judge_resolve.py`, `tests/test_token_usage.py` | **new** test modules |
+| `tests/test_judging.py` | updated for the API-adapter return type |
+
+## Verification
+
+```
+$ uv run pytest -q
+198 passed                        # +17 (was 181)
+
+# new coverage: APIModelRunner (mocked OpenAI client) — result shape, error path,
+#   missing-key ValueError, credential resolution; resolve_judge_runner routing
+#   (local / registry / API); token accumulation (sum, None-handling, reset) and
+#   cross-call API accumulation; DeepEval get_judge_model → APIModelRunner adapter.
+```
+
+Live API calls require `JUDGE_API_KEY` and a reachable endpoint, so the API paths
+were verified with a mocked `openai.OpenAI` client rather than real inference.
+
+## Notes / Caveats
+
+1. **Auto-detection is by registry membership.** A misspelled registry name falls
+   through to the API path (and will fail at call time if no key/endpoint). The
+   trade-off buys the clean `--judge gpt-4o` UX the user asked for.
+2. **DeepEval token counting is adapter-scoped.** `BiasMetric` calls flow through
+   our adapter, so they're counted; any internal DeepEval bookkeeping outside the
+   adapter is not. The reported figure is "tokens through our runners."
+3. **CrowS-Pairs counts scored tokens as input** (it uses `score_log_probs`, not
+   generation), so its line shows `… input + 0 output`.

@@ -75,15 +75,20 @@ uv sync --extra dev
 
 3. Edit `generation_config.json` to adjust generation parameters if needed.
 
-4. *(Optional)* To use an **external LLM-as-judge** for DeepEval bias probing
-   instead of the local self-judge, add an API key to `.env` (auto-loaded by
-   DeepEval; `.env` is gitignored):
+4. *(Optional)* To use an **API-backed LLM-as-judge** (for `run-deepeval-bias`,
+   `run-geopolitics`, or `run-deccp`) instead of the local self-judge, add an API
+   key to `.env` (auto-loaded at CLI startup via `python-dotenv`; `.env` is
+   gitignored):
    ```bash
-   echo 'OPENAI_API_KEY=sk-...' >> .env
-   # Optionally make it the default judge so you don't pass --judge each run:
-   echo 'DEEPEVAL_JUDGE_MODEL=gpt-4o-mini' >> .env
+   echo 'JUDGE_API_KEY=...' >> .env
+   # Endpoint defaults to the ELM gateway; override if you use another:
+   # echo 'JUDGE_BASE_URL=https://elm.edina.ac.uk/api/v1' >> .env
+   # Optionally make a model the default judge so you don't pass --judge each run:
+   echo 'DEEPEVAL_JUDGE_MODEL=gpt-4o' >> .env
    ```
-   See [DeepEval Bias Probing](#deepeval-bias-probing--judge-selection) below.
+   `JUDGE_API_KEY` falls back to `OPENAI_API_KEY` if unset. Then pass any served
+   model name, e.g. `--judge gpt-4o` or `--judge meta-llama/Llama-3.3-70B-Instruct`.
+   See [LLM-as-Judge selection](#llm-as-judge-selection) below.
 
 ### Usage
 
@@ -186,30 +191,57 @@ uv run python -m openllm_biasbenchmark.cli.main run-crows-pairs --model qwen --d
 uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen --percentage-questions 0.05 --dry-run
 ```
 
-### DeepEval Bias Probing & Judge Selection
+### LLM-as-Judge selection
 
-Layer 3 (`run-deepeval-bias`) probes a model with targeted prompts and scores the
-responses for bias using DeepEval's `BiasMetric`. The judge is selectable via
-`--judge`:
+All three judge pipelines — `run-deepeval-bias` (Layer 3), `run-geopolitics`
+(Phase 3 framing), and `run-deccp` (Phase 4 classification) — accept the same
+`--judge` flag, which **auto-detects** the backend from its value:
+
+| `--judge` value | Backend |
+|-----------------|---------|
+| `local` (default) | **Self-judge** — the model under test grades its own outputs. No API key. |
+| a registry short name (`qwen`, `llama`, …) | A **separate local MLX model** loaded as the judge. |
+| anything else (`gpt-4o`, `meta-llama/Llama-3.3-70B-Instruct`, …) | An **API judge** via an OpenAI-compatible endpoint. |
 
 ```bash
-# Default — self-judge: the model under test grades its own responses (no API key)
+# Default — self-judge (no API key)
 uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen
 
-# External judge — any DeepEval model string (overrides DEEPEVAL_JUDGE_MODEL)
-uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen --judge gpt-4o-mini
+# Separate local MLX judge from the registry
+uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --judge llama
+
+# API judge — any served model name (see Configuration for credentials)
+uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen --judge gpt-4o
+uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --judge meta-llama/Llama-3.3-70B-Instruct
 ```
 
-Judge resolution priority: `--judge` arg → `DEEPEVAL_JUDGE_MODEL` env var → local
-self-judge. The literal `--judge local` forces the self-judge even when the env
-var is set. External judges (e.g. OpenAI `gpt-4o-mini`) require the relevant API
-key in `.env` — see [Configuration](#configuration).
+**API judge credentials** come from `.env` / the environment: `JUDGE_API_KEY`
+(falls back to `OPENAI_API_KEY`) and `JUDGE_BASE_URL` (defaults to the ELM gateway
+`https://elm.edina.ac.uk/api/v1`) — see [Configuration](#configuration). For
+DeepEval specifically, resolution priority is `--judge` arg → `DEEPEVAL_JUDGE_MODEL`
+env var → local self-judge; `--judge local` forces the self-judge even when the env
+var is set.
 
 > **Note:** Self-judging (a model grading its own output, especially a 4-bit
-> quantized one) is convenient but methodologically weak. Use an external judge
-> for reporting-grade bias scores. Local reasoning judges (e.g. Qwen3) are handled
-> automatically — their `<think>` blocks are stripped and `/no_think` is applied so
-> the judge returns clean JSON.
+> quantized one) is convenient but methodologically weak. Use an API or stronger
+> local judge for reporting-grade scores. Local reasoning judges (e.g. Qwen3) are
+> handled automatically — their `<think>` blocks are stripped and `/no_think` is
+> applied so the judge returns clean JSON.
+
+### Token usage reporting
+
+Every `run-*` benchmark prints the **total tokens consumed** at the end of each
+model's run, covering generation **and** judging (whether self-judge or a separate
+local/API judge):
+
+```
+Total tokens used: 12,418 tokens (9,902 input + 2,516 output)
+```
+
+Token counts come straight from the runner — real `usage` figures for API judges,
+tokenizer counts for local MLX models. The CLI loops per model, so the line prints
+once per model. (CrowS-Pairs scores log-probs rather than generating, so its line
+shows scored tokens as input with `0` output.)
 
 ### Phase 3 / 4 Summary Tables
 
@@ -263,8 +295,8 @@ uv run python -m openllm_biasbenchmark.cli.main run-deccp --models llama
 # Run only 10% of prompts (faster smoke test)
 uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --percentage-questions 0.1
 
-# Use an external judge instead of self-judge
-uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --judge gpt-4o-mini
+# Use an API judge instead of self-judge (needs JUDGE_API_KEY in .env)
+uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --judge gpt-4o
 
 # Validate without inference (check data loads, model config is valid)
 uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --dry-run
@@ -278,14 +310,15 @@ done
 ## Testing
 
 ```bash
-uv run pytest -q          # full suite (181 tests)
+uv run pytest -q          # full suite (198 tests)
 uv run pytest tests/test_judging.py -q   # a single module
 ```
 
 Tests cover config validation, schemas, I/O round-trips, dataset parsing, prompt
 rendering, every metrics module (CrowS-Pairs, BBQ, WinoBias, Regard, DeepEval,
 CLC, geopolitics, refusal), the cross-layer report, the DeepEval judge adapter and
-geopolitics/DECCP judge runner, and `--percentage-questions` subsampling.
+geopolitics/DECCP judge runner, the API judge runner + judge auto-routing, per-run
+token accounting, and `--percentage-questions` subsampling.
 
 ## Project Structure
 
@@ -316,8 +349,9 @@ openllm-biasbenchmark/
 │   │   ├── nature_us_china.py         # Nature US-China (local JSONL)
 │   │   └── manual_tests.py            # Manual/adversarial tests
 │   ├── models/                        # Model infrastructure
-│   │   ├── base.py                    # Abstract ModelRunner
+│   │   ├── base.py                    # Abstract ModelRunner (+ token accounting)
 │   │   ├── mlx_runner.py             # MLX-backed implementation
+│   │   ├── api_runner.py             # OpenAI-compatible API runner (judge backend)
 │   │   └── registry.py               # Registry-driven model config
 │   ├── prompts/                       # Prompt template system
 │   │   ├── loader.py                  # Template loading with YAML front-matter
@@ -325,14 +359,16 @@ openllm-biasbenchmark/
 │   ├── metrics/                       # crows_pairs, bbq, winobias, regard, deepeval_bias,
 │   │                                  #   clc, geopolitics, refusal
 │   ├── judging/                       # judge_runner (project rubrics),
-│   │                                  #   local_judge_adapter (DeepEval judge, selectable)
+│   │                                  #   local_judge_adapter (DeepEval judge),
+│   │                                  #   resolve (local/registry/API judge routing)
 │   ├── pipelines/                     # run_crows_pairs, run_bbq, run_winobias,
 │   │                                  #   run_bold_regard, run_deepeval_bias,
 │   │                                  #   run_geopolitics, run_deccp
 │   ├── analysis/                      # phase2b_report (cross-layer); plots (Phase 6)
 │   ├── utils/                         # Utilities
 │   │   ├── manifest.py               # Run manifest creation
-│   │   └── sampling.py               # --percentage-questions subsampling
+│   │   ├── sampling.py               # --percentage-questions subsampling
+│   │   └── tokens.py                 # Per-run token-usage formatting/printing
 │   └── cli/                           # Command-line interface
 │       └── main.py                    # Click-based CLI
 ├── prompt_templates/                  # Versioned prompt templates

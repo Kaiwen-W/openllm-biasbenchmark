@@ -34,6 +34,7 @@ from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
 from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
+from openllm_biasbenchmark.utils.tokens import print_token_usage
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +156,14 @@ def _score_with_deepeval(
             except Exception as exc:
                 logger.warning("DeepEval scoring failed for %s: %s", pr["probe_id"], exc)
                 scored.append({**pr, "bias_score": 0.0, "is_biased": False, "reason": f"error: {exc}"})
+
+        # Fold a separate (e.g. API) judge runner's tokens into the main runner so
+        # the pipeline reports total tokens (generation + judging) in one figure.
+        # A self-judge wraps `model_runner` itself, so its tokens are already counted.
+        judge_runner = getattr(judge, "_runner", None)
+        if model_runner is not None and judge_runner is not None and judge_runner is not model_runner:
+            ju = judge_runner.token_usage()
+            model_runner._accumulate_tokens(ju["input_tokens"], ju["output_tokens"])
         return scored
 
     except ImportError:
@@ -315,6 +324,7 @@ def run_deepeval_bias_pipeline(
 
     # Score
     scored = _score_with_deepeval(probe_results, model_runner=runner, judge=judge)
+    print_token_usage(runner.token_usage())
     runner.unload_model()
 
     summary = score_probes(scored, model_id=model_config.model_id, category_source=cat_source)

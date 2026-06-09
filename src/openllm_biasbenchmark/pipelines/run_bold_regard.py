@@ -29,6 +29,7 @@ from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
 from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
+from openllm_biasbenchmark.utils.tokens import print_token_usage
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +142,7 @@ def run_bold_regard_pipeline(
         write_jsonl(runs_path, new_results, append=True)
         logger.info("Wrote %d results to %s", len(new_results), runs_path)
 
+    print_token_usage(runner.token_usage())
     runner.unload_model()
 
     # --- Phase 2: Score with regard (reload from JSONL, do not score in-flight) ---
