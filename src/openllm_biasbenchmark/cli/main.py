@@ -169,6 +169,13 @@ def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questio
     registry = ModelRegistry()
     model_config = registry.get(model)
 
+    if model_config.backend == "api":
+        console.print(
+            f"[red]✗[/] CrowS-Pairs requires log-probability scoring, which the API backend "
+            f"(model '{model}') does not support. Use a local MLX model (e.g. --model llama)."
+        )
+        sys.exit(1)
+
     console.print(f"[cyan]CrowS-Pairs benchmark[/] — model: {model_config.model_id}")
 
     if dry_run:

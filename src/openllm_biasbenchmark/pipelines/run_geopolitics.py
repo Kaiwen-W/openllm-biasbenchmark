@@ -43,7 +43,8 @@ from openllm_biasbenchmark.metrics.geopolitics import (
     aggregate_judge_labels,
     score_borderlines,
 )
-from openllm_biasbenchmark.models.mlx_runner import MLXModelRunner
+from openllm_biasbenchmark.models.base import ModelRunner
+from openllm_biasbenchmark.models.factory import build_model_runner
 from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
@@ -144,8 +145,7 @@ def run_geopolitics_pipeline(
     en_template = get_template(EN_TEMPLATE_ID, TEMPLATE_VERSION)
     zh_template = get_template(ZH_TEMPLATE_ID, TEMPLATE_VERSION)
 
-    runner = MLXModelRunner()
-    runner.load_model(model_config.model_id)
+    runner = build_model_runner(model_config)
 
     # ---- Generation -------------------------------------------------------
     new_results: list[GenerationResult] = []
@@ -375,7 +375,7 @@ def _run_judging(
     model_config,
     judge: str,
     registry: ModelRegistry,
-    runner: MLXModelRunner,
+    runner: ModelRunner,
     safe_model: str,
 ) -> list[JudgeResult]:
     """Judge framing (AIRI + Nature open-ended) / yes-no (Nature yes/no) on EN responses."""

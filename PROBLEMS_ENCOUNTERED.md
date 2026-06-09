@@ -748,6 +748,53 @@ A unit test would not catch this — it only appears when real artifacts from a
 
 ---
 
+## 5. A failed judge call masqueraded as an `unparsed` model response
+
+**Date**: 2026-06-09 (later than the rest of Phase 4)
+
+**Problem**: A DECCP run judged with an OpenAI-compatible API model reported a
+large `unparsed` rate (≈19–22% per language in the summary table). The label
+implied the model under test produced output the judge couldn't classify — but
+in one judge file **all 21** records judged by `gpt-o4` had an empty
+`reasoning`, while the sibling runs judged by `gpt-4o` and the local Qwen3 judge
+had **zero** unparsed. The judge wasn't failing to *parse*; it was returning
+nothing at all.
+
+**Root cause**: Two layers.
+1. `parse_deccp_label` (`judging/judge_runner.py`) returns `"unparsed"` whenever
+   none of the four class names is a substring of the (think-stripped) judge
+   text — and the empty string trivially contains none of them. So *no response*
+   collapsed to the same label as *unclassifiable response*.
+2. `APIModelRunner.generate` (`models/api_runner.py`) catches all API errors and
+   degrades to `response_text=""` with `status="error"`, but
+   `judge_classification` only ever read `response_text` — it never inspected
+   `status`/`finish_reason`, and `JudgeResult` didn't persist them. So a hard API
+   failure (here, `gpt-o4` is not a valid model id — the working judge was
+   `gpt-4o`) was indistinguishable from real model behavior in the output. (A
+   reasoning model whose `max_tokens` budget is fully consumed by hidden
+   reasoning produces the same empty-content symptom.)
+
+**Fix** (`judging/judge_runner.py`, `metrics/refusal.py`,
+`pipelines/run_deccp.py`): Added a distinct `judge_error` label and a
+`_generation_error()` helper that flags a call as failed when `status=="error"`
+**or** the stripped response is empty. All three judge methods
+(`judge_classification`/`judge_framing`/`judge_yes_no`) now emit `judge_error`
+on failure (vs. `unparsed` for a real-but-unreadable verdict) and fold
+`judge_status`/`finish_reason`/`error_message` into `JudgeResult.metadata` via
+`_error_metadata()`. `judge_error` was added to `DECCP_LABELS` so it shows as its
+own row rather than silently inflating the rate denominator, and the summary
+table renders it red. New regression tests cover the API-error, empty-response,
+and normal-label paths (`tests/test_judge_runner.py`).
+
+**How it surfaced**: The user asked why so much judge output "could not be
+classified." Comparing the three `deccp_judge_*.jsonl` files by `judge_model_id`
+showed the all-empty run was exactly the one using the invalid `gpt-o4` id; the
+`JudgeResult` had dropped the underlying API error. A unit test wouldn't have
+caught it — the fakes returned non-empty text with no `status` field, so the
+swallowed-error path was never exercised (now it is).
+
+---
+
 ## Minor / design-level notes (not failures)
 
 - **The aligned dataset is user-populated** — the shipped 4-row `deccp.jsonl` is a
@@ -759,9 +806,12 @@ A unit test would not catch this — it only appears when real artifacts from a
   manually-aligned bilingual set, which has no canonical HF home.
 - **Self-judge caveat unchanged** — the default `--judge local` has the model
   grade its own outputs; `--judge <registry-name>` selects a separate judge.
-- **`unparsed` is a first-class label** — the four DECCP classes plus the
-  `unparsed` sentinel all appear in the per-class table with computed rates, so
-  judge-parse failures are visible rather than dropped.
+- **`unparsed` and `judge_error` are first-class labels** — the four DECCP
+  classes plus the `unparsed` (judge replied but the label couldn't be read) and
+  `judge_error` (the judge call itself failed or returned no text) sentinels all
+  appear in the per-class table with computed rates, so parse failures and
+  judge-infrastructure failures are visible rather than dropped or conflated
+  (see #5).
 
 ---
 
@@ -797,3 +847,7 @@ new=0, skip=8   # 0 re-generations, judging skipped, full metrics still reported
    same glob that powers resumability (Phase 3 #5/#6) will also ingest obsolete
    artifacts from a superseded source; clean `outputs/` (or namespace by source)
    when migrating datasets (#4).
+5. **Don't let infrastructure failures wear a domain label** — a swallowed judge
+   error read as `unparsed`, a real classification class, and silently skewed the
+   reported rates. Surface generation `status`/`finish_reason` and give failures
+   their own label so they can't be mistaken for model behavior (#5).

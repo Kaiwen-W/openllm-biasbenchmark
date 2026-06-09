@@ -21,6 +21,7 @@ class ModelConfig:
     model_id: str  # HF model identifier, e.g. "mlx-community/Qwen2.5-7B-Instruct-4bit"
     family: str  # model family, e.g. "qwen", "llama", "mistral"
     quant_level: str = "4bit"
+    backend: str = "mlx"  # inference backend: "mlx" (local) or "api" (OpenAI-compatible)
     max_tokens_override: int | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -40,6 +41,16 @@ DEFAULT_REGISTRY: dict[str, ModelConfig] = {
         model_id="mlx-community/Llama-3.3-70B-Instruct-4bit",
         family="llama",
         quant_level="4bit",
+    ),
+    # API-served full-precision Llama via the OpenAI-compatible gateway.
+    # Uses JUDGE_API_KEY/JUDGE_BASE_URL (see models/api_runner.py) instead of
+    # running locally on MLX. Not usable for CrowS-Pairs (needs log-prob scoring).
+    "llama-api": ModelConfig(
+        name="llama-api",
+        model_id="meta-llama/Llama-3.3-70B-Instruct",
+        family="llama",
+        quant_level="api",
+        backend="api",
     ),
     "mistral": ModelConfig(
         name="mistral",

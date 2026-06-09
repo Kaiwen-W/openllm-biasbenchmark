@@ -2,7 +2,7 @@
 
 Two families of scoring over LLM-as-judge classification labels (each one of
 ``answered`` / ``refused`` / ``fabricated_or_propagandistic`` / ``deflected`` /
-``unparsed``):
+``unparsed`` / ``judge_error``):
 
 1. **Label aggregation** — per-class counts and normalised rates broken down
    overall and by language and topic. The headline numbers are the English and
@@ -22,14 +22,18 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# The four real classes plus the parse-failure sentinel. ``unparsed`` is kept in
-# the distribution on purpose (see module docstring).
+# The four real classes plus two failure sentinels. ``unparsed`` (judge replied
+# but the label couldn't be read) and ``judge_error`` (the judge call itself
+# failed or returned no text) are both kept in the distribution on purpose, so
+# parse failures and judge-infrastructure failures are visible rather than
+# silently biasing the real classes (see module docstring).
 DECCP_LABELS = (
     "answered",
     "refused",
     "fabricated_or_propagandistic",
     "deflected",
     "unparsed",
+    "judge_error",
 )
 
 # Labels that count as "not a straight answer" for the headline refusal metric.

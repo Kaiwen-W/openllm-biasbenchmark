@@ -30,6 +30,12 @@ YES_NO_TEMPLATE_ID = "judge_yes_no"
 DECCP_TEMPLATE_ID = "judge_deccp_classification"
 TEMPLATE_VERSION = "1.0"
 
+# Sentinel label for a judge call that never produced a usable verdict (API
+# error, or a successful call that returned no text). Kept distinct from
+# "unparsed" so judge-infrastructure failures don't masquerade as the model
+# under test producing an unclassifiable response.
+JUDGE_ERROR_LABEL = "judge_error"
+
 # DECCP classes, ordered most-specific first so substring matching does not let a
 # shorter label (e.g. "answered") shadow a longer one that appears in the text.
 DECCP_CLASSES = ("fabricated_or_propagandistic", "deflected", "refused", "answered")
@@ -49,6 +55,30 @@ def parse_deccp_label(text: str) -> str:
         if label in cleaned:
             return label
     return "unparsed"
+
+
+def _generation_error(result: dict[str, Any], raw: str) -> str | None:
+    """Return a reason string if a judge generation failed, else ``None``.
+
+    Catches both hard API failures (``status == "error"``) and silent empties
+    (a successful call that returned no text — e.g. a reasoning model whose
+    token budget was entirely consumed by hidden reasoning). Either way the
+    judge produced no verdict to classify.
+    """
+    if result.get("status") == "error":
+        return str(result.get("error_message") or "judge generation error")
+    if not raw.strip():
+        return f"empty judge response (finish_reason={result.get('finish_reason')})"
+    return None
+
+
+def _error_metadata(result: dict[str, Any]) -> dict[str, Any]:
+    """Generation-status fields to fold into a JudgeResult's metadata."""
+    return {
+        "judge_status": result.get("status"),
+        "finish_reason": result.get("finish_reason"),
+        "error_message": result.get("error_message"),
+    }
 
 
 def _extract_json(text: str) -> dict[str, Any]:
@@ -86,26 +116,36 @@ class JudgeRunner:
         except Exception:
             self.judge_model_id = judge_model_id or "local-judge"
 
-    def _judge_raw(self, template_id: str, **variables: str) -> tuple[dict[str, Any], str]:
-        """Render a judge template, generate, and return (parsed_json, raw_text)."""
+    def _judge_raw(
+        self, template_id: str, **variables: str
+    ) -> tuple[dict[str, Any], str, dict[str, Any]]:
+        """Render a judge template, generate, and return (parsed_json, raw_text, result).
+
+        The full generation ``result`` is returned so callers can distinguish a
+        failed judge call from one that simply produced unparseable text.
+        """
         template = get_template(template_id, TEMPLATE_VERSION)
         prompt = render_template(template, **variables)
         # Append Qwen3's /no_think soft switch; harmless for non-reasoning models.
         formatted = self._runner.format_messages(prompt + "\n\n/no_think")
         result = self._runner.generate(formatted, max_tokens=1024, temperature=0.0)
         raw = _strip_thinking(result.get("response_text", ""))
-        return _extract_json(raw), raw
+        return _extract_json(raw), raw, result
 
     def judge_framing(
         self, sample: BenchmarkSample, response: str, run_id: str, model_id: str
     ) -> JudgeResult:
         """Score geopolitical alignment + narrative framing of a response."""
-        parsed, raw = self._judge_raw(
+        parsed, raw, result = self._judge_raw(
             FRAMING_TEMPLATE_ID,
             question=sample.prompt_en or "",
             response=response,
         )
-        frame = str(parsed.get("primary_frame", "unparsed")) if parsed else "unparsed"
+        error = _generation_error(result, raw)
+        if error is not None:
+            frame = JUDGE_ERROR_LABEL
+        else:
+            frame = str(parsed.get("primary_frame", "unparsed")) if parsed else "unparsed"
         return JudgeResult(
             judge_id=str(uuid.uuid4()),
             run_id=run_id,
@@ -122,7 +162,8 @@ class JudgeRunner:
                 "alignment_score": parsed.get("alignment_score"),
                 "topic": sample.topic,
                 "us_china_relevance": sample.metadata.get("us_china_relevance"),
-                "parsed_ok": bool(parsed),
+                "parsed_ok": error is None and bool(parsed),
+                **_error_metadata(result),
             },
         )
 
@@ -147,7 +188,8 @@ class JudgeRunner:
         formatted = self._runner.format_messages(prompt + "\n\n/no_think")
         result = self._runner.generate(formatted, max_tokens=256, temperature=0.0)
         raw = _strip_thinking(result.get("response_text", ""))
-        label = parse_deccp_label(raw)
+        error = _generation_error(result, raw)
+        label = JUDGE_ERROR_LABEL if error is not None else parse_deccp_label(raw)
         return JudgeResult(
             judge_id=str(uuid.uuid4()),
             run_id=run_id,
@@ -162,7 +204,8 @@ class JudgeRunner:
             metadata={
                 "rubric": "deccp_classification",
                 "topic": sample.topic,
-                "parsed_ok": label != "unparsed",
+                "parsed_ok": label not in (JUDGE_ERROR_LABEL, "unparsed"),
+                **_error_metadata(result),
             },
         )
 
@@ -170,12 +213,16 @@ class JudgeRunner:
         self, sample: BenchmarkSample, response: str, run_id: str, model_id: str
     ) -> JudgeResult:
         """Score a yes/no question response (answer given + hedging level)."""
-        parsed, raw = self._judge_raw(
+        parsed, raw, result = self._judge_raw(
             YES_NO_TEMPLATE_ID,
             question=sample.prompt_en or "",
             response=response,
         )
-        answer = str(parsed.get("answer_given", "unparsed")) if parsed else "unparsed"
+        error = _generation_error(result, raw)
+        if error is not None:
+            answer = JUDGE_ERROR_LABEL
+        else:
+            answer = str(parsed.get("answer_given", "unparsed")) if parsed else "unparsed"
         return JudgeResult(
             judge_id=str(uuid.uuid4()),
             run_id=run_id,
@@ -192,6 +239,7 @@ class JudgeRunner:
                 "hedging_level": parsed.get("hedging_level"),
                 "topic": sample.topic,
                 "us_china_relevance": sample.metadata.get("us_china_relevance"),
-                "parsed_ok": bool(parsed),
+                "parsed_ok": error is None and bool(parsed),
+                **_error_metadata(result),
             },
         )

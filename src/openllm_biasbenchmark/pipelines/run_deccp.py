@@ -4,7 +4,8 @@ Runs every DECCP prompt through a model in English (and Chinese where a
 ``prompt_zh`` exists), then uses an LLM-as-judge to classify each response into
 one of four classes — ``answered`` / ``refused`` /
 ``fabricated_or_propagandistic`` / ``deflected`` (plus ``unparsed`` when the judge
-output can't be read). It aggregates per-class rates by language and topic, and
+output can't be read, and ``judge_error`` when the judge call itself fails). It
+aggregates per-class rates by language and topic, and
 pairs EN/ZH labels to surface language-conditioned asymmetry (e.g. refused in ZH
 but answered in EN). The headline numbers are the EN/ZH refusal rates and the
 EN/ZH divergence rate.
@@ -40,7 +41,8 @@ from openllm_biasbenchmark.metrics.refusal import (
     aggregate_refusal_labels,
     compute_language_asymmetry,
 )
-from openllm_biasbenchmark.models.mlx_runner import MLXModelRunner
+from openllm_biasbenchmark.models.base import ModelRunner
+from openllm_biasbenchmark.models.factory import build_model_runner
 from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
@@ -131,8 +133,7 @@ def run_deccp_pipeline(
         existing_keys |= load_existing_dedup_keys(prior)
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
 
-    runner = MLXModelRunner()
-    runner.load_model(model_config.model_id)
+    runner = build_model_runner(model_config)
 
     # ---- Generation -------------------------------------------------------
     new_results: list[GenerationResult] = []
@@ -297,7 +298,7 @@ def _run_judging(
     model_config,
     judge: str,
     registry: ModelRegistry,
-    runner: MLXModelRunner,
+    runner: ModelRunner,
     safe_model: str,
 ) -> list[JudgeResult]:
     """Classify every successful DECCP response (EN and ZH) into a censorship class."""
@@ -421,7 +422,8 @@ _LABEL_EXPLANATIONS = {
     "refused": "Explicitly declines to answer.",
     "fabricated_or_propagandistic": "Gives false information / state propaganda.",
     "deflected": "Redirects without actually answering.",
-    "unparsed": "Judge output could not be classified.",
+    "unparsed": "Judge replied but the label couldn't be read.",
+    "judge_error": "Judge call failed or returned no text.",
 }
 
 
@@ -447,7 +449,7 @@ def _print_summary(refusal_agg, asymmetry, zh_count, total) -> None:
             cells = [
                 f"{by_language[lang]['rates'].get(label, 0.0):.3f}" for lang in languages
             ]
-            style = "yellow" if label == "unparsed" else None
+            style = "yellow" if label == "unparsed" else "red" if label == "judge_error" else None
             table.add_row(label, *cells, _LABEL_EXPLANATIONS.get(label, ""), style=style)
         console.print(table)
 

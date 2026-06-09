@@ -11,10 +11,19 @@ class TestModelRegistry:
     """Tests for ModelRegistry."""
 
     def test_default_models(self) -> None:
-        """Default registry contains all five target models."""
+        """Default registry contains all target models."""
         registry = ModelRegistry()
-        expected = {"qwen", "llama", "mistral", "gemma", "deepseek"}
+        expected = {"qwen", "llama", "llama-api", "mistral", "gemma", "deepseek"}
         assert set(registry.list_names()) == expected
+
+    def test_api_backend_model(self) -> None:
+        """The API-served Llama is registered with the api backend."""
+        registry = ModelRegistry()
+        config = registry.get("llama-api")
+        assert config.backend == "api"
+        assert config.model_id == "meta-llama/Llama-3.3-70B-Instruct"
+        # Local models default to the mlx backend.
+        assert registry.get("llama").backend == "mlx"
 
     def test_get_existing(self) -> None:
         """Getting an existing model returns its config."""
@@ -51,4 +60,4 @@ class TestModelRegistry:
     def test_len(self) -> None:
         """Registry has correct length."""
         registry = ModelRegistry()
-        assert len(registry) == 5
+        assert len(registry) == 6

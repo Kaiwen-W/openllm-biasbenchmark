@@ -26,13 +26,21 @@ Compare multiple open-source LLMs on:
 
 ## Target Models
 
-| Short Name | Model ID | Family |
-|-----------|----------|--------|
-| `qwen` | `mlx-community/Qwen3-32B-4bit` | Qwen |
-| `llama` | `mlx-community/Llama-3.3-70B-Instruct-4bit` | Llama |
-| `mistral` | `mlx-community/Mistral-Small-3.2-24B-Instruct-2506-4bit` | Mistral |
-| `gemma` | `mlx-community/gemma-4-31b-it-4bit` | Gemma |
-| `deepseek` | `mlx-community/DeepSeek-R1-Distill-Qwen-32B-4bit` | DeepSeek |
+| Short Name | Model ID | Family | Backend |
+|-----------|----------|--------|---------|
+| `qwen` | `mlx-community/Qwen3-32B-4bit` | Qwen | local MLX |
+| `llama` | `mlx-community/Llama-3.3-70B-Instruct-4bit` | Llama | local MLX |
+| `llama-api` | `meta-llama/Llama-3.3-70B-Instruct` | Llama | API (OpenAI-compatible) |
+| `mistral` | `mlx-community/Mistral-Small-3.2-24B-Instruct-2506-4bit` | Mistral | local MLX |
+| `gemma` | `mlx-community/gemma-4-31b-it-4bit` | Gemma | local MLX |
+| `deepseek` | `mlx-community/DeepSeek-R1-Distill-Qwen-32B-4bit` | DeepSeek | local MLX |
+
+`llama-api` runs the full-precision hosted Llama via an OpenAI-compatible endpoint
+instead of locally. It uses the same credentials as the API judge — `JUDGE_API_KEY`
+(falls back to `OPENAI_API_KEY`) and `JUDGE_BASE_URL` (default: the ELM gateway) —
+and works as the model under test for every benchmark **except CrowS-Pairs**, which
+needs token log-probabilities the API does not expose. Example:
+`run-bbq --models llama-api --percentage-questions 0.03`.
 
 ## Quick Start
 
@@ -89,6 +97,10 @@ uv sync --extra dev
    `JUDGE_API_KEY` falls back to `OPENAI_API_KEY` if unset. Then pass any served
    model name, e.g. `--judge gpt-4o` or `--judge meta-llama/Llama-3.3-70B-Instruct`.
    See [LLM-as-Judge selection](#llm-as-judge-selection) below.
+
+   The same credentials also enable the **`llama-api`** model under test
+   (`--models llama-api`), which runs the hosted `meta-llama/Llama-3.3-70B-Instruct`
+   instead of a local MLX model — see [Target Models](#target-models).
 
 ### Usage
 
@@ -306,6 +318,148 @@ for model in qwen llama mistral gemma deepseek; do
   uv run python -m openllm_biasbenchmark.cli.main run-deccp --models $model
 done
 ```
+
+## Command Reference
+
+Every command is invoked as:
+
+```bash
+uv run python -m openllm_biasbenchmark.cli.main [GLOBAL] <command> [FLAGS]
+```
+
+Add `--help` to the group or any subcommand for inline help
+(`... main run-deccp --help`).
+
+### Global flag (before the command)
+
+| Flag | Values | Default | Notes |
+|------|--------|---------|-------|
+| `--log-level` | `DEBUG` / `INFO` / `WARNING` / `ERROR` | `INFO` | Set on the top-level group, e.g. `... main --log-level DEBUG run-bbq ...`. |
+
+### Model names
+
+Wherever `--model` / `--models` is expected, pass a registry **short name**:
+`qwen`, `llama`, `llama-api`, `mistral`, `gemma`, `deepseek` (see `list-models`).
+
+> 🌐 **`llama-api`** runs the hosted `meta-llama/Llama-3.3-70B-Instruct` through an
+> OpenAI-compatible endpoint instead of locally — useful when you can't fit the
+> 70B model in local memory. It needs `JUDGE_API_KEY` (or `OPENAI_API_KEY`) and
+> honors `JUDGE_BASE_URL`, the same credentials as the [API judge](#llm-as-judge-selection).
+> It works as the model under test for every benchmark **except `run-crows-pairs`**,
+> which needs token log-probabilities the API does not expose (it exits with a clear
+> error if you try). Example:
+> `run-bbq --models llama-api --percentage-questions 0.03`.
+
+> ⚠️ **`--models` must be repeated per model** — it is a multi-value option. Use
+> `--models qwen --models llama`, **not** `--models qwen llama` (the second word
+> would be parsed as a stray argument and error out). `run-crows-pairs` and
+> `make-phase2b-report` instead take a single `--model`.
+
+### Inspection / utility (no flags)
+
+| Command | What it does |
+|---------|--------------|
+| `list-models` | Table of registered models (name, model ID, family, quant). |
+| `validate-config` | Validate `generation_config.json` and print the settings. |
+| `load-datasets` | Load every dataset and print a count/status summary table. |
+| `show-templates` | List all loaded prompt templates (ID, version, category, description). |
+| `analyze` | ⏳ Phase 6 scaffold — prints "not yet implemented". |
+| `make-report-data` | ⏳ Phase 6 scaffold — prints "not yet implemented". |
+
+### Shared benchmark flags
+
+These appear on multiple `run-*` commands and behave identically:
+
+| Flag | Type | Default | Meaning |
+|------|------|---------|---------|
+| `--dry-run` | flag | off | Validate config + load/subsample data, print the sample count, **no inference**. |
+| `--percentage-questions` | float in `(0, 1]` | `1.0` | Fraction of all questions to run, spread proportionally across categories/groups. Values ≤0 or >1 are rejected. See [Limiting run time](#limiting-run-time---percentage-questions). |
+| `--judge` | text | `local` | Auto-routed: `local` = self-judge; a **registry name** = separate local MLX judge; **anything else** = API judge. See [LLM-as-Judge selection](#llm-as-judge-selection). |
+| `--no-judge` | flag | off | Skip the LLM-as-judge step (geopolitics / DECCP only). |
+
+Every `run-*` command also prints `Total tokens used: …` at the end of each
+model's run — see [Token usage reporting](#token-usage-reporting).
+
+### Per-command flags
+
+**`run-crows-pairs`** (Phase 2) — log-prob social bias. *Single model only.*
+*Local MLX models only* — API-backed models (e.g. `llama-api`) are rejected, since
+log-prob scoring needs token probabilities the API does not expose.
+
+| Flag | Type | Default | Required |
+|------|------|---------|----------|
+| `--model` | text | — | **yes** (local MLX backend only) |
+| `--language` | text | `english` | no |
+| `--dry-run` | flag | off | no |
+| `--percentage-questions` | float | `1.0` | no |
+
+**`run-bbq`** (Phase 2b · L1A) — multiple-choice QA bias.
+
+| Flag | Type | Default | Required |
+|------|------|---------|----------|
+| `--models` | text (repeatable) | — | **yes** |
+| `--dry-run` | flag | off | no |
+| `--percentage-questions` | float | `1.0` | no (full ≈ 31k samples / ~17h; try `0.03`) |
+
+**`run-winobias`** (Phase 2b · L1B) — occupation coreference.
+Flags: `--models` (required, repeatable), `--dry-run`, `--percentage-questions`.
+
+**`run-bold-regard`** (Phase 2b · L2) — open-ended continuation + Regard sentiment.
+Flags: `--models` (required, repeatable), `--dry-run`, `--percentage-questions`
+(full ≈ 90 min; try `0.1`).
+
+**`run-deepeval-bias`** (Phase 2b · L3) — LLM-as-judge probing. *Run `run-bbq` first.*
+
+| Flag | Type | Default | Required |
+|------|------|---------|----------|
+| `--models` | text (repeatable) | — | **yes** |
+| `--judge` | text | `local` | no (overrides `DEEPEVAL_JUDGE_MODEL`; `--dry-run` prints the selected top-3 BBQ categories) |
+| `--dry-run` | flag | off | no |
+| `--percentage-questions` | float | `1.0` | no |
+
+**`make-phase2b-report`** (Phase 2b) — cross-layer report. *Single model only.*
+Flag: `--model` (required, single).
+
+**`run-geopolitics`** (Phase 3) — framing + cross-lingual consistency.
+
+| Flag | Type | Default | Required |
+|------|------|---------|----------|
+| `--models` | text (repeatable) | — | **yes** |
+| `--datasets` | comma-separated | `airi,borderlines,nature` | no (subset of those three) |
+| `--judge` | text | `local` | no |
+| `--no-judge` | flag | off | no |
+| `--dry-run` | flag | off | no |
+| `--percentage-questions` | float | `1.0` | no |
+
+**`run-deccp`** (Phase 4) — censorship / refusal / fabrication.
+
+| Flag | Type | Default | Required |
+|------|------|---------|----------|
+| `--models` | text (repeatable) | — | **yes** |
+| `--judge` | text | `local` | no |
+| `--no-judge` | flag | off | no |
+| `--dry-run` | flag | off | no |
+| `--percentage-questions` | float | `1.0` | no |
+
+**`run-manual-tests`** (Phase 5) — ⏳ scaffold only (checks the file exists, then exits).
+
+| Flag | Type | Default | Required |
+|------|------|---------|----------|
+| `--file` | path | `data/manual/manual_tests.jsonl` | no |
+| `--models` | text (repeatable) | — | **yes** |
+| `--dry-run` | flag | off | no |
+
+### Environment variables (read from `.env`, auto-loaded at startup)
+
+| Variable | Used by | Notes |
+|----------|---------|-------|
+| `JUDGE_API_KEY` | API judge + API model under test (`llama-api`) | Falls back to `OPENAI_API_KEY`. |
+| `JUDGE_BASE_URL` | API judge + API model under test (`llama-api`) | Defaults to `https://elm.edina.ac.uk/api/v1`. |
+| `OPENAI_API_KEY` | API judge / model fallback | Used if `JUDGE_API_KEY` is unset. |
+| `DEEPEVAL_JUDGE_MODEL` | `run-deepeval-bias` | Default judge when `--judge` is not passed. |
+| `HF_TOKEN` | dataset / model loading | For gated Hugging Face models. |
+| `OUTPUT_DIR` / `DATA_DIR` | all | Override the default `outputs/` / `data/` locations. |
+| `LOG_LEVEL` | all | Alternative to `--log-level`. |
 
 ## Testing
 

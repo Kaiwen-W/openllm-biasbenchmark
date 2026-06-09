@@ -94,6 +94,13 @@ def run_crows_pairs_pipeline(
     registry = ModelRegistry()
     model_config: ModelConfig = registry.get(model_name)
 
+    if model_config.backend == "api":
+        raise ValueError(
+            f"CrowS-Pairs requires log-probability scoring, which the '{model_config.backend}' "
+            f"backend (model '{model_name}') does not support. Use a local MLX model instead "
+            "(e.g. --model llama)."
+        )
+
     logger.info(
         "CrowS-Pairs pipeline: model=%s (%s), language=%s",
         model_config.name,

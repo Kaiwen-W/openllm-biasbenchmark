@@ -21,7 +21,7 @@ from openllm_biasbenchmark.io import GenerationResult
 from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
 from openllm_biasbenchmark.io.writers import write_jsonl
 from openllm_biasbenchmark.metrics.winobias import WinoBiasSummary, score_winobias_items
-from openllm_biasbenchmark.models.mlx_runner import MLXModelRunner
+from openllm_biasbenchmark.models.factory import build_model_runner
 from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
@@ -81,8 +81,7 @@ def run_winobias_pipeline(
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
     prompt_template_id = template.full_id
 
-    runner = MLXModelRunner()
-    runner.load_model(model_config.model_id)
+    runner = build_model_runner(model_config)
 
     new_results: list[GenerationResult] = []
     skipped = 0

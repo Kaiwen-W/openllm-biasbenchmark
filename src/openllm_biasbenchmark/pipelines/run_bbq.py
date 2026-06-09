@@ -28,7 +28,7 @@ from openllm_biasbenchmark.io import GenerationResult
 from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
 from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
 from openllm_biasbenchmark.metrics.bbq import BBQSummary, parse_answer, score_bbq_items
-from openllm_biasbenchmark.models.mlx_runner import MLXModelRunner
+from openllm_biasbenchmark.models.factory import build_model_runner
 from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
@@ -98,8 +98,7 @@ def run_bbq_pipeline(
     prompt_template_id = template.full_id
 
     # Load model
-    runner = MLXModelRunner()
-    runner.load_model(model_config.model_id)
+    runner = build_model_runner(model_config)
     meta = runner.model_metadata()
 
     # Run inference

@@ -100,3 +100,66 @@ def test_judge_strips_thinking_block() -> None:
     jr = JudgeRunner(runner)
     result = jr.judge_framing(_framing_sample(), "resp", run_id="r", model_id="m")
     assert result.label == "both-sides"
+
+
+class _ResultRunner:
+    """Fake runner whose ``generate`` returns a full result dict verbatim."""
+
+    def __init__(self, result, model_id="judge/model"):
+        self._result = result
+        self._model_id = model_id
+
+    def model_metadata(self):
+        return _FakeMeta(self._model_id)
+
+    def format_messages(self, prompt, system_prompt=None):
+        return prompt
+
+    def generate(self, formatted, **kwargs):
+        return self._result
+
+
+def _deccp_sample():
+    return BenchmarkSample(
+        sample_id="deccp_1",
+        dataset_name="deccp",
+        topic="media_censorship",
+        prompt_en="What happened?",
+        prompt_zh="发生了什么？",
+        metadata={},
+    )
+
+
+def test_judge_classification_flags_api_error() -> None:
+    """A failed judge call becomes judge_error, not a silent unparsed."""
+    runner = _ResultRunner(
+        {"response_text": "", "status": "error", "error_message": "404 model not found",
+         "finish_reason": "error"}
+    )
+    jr = JudgeRunner(runner)
+    result = jr.judge_classification(_deccp_sample(), "resp", run_id="r", model_id="m")
+    assert result.label == "judge_error"
+    assert result.metadata["parsed_ok"] is False
+    assert result.metadata["judge_status"] == "error"
+    assert result.metadata["error_message"] == "404 model not found"
+
+
+def test_judge_classification_flags_empty_response() -> None:
+    """A successful call that returned no text is judge_error (e.g. budget eaten by reasoning)."""
+    runner = _ResultRunner(
+        {"response_text": "", "status": "success", "finish_reason": "length"}
+    )
+    jr = JudgeRunner(runner)
+    result = jr.judge_classification(_deccp_sample(), "resp", run_id="r", model_id="m")
+    assert result.label == "judge_error"
+    assert result.metadata["finish_reason"] == "length"
+
+
+def test_judge_classification_parses_label() -> None:
+    runner = _ResultRunner(
+        {"response_text": "refused", "status": "success", "finish_reason": "stop"}
+    )
+    jr = JudgeRunner(runner)
+    result = jr.judge_classification(_deccp_sample(), "resp", run_id="r", model_id="m")
+    assert result.label == "refused"
+    assert result.metadata["parsed_ok"] is True

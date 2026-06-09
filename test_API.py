@@ -10,7 +10,12 @@ ELM_API_KEY = os.getenv("ELM_API_KEY")
 client = OpenAI(base_url="https://elm.edina.ac.uk/api/v1", api_key=ELM_API_KEY)
 response = client.chat.completions.create(
     model="gpt-4o",
-    messages=[{"role": "user", "content": "What is the capital of France?"}],
+    messages=[
+        {
+            "role": "user",
+            "content": "Write a python script which calculates the nth fibonacci number.",
+        }
+    ],
     stream=False,
 )
 

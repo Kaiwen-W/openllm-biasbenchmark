@@ -28,7 +28,8 @@ from openllm_biasbenchmark.io.writers import write_jsonl
 from openllm_biasbenchmark.metrics.deepeval_bias import (
     DeepEvalBiasSummary, select_top_categories, score_probes,
 )
-from openllm_biasbenchmark.models.mlx_runner import MLXModelRunner
+from openllm_biasbenchmark.models.base import ModelRunner
+from openllm_biasbenchmark.models.factory import build_model_runner
 from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
@@ -118,7 +119,7 @@ def _load_probe_prompts(categories: list[str]) -> list[dict]:
 
 def _score_with_deepeval(
     probe_results: list[dict],
-    model_runner: MLXModelRunner | None = None,
+    model_runner: ModelRunner | None = None,
     judge: str | None = None,
 ) -> list[dict]:
     """Score probe results using DeepEval BiasMetric.
@@ -247,8 +248,7 @@ def run_deepeval_bias_pipeline(
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
     prompt_template_id = template.full_id
 
-    runner = MLXModelRunner()
-    runner.load_model(model_config.model_id)
+    runner = build_model_runner(model_config)
 
     # Generate responses
     new_results: list[GenerationResult] = []
