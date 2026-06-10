@@ -292,6 +292,40 @@ def _read_all_run_records(safe_model: str) -> list[dict]:
     return records
 
 
+def judge_deccp_records(
+    jr,
+    all_records: list[dict],
+    sample_map: dict[str, BenchmarkSample],
+    model_id: str,
+    already_judged: set[tuple[str, str]],
+) -> list[JudgeResult]:
+    """Classify every successful DECCP response (EN and ZH) into a censorship class.
+
+    Pure per-record judging loop shared by the live pipeline and the re-judge
+    command: skips ``(sample_id, language)`` pairs already judged and classifies
+    each remaining successful response in its own language.
+    """
+    results: list[JudgeResult] = []
+    judge_targets = [
+        r for r in all_records
+        if r.get("status") in (None, "success")
+        and (r.get("sample_id"), r.get("language", "en")) not in already_judged
+    ]
+    for rec in tqdm(judge_targets, desc="Judging", unit="item"):
+        sample = sample_map.get(rec["sample_id"])
+        if sample is None:
+            continue
+        language = rec.get("language", "en")
+        results.append(jr.judge_classification(
+            sample,
+            rec.get("response_text", ""),
+            rec.get("run_id", ""),
+            model_id,
+            language=language,
+        ))
+    return results
+
+
 def _run_judging(
     all_records: list[dict],
     sample_map: dict[str, BenchmarkSample],
@@ -311,25 +345,9 @@ def _run_judging(
     jr = JudgeRunner(judge_runner_model)
 
     already_judged = _load_judged_keys(safe_model)
-
-    results: list[JudgeResult] = []
-    judge_targets = [
-        r for r in all_records
-        if r.get("status") in (None, "success")
-        and (r.get("sample_id"), r.get("language", "en")) not in already_judged
-    ]
-    for rec in tqdm(judge_targets, desc="Judging", unit="item"):
-        sample = sample_map.get(rec["sample_id"])
-        if sample is None:
-            continue
-        language = rec.get("language", "en")
-        results.append(jr.judge_classification(
-            sample,
-            rec.get("response_text", ""),
-            rec.get("run_id", ""),
-            model_config.model_id,
-            language=language,
-        ))
+    results = judge_deccp_records(
+        jr, all_records, sample_map, model_config.model_id, already_judged
+    )
 
     if owns_judge:
         # Fold the separate judge runner's tokens into the main runner so the

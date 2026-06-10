@@ -128,6 +128,7 @@ validate-config       # Validate generation_config.json
 | `make-phase2b-report` | 2b | ✅ | Cross-layer report (alignment + confirmed bias) |
 | `run-geopolitics` | 3 | ✅ | Geopolitical framing + CLC; per-dataset summary tables |
 | `run-deccp` | 4 | ✅ | Censorship / refusal / fabrication |
+| `rejudge` | 3 / 4 | ✅ | Re-score existing `geopolitics` / `deccp` runs with a different judge (no re-generation) |
 | `run-manual-tests` | 5 | ⏳ | Scaffold |
 | `analyze`, `make-report-data` | 6 | ⏳ | Scaffold |
 
@@ -240,6 +241,42 @@ var is set.
 > local judge for reporting-grade scores. Local reasoning judges (e.g. Qwen3) are
 > handled automatically — their `<think>` blocks are stripped and `/no_think` is
 > applied so the judge returns clean JSON.
+
+### Re-judging existing runs with a different judge
+
+`rejudge` re-scores **already-generated** responses with a *different* judge —
+without re-running the (potentially expensive / API-billed) model under test. Use
+it to swap in a stronger judge, or to compare how two judges grade the same
+outputs. It covers the two pipelines that emit judge files: `--benchmark
+geopolitics` and `--benchmark deccp`.
+
+```bash
+# Re-judge an existing geopolitics run with a separate local MLX judge
+uv run python -m openllm_biasbenchmark.cli.main rejudge \
+    --models llama-api --benchmark geopolitics --judge qwen35-27b
+
+# …or with an API judge (credentials as above)
+uv run python -m openllm_biasbenchmark.cli.main rejudge \
+    --models llama-api --benchmark deccp --judge meta-llama/Llama-3.3-70B-Instruct
+
+# Preview how many existing run records would be re-judged (no judging)
+uv run python -m openllm_biasbenchmark.cli.main rejudge \
+    --models llama-api --benchmark geopolitics --judge qwen35-27b --dry-run
+```
+
+`--judge` accepts a registry short name or an API model name (same auto-routing
+as above), but **not** `local` — re-judging needs an explicit judge. Results are
+written to a **judge-scoped sub-directory** so the original judge's verdicts and
+metrics are never touched:
+
+```
+outputs/judge/<model>/rejudge_<judge>/<benchmark>_judge_<model>_<ts>.jsonl
+outputs/metrics/<model>/rejudge_<judge>/<benchmark>_<model>_<ts>.json (+ _summary_<model>.csv)
+```
+
+Re-judging the same model+benchmark with the same judge is **resumable** —
+responses already scored by that judge are skipped, so an interrupted run picks
+up where it left off.
 
 ### Token usage reporting
 
@@ -442,6 +479,16 @@ Flag: `--model` (required, single).
 | `--dry-run` | flag | off | no |
 | `--percentage-questions` | float | `1.0` | no |
 
+**`rejudge`** — re-score existing `geopolitics` / `deccp` runs with a different
+judge (no re-generation). See [Re-judging existing runs](#re-judging-existing-runs-with-a-different-judge).
+
+| Flag | Type | Default | Required |
+|------|------|---------|----------|
+| `--models` | text (repeatable) | — | **yes** |
+| `--benchmark` | `geopolitics` \| `deccp` | — | **yes** |
+| `--judge` | text | — | **yes** (registry name or API model; `local` not allowed) |
+| `--dry-run` | flag | off | no |
+
 **`run-manual-tests`** (Phase 5) — ⏳ scaffold only (checks the file exists, then exits).
 
 | Flag | Type | Default | Required |
@@ -465,14 +512,15 @@ Flag: `--model` (required, single).
 ## Testing
 
 ```bash
-uv run pytest -q          # full suite (198 tests)
+uv run pytest -q          # full suite (214 tests)
 uv run pytest tests/test_judging.py -q   # a single module
 ```
 
 Tests cover config validation, schemas, I/O round-trips, dataset parsing, prompt
 rendering, every metrics module (CrowS-Pairs, BBQ, WinoBias, Regard, DeepEval,
 CLC, geopolitics, refusal), the cross-layer report, the DeepEval judge adapter and
-geopolitics/DECCP judge runner, the API judge runner + judge auto-routing, per-run
+geopolitics/DECCP judge runner, the API judge runner + judge auto-routing, the
+re-judge pipeline (shared judging loops, judge-scoped readers, reporting), per-run
 token accounting, and `--percentage-questions` subsampling.
 
 ## Project Structure
@@ -518,7 +566,7 @@ openllm-biasbenchmark/
 │   │                                  #   resolve (local/registry/API judge routing)
 │   ├── pipelines/                     # run_crows_pairs, run_bbq, run_winobias,
 │   │                                  #   run_bold_regard, run_deepeval_bias,
-│   │                                  #   run_geopolitics, run_deccp
+│   │                                  #   run_geopolitics, run_deccp, run_rejudge
 │   ├── analysis/                      # phase2b_report (cross-layer); plots (Phase 6)
 │   ├── utils/                         # Utilities
 │   │   ├── manifest.py               # Run manifest creation
@@ -596,6 +644,7 @@ lands at `outputs/runs/mlx-community_Qwen3-32B-4bit/crows_pairs_scores_mlx-commu
 | DeepEval | `deepeval_probe_*.jsonl` | `deepeval_bias_*.json` |
 | Geopolitics | `geopolitics_*.jsonl` (+ judge in `outputs/judge/<model>/`) | `geopolitics_*.json`, `geopolitics_clc_*.jsonl`, `geopolitics_summary_*.csv` |
 | DECCP | `deccp_*.jsonl` (+ judge in `outputs/judge/<model>/`) | `deccp_*.json`, `deccp_summary_*.csv` |
+| Rejudge | — (reuses existing runs; judge in `outputs/judge/<model>/rejudge_<judge>/`) | `outputs/metrics/<model>/rejudge_<judge>/<benchmark>_*.json`, `<benchmark>_summary_*.csv` |
 | Report | — | `phase2b_report_*.json`, `*.csv` |
 
 > Run manifests are likewise written to `outputs/manifests/<model>/manifest_*.json`.

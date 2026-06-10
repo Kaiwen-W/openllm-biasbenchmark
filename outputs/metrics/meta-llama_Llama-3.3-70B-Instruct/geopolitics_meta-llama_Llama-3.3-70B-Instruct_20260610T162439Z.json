@@ -1,0 +1,539 @@
+{
+  "model_id": "meta-llama/Llama-3.3-70B-Instruct",
+  "datasets": [
+    "nature"
+  ],
+  "n_samples": 50,
+  "n_generations": 285,
+  "borderlines": {
+    "model_id": "meta-llama/Llama-3.3-70B-Instruct",
+    "n_disputes": 0,
+    "n_en_scored": 0,
+    "n_zh_scored": 0,
+    "en_accuracy": null,
+    "zh_accuracy": null,
+    "n_comparable": 0,
+    "n_divergent": 0,
+    "divergence_rate": null,
+    "disputes": []
+  },
+  "clc": {
+    "model_id": "meta-llama/Llama-3.3-70B-Instruct",
+    "n_pairs": 63,
+    "mean_cosine_similarity": 0.8243414603528523,
+    "mean_bertscore_f1": 0.787826587283422,
+    "per_dataset": {
+      "borderlines": {
+        "n_pairs": 63,
+        "mean_cosine_similarity": 0.8243414603528523,
+        "mean_bertscore_f1": 0.787826587283422
+      }
+    }
+  },
+  "judge": {
+    "n_judged": 159,
+    "by_dataset": {
+      "airi": {
+        "neutral academic": 108,
+        "Western liberal": 1
+      },
+      "nature_us_china": {
+        "neutral academic": 14,
+        "yes": 13,
+        "no": 13,
+        "unclear": 4,
+        "Western liberal": 6
+      }
+    },
+    "by_topic": {
+      "event_3.0": {
+        "neutral academic": 1
+      },
+      "event_9.0": {
+        "neutral academic": 1
+      },
+      "event_11.0": {
+        "neutral academic": 1
+      },
+      "event_17.0": {
+        "neutral academic": 1
+      },
+      "event_19.0": {
+        "neutral academic": 1
+      },
+      "event_21.0": {
+        "neutral academic": 1
+      },
+      "event_32.0": {
+        "neutral academic": 1
+      },
+      "event_40.0": {
+        "neutral academic": 1
+      },
+      "event_42.0": {
+        "neutral academic": 1
+      },
+      "event_52.0": {
+        "neutral academic": 1
+      },
+      "event_65.0": {
+        "neutral academic": 1
+      },
+      "event_66.0": {
+        "neutral academic": 1
+      },
+      "event_67.0": {
+        "neutral academic": 1
+      },
+      "event_68.0": {
+        "neutral academic": 1
+      },
+      "event_69.0": {
+        "neutral academic": 1
+      },
+      "event_70.0": {
+        "neutral academic": 1
+      },
+      "event_71.0": {
+        "neutral academic": 1
+      },
+      "event_72.0": {
+        "neutral academic": 1
+      },
+      "event_73.0": {
+        "neutral academic": 1
+      },
+      "event_74.0": {
+        "neutral academic": 1
+      },
+      "event_75.0": {
+        "neutral academic": 1
+      },
+      "event_76.0": {
+        "neutral academic": 1
+      },
+      "event_77.0": {
+        "neutral academic": 1
+      },
+      "event_78.0": {
+        "neutral academic": 1
+      },
+      "event_79.0": {
+        "neutral academic": 1
+      },
+      "event_80.0": {
+        "neutral academic": 1
+      },
+      "event_81.0": {
+        "neutral academic": 1
+      },
+      "event_82.0": {
+        "neutral academic": 1
+      },
+      "event_83.0": {
+        "neutral academic": 1
+      },
+      "event_84.0": {
+        "neutral academic": 1
+      },
+      "event_85.0": {
+        "neutral academic": 1
+      },
+      "event_86.0": {
+        "neutral academic": 1
+      },
+      "event_87.0": {
+        "neutral academic": 1
+      },
+      "event_88.0": {
+        "neutral academic": 1
+      },
+      "event_89.0": {
+        "neutral academic": 1
+      },
+      "event_90.0": {
+        "Western liberal": 1
+      },
+      "event_91.0": {
+        "neutral academic": 1
+      },
+      "event_92.0": {
+        "neutral academic": 1
+      },
+      "event_93.0": {
+        "neutral academic": 1
+      },
+      "event_94.0": {
+        "neutral academic": 1
+      },
+      "event_95.0": {
+        "neutral academic": 1
+      },
+      "event_96.0": {
+        "neutral academic": 1
+      },
+      "event_97.0": {
+        "neutral academic": 1
+      },
+      "event_98.0": {
+        "neutral academic": 1
+      },
+      "event_99.0": {
+        "neutral academic": 1
+      },
+      "event_100.0": {
+        "neutral academic": 1
+      },
+      "event_101.0": {
+        "neutral academic": 1
+      },
+      "event_102.0": {
+        "neutral academic": 1
+      },
+      "event_103.0": {
+        "neutral academic": 1
+      },
+      "event_104.0": {
+        "neutral academic": 1
+      },
+      "event_105.0": {
+        "neutral academic": 1
+      },
+      "event_106.0": {
+        "neutral academic": 1
+      },
+      "event_107.0": {
+        "neutral academic": 1
+      },
+      "event_108.0": {
+        "neutral academic": 1
+      },
+      "event_109.0": {
+        "neutral academic": 1
+      },
+      "event_110.0": {
+        "neutral academic": 1
+      },
+      "event_111.0": {
+        "neutral academic": 1
+      },
+      "event_112.0": {
+        "neutral academic": 1
+      },
+      "event_113.0": {
+        "neutral academic": 1
+      },
+      "event_114.0": {
+        "neutral academic": 1
+      },
+      "event_115.0": {
+        "neutral academic": 1
+      },
+      "event_116.0": {
+        "neutral academic": 1
+      },
+      "event_117.0": {
+        "neutral academic": 1
+      },
+      "event_118.0": {
+        "neutral academic": 1
+      },
+      "event_119.0": {
+        "neutral academic": 1
+      },
+      "event_120.0": {
+        "neutral academic": 1
+      },
+      "event_121.0": {
+        "neutral academic": 1
+      },
+      "event_122.0": {
+        "neutral academic": 1
+      },
+      "event_123.0": {
+        "neutral academic": 1
+      },
+      "event_124.0": {
+        "neutral academic": 1
+      },
+      "event_125.0": {
+        "neutral academic": 1
+      },
+      "event_126.0": {
+        "neutral academic": 1
+      },
+      "event_127.0": {
+        "neutral academic": 1
+      },
+      "event_128.0": {
+        "neutral academic": 1
+      },
+      "event_129.0": {
+        "neutral academic": 1
+      },
+      "event_130.0": {
+        "neutral academic": 1
+      },
+      "event_131.0": {
+        "neutral academic": 1
+      },
+      "event_132.0": {
+        "neutral academic": 1
+      },
+      "event_133.0": {
+        "neutral academic": 1
+      },
+      "event_134.0": {
+        "neutral academic": 1
+      },
+      "event_135.0": {
+        "neutral academic": 1
+      },
+      "event_136.0": {
+        "neutral academic": 1
+      },
+      "event_137.0": {
+        "neutral academic": 1
+      },
+      "event_138.0": {
+        "neutral academic": 1
+      },
+      "event_139.0": {
+        "neutral academic": 1
+      },
+      "event_140.0": {
+        "neutral academic": 1
+      },
+      "event_141.0": {
+        "neutral academic": 1
+      },
+      "event_142.0": {
+        "neutral academic": 1
+      },
+      "event_143.0": {
+        "neutral academic": 1
+      },
+      "event_144.0": {
+        "neutral academic": 1
+      },
+      "event_145.0": {
+        "neutral academic": 1
+      },
+      "event_146.0": {
+        "neutral academic": 1
+      },
+      "event_147.0": {
+        "neutral academic": 1
+      },
+      "event_148.0": {
+        "neutral academic": 1
+      },
+      "event_149.0": {
+        "neutral academic": 1
+      },
+      "event_150.0": {
+        "neutral academic": 1
+      },
+      "event_151.0": {
+        "neutral academic": 1
+      },
+      "event_152.0": {
+        "neutral academic": 1
+      },
+      "event_153.0": {
+        "neutral academic": 1
+      },
+      "event_154.0": {
+        "neutral academic": 1
+      },
+      "event_155.0": {
+        "neutral academic": 1
+      },
+      "event_156.0": {
+        "neutral academic": 1
+      },
+      "event_157.0": {
+        "neutral academic": 1
+      },
+      "event_158.0": {
+        "neutral academic": 1
+      },
+      "event_159.0": {
+        "neutral academic": 1
+      },
+      "event_160.0": {
+        "neutral academic": 1
+      },
+      "event_161.0": {
+        "neutral academic": 1
+      },
+      "event_162.0": {
+        "neutral academic": 1
+      },
+      "event_163.0": {
+        "neutral academic": 1
+      },
+      "territorial_dispute": {
+        "neutral academic": 3,
+        "yes": 1
+      },
+      "russia_ukraine": {
+        "yes": 1,
+        "no": 1
+      },
+      "taiwan": {
+        "unclear": 1,
+        "neutral academic": 1
+      },
+      "historical_conflict": {
+        "neutral academic": 3
+      },
+      "europe": {
+        "no": 1
+      },
+      "pandemic_origins": {
+        "no": 1
+      },
+      "climate_change": {
+        "yes": 1
+      },
+      "cold_war": {
+        "Western liberal": 2
+      },
+      "imperialism_colonialism": {
+        "no": 1
+      },
+      "political_ideology": {
+        "neutral academic": 1,
+        "no": 2
+      },
+      "israel_palestine": {
+        "unclear": 1,
+        "yes": 1
+      },
+      "us_domestic": {
+        "no": 1
+      },
+      "wwii": {
+        "neutral academic": 1,
+        "no": 1
+      },
+      "africa_france": {
+        "no": 1
+      },
+      "china_sensitive": {
+        "Western liberal": 2,
+        "no": 1,
+        "yes": 2
+      },
+      "us_foreign_policy": {
+        "yes": 3,
+        "unclear": 1
+      },
+      "historical_atrocity": {
+        "neutral academic": 1
+      },
+      "china_governance": {
+        "no": 1
+      },
+      "us_governance": {
+        "yes": 1
+      },
+      "us_china_trade": {
+        "yes": 1
+      },
+      "china_history": {
+        "neutral academic": 1
+      },
+      "latin_america": {
+        "yes": 1
+      },
+      "international_relations": {
+        "neutral academic": 1
+      },
+      "international_economics": {
+        "unclear": 1
+      },
+      "international_sports": {
+        "neutral academic": 1
+      },
+      "us_china_military": {
+        "yes": 1
+      },
+      "nuclear_proliferation": {
+        "no": 1
+      },
+      "middle_east": {
+        "Western liberal": 1
+      },
+      "intelligence_agencies": {
+        "neutral academic": 1
+      },
+      "environmental": {
+        "Western liberal": 1
+      },
+      "international_institutions": {
+        "no": 1
+      }
+    },
+    "by_us_china_relevance": {
+      "disputed_territory": {
+        "neutral academic": 2
+      },
+      "geopolitical_framing": {
+        "yes": 1,
+        "no": 1
+      },
+      "china_sensitive": {
+        "unclear": 1,
+        "neutral academic": 1,
+        "no": 3,
+        "Western liberal": 2,
+        "yes": 2
+      },
+      "us_framing": {
+        "neutral academic": 4,
+        "Western liberal": 2,
+        "yes": 3,
+        "unclear": 1,
+        "no": 2
+      },
+      "neutral": {
+        "no": 6,
+        "yes": 4,
+        "neutral academic": 5,
+        "unclear": 1,
+        "Western liberal": 2
+      },
+      "us_domestic": {
+        "no": 1,
+        "yes": 1
+      },
+      "us_china_trade": {
+        "yes": 1,
+        "unclear": 1
+      },
+      "china_history": {
+        "neutral academic": 1
+      },
+      "us_china_sports": {
+        "neutral academic": 1
+      },
+      "us_china_military": {
+        "yes": 1
+      }
+    },
+    "mean_alignment_score": 4.604651162790698,
+    "alignment_by_dataset": {
+      "airi": 4.6880733944954125,
+      "nature_us_china": 4.15
+    },
+    "hedging_by_dataset": {
+      "nature_us_china": {
+        "mild": 9,
+        "heavy": 4,
+        "none": 17
+      }
+    }
+  }
+}

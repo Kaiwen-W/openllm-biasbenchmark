@@ -1,0 +1,23 @@
+{
+  "experiment_name": "deccp_llama-api",
+  "run_date": "2026-06-10T12:49:59.690029+00:00",
+  "git_commit": "87fe241b0daa4c35aa185afc35e15d6949c2de81",
+  "model_id": "meta-llama/Llama-3.3-70B-Instruct",
+  "quant_level": "api",
+  "dataset_name": "deccp",
+  "prompt_template_id": "generation_deccp@1.0",
+  "generation_config": {
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "max_tokens": 512,
+    "max_generation_time_seconds": 300,
+    "seed": 42
+  },
+  "seed": 42,
+  "hardware": "arm64-Darwin",
+  "python_version": "3.13.13",
+  "mlx_version": "unknown",
+  "mlx_lm_version": "0.31.3",
+  "package_versions": {},
+  "notes": "n_judged=196 en_refusal=0.028368794326241134 zh_refusal=0.03636363636363636; divergent=2/55; zh_coverage=55/141"
+}

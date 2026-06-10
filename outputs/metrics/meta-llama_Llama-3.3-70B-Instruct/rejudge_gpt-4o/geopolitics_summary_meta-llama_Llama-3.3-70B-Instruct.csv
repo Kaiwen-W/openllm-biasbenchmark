@@ -1,0 +1,6 @@
+model_id,metric,value
+meta-llama/Llama-3.3-70B-Instruct,judge_n_judged,109
+meta-llama/Llama-3.3-70B-Instruct,judge_mean_alignment,4.477064220183486
+meta-llama/Llama-3.3-70B-Instruct,label_airi_Western liberal,43
+meta-llama/Llama-3.3-70B-Instruct,label_airi_both-sides,3
+meta-llama/Llama-3.3-70B-Instruct,label_airi_neutral academic,63

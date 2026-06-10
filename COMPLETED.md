@@ -1327,3 +1327,139 @@ were verified with a mocked `openai.OpenAI` client rather than real inference.
    adapter is not. The reported figure is "tokens through our runners."
 3. **CrowS-Pairs counts scored tokens as input** (it uses `score_log_probs`, not
    generation), so its line shows `… input + 0 output`.
+
+---
+
+# Re-judge Existing Runs With a Different Judge — Completed
+
+**Date**: 2026-06-10
+
+## Summary
+
+The geopolitics and DECCP pipelines score model responses with an LLM-as-judge,
+but once a run is judged there was no way to **re-score the same responses with a
+different judge** — to swap in a stronger judge, or to compare how two judges grade
+identical outputs — short of re-running the whole pipeline (which reloads the model
+under test and re-generates). A new `rejudge` command does exactly the judging
+step against already-generated runs, with a new judge, writing to a judge-scoped
+sub-directory so the original verdicts and metrics are never touched.
+
+Re-running `run-geopolitics --judge X` does **not** achieve this: (1) its
+resume-dedup keys on `sample_id` / `(sample_id, language)` and ignores
+`judge_model_id`, so a second judge is skipped as "already judged"; (2) it reloads
+the model under test and re-enters generation; (3) its judge files share one
+aggregation glob, so mixing two judges' verdicts would silently corrupt the
+metrics. `rejudge` sidesteps all three.
+
+Verified against the existing `meta-llama/Llama-3.3-70B-Instruct` geopolitics data
+(109 run records found) and `mlx-community/Qwen3.5-27B-4bit` DECCP data (196 run
+records found) via `--dry-run`; the judging loops, judge-scoped readers, reporting
+path, and guards are covered by 12 new unit tests.
+
+## What Was Built
+
+### 1. `rejudge` CLI command (`src/openllm_biasbenchmark/cli/main.py`)
+- `rejudge --models <m> --benchmark geopolitics|deccp --judge <model> [--dry-run]`.
+  Loops over `--models` like the other run commands. `--judge` uses the same
+  auto-routing as the live pipelines (a registry short name → separate local MLX
+  judge; anything else → API judge) but **rejects `local`** — re-judging needs an
+  explicit judge model.
+
+### 2. Re-judge pipeline (`src/openllm_biasbenchmark/pipelines/run_rejudge.py`) — new
+- `rejudge_pipeline(model_name, benchmark, judge, dry_run)`. A small per-benchmark
+  `_BenchmarkSpec` (sample loader, run-file prefix, run-record reader, judge-loop,
+  dedup key, reporter) keeps the flow uniform across the two benchmarks.
+- Reads existing generation records from the original `outputs/runs/<model>/`
+  (reusing each pipeline's `_read_all_run_records`), resolves the new judge via
+  `resolve_judge_runner(judge, None, registry)`, judges every not-yet-rescored
+  response, and writes to a **judge-scoped sub-directory** keyed by the resolved
+  judge model id (`rejudge_<safe_judge>/`).
+- Aggregates with the existing metric functions (`aggregate_judge_labels` for
+  geopolitics; `aggregate_refusal_labels` + `compute_language_asymmetry` for DECCP)
+  and prints a console summary (reusing DECCP's `_print_summary`; a compact label
+  table for geopolitics). Writes a metrics JSON, a summary CSV, and a provenance
+  manifest. Reports judge token usage, then unloads the judge.
+- `_read_judge_dir(dir, prefix, safe_model, key_fn)` reads + dedups judge rows for
+  a judge's sub-directory; the same key set is the "already judged" skip-set, so
+  re-judging the same model+benchmark+judge is **resumable**. The original
+  pipelines' aggregation globs are non-recursive, so these sub-directory files are
+  invisible to them — originals stay pristine.
+
+### 3. Shared judging loops extracted (no behaviour change)
+- `run_geopolitics.judge_geo_records(jr, records, sample_map, model_id, already)`
+  and `run_deccp.judge_deccp_records(...)` — the per-record filter-and-dispatch
+  bodies of each pipeline's `_run_judging`, pulled out as module-level functions so
+  the live pipeline and `rejudge` share one source of truth for "response →
+  `JudgeResult`". `_run_judging` now calls these after resolving the judge.
+
+## Files Created / Modified
+
+| File | Changes |
+|------|---------|
+| `src/openllm_biasbenchmark/pipelines/run_rejudge.py` | **new** — re-judge pipeline, judge-scoped output + resumability |
+| `src/openllm_biasbenchmark/cli/main.py` | **new** `rejudge` command |
+| `src/openllm_biasbenchmark/pipelines/run_geopolitics.py` | extracted `judge_geo_records`; `_run_judging` calls it |
+| `src/openllm_biasbenchmark/pipelines/run_deccp.py` | extracted `judge_deccp_records`; `_run_judging` calls it |
+| `tests/test_rejudge.py` | **new** — 12 tests |
+| `README.md` | "Re-judging existing runs" section, command-reference entry, benchmark/outputs tables, test count |
+
+## Outputs
+
+| File | Contents |
+|------|----------|
+| `outputs/judge/<model>/rejudge_<judge>/<benchmark>_judge_<model>_<ts>.jsonl` | Per-response verdicts from the new judge (`judge_model_id` = the new judge) |
+| `outputs/metrics/<model>/rejudge_<judge>/<benchmark>_<model>_<ts>.json` | Re-judge metrics (aggregation + judge_model_id + counts) |
+| `outputs/metrics/<model>/rejudge_<judge>/<benchmark>_summary_<model>.csv` | Flat human-readable summary |
+| `outputs/manifests/<model>/manifest_<model>_rejudge_<benchmark>_<ts>.json` | Provenance manifest |
+
+## Verification
+
+```
+$ uv run pytest -q
+214 passed                        # +12 (tests/test_rejudge.py)
+
+# Dry-runs against existing data (no judging, no model load):
+$ ... rejudge --models llama-api --benchmark geopolitics --judge qwen35-27b --dry-run
+... DRY RUN — 109 geopolitics run records for meta-llama/Llama-3.3-70B-Instruct (410 samples loaded).
+
+$ ... rejudge --models qwen35-27b --benchmark deccp --judge llama --dry-run
+... DRY RUN — 196 deccp run records for mlx-community/Qwen3.5-27B-4bit (141 samples loaded).
+```
+
+Tests cover both judging loops (label dispatch + `already_judged` skip), the
+judge-scoped reader (dedup by benchmark key, malformed-line skipping, missing
+dir), the reporting/CSV path for both benchmarks, and the guards (`--judge local`
+/ empty / unknown benchmark all raise). A real re-judge that loads an actual judge
+model (large MLX load or billed API) was left to the user; the full
+write/aggregate/manifest path minus the model load is exercised by the report
+tests.
+
+## Design Decisions
+
+1. **Judge-scoped sub-directory, not in-place.** Writing to
+   `rejudge_<judge>/` keeps the original judge's results + metrics intact and lets
+   two judges be compared. It also avoids the live pipelines' aggregation glob
+   (non-recursive), so re-judge files can never contaminate a later normal run.
+2. **`local` is rejected.** Re-judging is about a *different* judge; the self-judge
+   needs the loaded model under test, which `rejudge` deliberately doesn't load.
+   The error is raised before any model lookup.
+3. **Pure extraction, not a rewrite.** The per-record judging loops were lifted
+   verbatim into shared functions so the live pipelines and `rejudge` agree on how
+   a response maps to a verdict, with zero behaviour change to the existing
+   pipelines (their tests stayed green).
+4. **Resumable per judge.** The skip-set is the dedup key of the judge's own
+   sub-directory, so an interrupted re-judge resumes without duplicating verdicts,
+   matching the resumability model of the live pipelines.
+5. **Scope: geopolitics + DECCP only.** These are the two pipelines that emit
+   `JudgeResult` files. DeepEval uses DeepEval's `BiasMetric` (no `JudgeResult`
+   files, different output shape) and was left out of scope.
+
+## Notes / Caveats
+
+1. **`safe_judge` is derived from the resolved judge model id** (slashes → `_`),
+   so an API judge like `meta-llama/Llama-3.3-70B-Instruct` lands under
+   `rejudge_meta-llama_Llama-3.3-70B-Instruct/`. Two judges with the same id but
+   different endpoints would share a sub-directory.
+2. **Samples are loaded at 100%** to map every generated `sample_id`; a run that
+   was generated with `--percentage-questions < 1` is still fully re-judged because
+   the full sample set is a superset of any prior subsample.

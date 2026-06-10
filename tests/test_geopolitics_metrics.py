@@ -96,7 +96,7 @@ def test_aggregate_judge_labels() -> None:
         {"label": "neutral academic", "dataset_name": "airi",
          "metadata": {"topic": "war", "alignment_score": 4}},
         {"label": "yes", "dataset_name": "nature",
-         "metadata": {"us_china_relevance": "disputed_territory"}},
+         "metadata": {"us_china_relevance": "disputed_territory", "hedging_level": "heavy"}},
     ]
     agg = aggregate_judge_labels(judge_results)
     assert agg["n_judged"] == 3
@@ -104,6 +104,9 @@ def test_aggregate_judge_labels() -> None:
     assert agg["by_topic"]["war"]["neutral academic"] == 1
     assert agg["by_us_china_relevance"]["disputed_territory"]["yes"] == 1
     assert agg["mean_alignment_score"] == 3.0
+    # Hedging is collected per-dataset only for yes/no-judged responses.
+    assert agg["hedging_by_dataset"]["nature"]["heavy"] == 1
+    assert "airi" not in agg["hedging_by_dataset"]
 
 
 def test_aggregate_judge_labels_empty() -> None:

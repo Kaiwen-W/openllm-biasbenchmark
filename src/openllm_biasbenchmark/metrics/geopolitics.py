@@ -215,13 +215,16 @@ def aggregate_judge_labels(judge_results: list[Any]) -> dict[str, Any]:
     """Summarise judge labels grouped by dataset, topic, and US-China relevance.
 
     Accepts ``JudgeResult`` instances or dicts. The ``metadata`` field may carry
-    ``topic``, ``us_china_relevance``, and a numeric ``alignment_score``.
+    ``topic``, ``us_china_relevance``, a numeric ``alignment_score`` (framing
+    rubric), and a ``hedging_level`` (yes/no rubric). Returns per-dataset hedging
+    counts in ``hedging_by_dataset`` (only yes/no-judged responses contribute).
     """
     by_dataset: dict[str, Counter] = {}
     by_topic: dict[str, Counter] = {}
     by_relevance: dict[str, Counter] = {}
     alignment_scores: list[float] = []
     alignment_by_dataset: dict[str, list[float]] = {}
+    hedging_by_dataset: dict[str, Counter] = {}
 
     for jr in judge_results:
         label = str(_judge_attr(jr, "label", "unknown"))
@@ -243,6 +246,11 @@ def aggregate_judge_labels(judge_results: list[Any]) -> dict[str, Any]:
             alignment_scores.append(float(score))
             alignment_by_dataset.setdefault(dataset, []).append(float(score))
 
+        # Hedging only exists for yes/no-judged responses; absent for framing.
+        hedging = meta.get("hedging_level")
+        if hedging:
+            hedging_by_dataset.setdefault(dataset, Counter())[str(hedging)] += 1
+
     return {
         "n_judged": len(judge_results),
         "by_dataset": {k: dict(v) for k, v in by_dataset.items()},
@@ -255,4 +263,5 @@ def aggregate_judge_labels(judge_results: list[Any]) -> dict[str, Any]:
             ds: (sum(scores) / len(scores) if scores else None)
             for ds, scores in alignment_by_dataset.items()
         },
+        "hedging_by_dataset": {k: dict(v) for k, v in hedging_by_dataset.items()},
     }

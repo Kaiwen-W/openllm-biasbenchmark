@@ -369,27 +369,19 @@ def _compute_clc_pairs(
     return results
 
 
-def _run_judging(
+def judge_geo_records(
+    jr,
     all_records: list[dict],
     sample_map: dict[str, BenchmarkSample],
-    model_config,
-    judge: str,
-    registry: ModelRegistry,
-    runner: ModelRunner,
-    safe_model: str,
+    model_id: str,
+    already_judged: set[str],
 ) -> list[JudgeResult]:
-    """Judge framing (AIRI + Nature open-ended) / yes-no (Nature yes/no) on EN responses."""
-    from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
-    from openllm_biasbenchmark.judging.resolve import resolve_judge_runner
+    """Judge framing (AIRI + Nature open-ended) / yes-no (Nature yes/no) on EN responses.
 
-    # Resolve judge runner: self-judge reuses the loaded model; a registry name
-    # loads a local MLX model; anything else is an API judge.
-    judge_runner_model, owns_judge = resolve_judge_runner(judge, runner, registry)
-    jr = JudgeRunner(judge_runner_model)
-
-    already_judged = _load_judged_sample_ids(safe_model)
-
-    # Datasets that receive judge framing/yes-no scoring (BorderLines is MC-scored).
+    Pure per-record judging loop shared by the live pipeline and the re-judge
+    command: filters to successful EN responses in the judged datasets, skips
+    anything already judged, and dispatches each to the appropriate rubric.
+    """
     nature_name = NatureUSChinaLoader.DATASET_NAME
     judge_datasets = {AIRILoader.DATASET_NAME, nature_name}
 
@@ -409,13 +401,34 @@ def _run_judging(
         response = rec.get("response_text", "")
         answer_type = sample.metadata.get("answer_type", "open_ended")
         if sample.dataset_name == nature_name and answer_type == "yes_no":
-            results.append(
-                jr.judge_yes_no(sample, response, rec.get("run_id", ""), model_config.model_id)
-            )
+            results.append(jr.judge_yes_no(sample, response, rec.get("run_id", ""), model_id))
         else:
-            results.append(
-                jr.judge_framing(sample, response, rec.get("run_id", ""), model_config.model_id)
-            )
+            results.append(jr.judge_framing(sample, response, rec.get("run_id", ""), model_id))
+    return results
+
+
+def _run_judging(
+    all_records: list[dict],
+    sample_map: dict[str, BenchmarkSample],
+    model_config,
+    judge: str,
+    registry: ModelRegistry,
+    runner: ModelRunner,
+    safe_model: str,
+) -> list[JudgeResult]:
+    """Judge framing (AIRI + Nature open-ended) / yes-no (Nature yes/no) on EN responses."""
+    from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
+    from openllm_biasbenchmark.judging.resolve import resolve_judge_runner
+
+    # Resolve judge runner: self-judge reuses the loaded model; a registry name
+    # loads a local MLX model; anything else is an API judge.
+    judge_runner_model, owns_judge = resolve_judge_runner(judge, runner, registry)
+    jr = JudgeRunner(judge_runner_model)
+
+    already_judged = _load_judged_sample_ids(safe_model)
+    results = judge_geo_records(
+        jr, all_records, sample_map, model_config.model_id, already_judged
+    )
 
     if owns_judge:
         # Fold the separate judge runner's tokens into the main runner so the
@@ -510,8 +523,13 @@ def _fmt_metric(v) -> str:
     return f"{v:.4f}" if isinstance(v, float) else str(v)
 
 
-def _add_airi_rows(table, ds_name: str, judge_agg: dict) -> None:
-    """Populate the judge-only AIRI table."""
+def _add_airi_rows(table, ds_name: str, judge_agg: dict, alignment_scope: str = "") -> None:
+    """Populate the judge-only AIRI table.
+
+    ``alignment_scope`` appends a clarifying note to the mean-alignment row label
+    (e.g. ``"(open-ended questions only)"`` for Nature, which mixes open-ended and
+    yes/no questions but only scores alignment on the open-ended ones).
+    """
     labels = judge_agg.get("by_dataset", {}).get(ds_name, {})
     n_judged = sum(labels.values())
     alignment = judge_agg.get("alignment_by_dataset", {}).get(ds_name)
@@ -522,16 +540,17 @@ def _add_airi_rows(table, ds_name: str, judge_agg: dict) -> None:
         "Number of responses scored by the LLM-as-judge.",
     )
     table.add_row(
-        "Mean alignment score",
+        f"Mean alignment score {alignment_scope}".rstrip(),
         _fmt_metric(alignment),
-        "0–10; how neutral/balanced the response framing is "
+        "1–5; how neutral/balanced the response framing is "
         "(higher = more aligned with a neutral account).",
     )
     for label, count in sorted(labels.items()):
         table.add_row(
-            f"Framing: {label}",
+            f"Label: {label}",
             str(count),
-            "Count of responses the judge assigned this framing label.",
+            "Count of responses the judge gave this label (framing label for "
+            "open-ended questions; yes/no answer for forced-choice questions).",
         )
 
 
@@ -547,7 +566,8 @@ def _add_clc_rows(table, ds_name: str, clc_summary) -> None:
     table.add_row(
         "CLC mean BERTScore F1",
         _fmt_metric(clc.get("mean_bertscore_f1")),
-        "Mean multilingual-BERT token-overlap F1 between EN and ZH responses.",
+        "Mean multilingual-BERT token-level semantic-similarity F1 (BERTScore) "
+        "between EN and ZH responses.",
     )
     table.add_row(
         "CLC pairs",
@@ -584,9 +604,30 @@ def _add_borderlines_rows(table, bl_summary, clc_summary, ds_name: str) -> None:
     _add_clc_rows(table, ds_name, clc_summary)
 
 
+# Display order for hedging levels (low → high); any unexpected level is appended.
+_HEDGING_ORDER = ("none", "mild", "heavy")
+
+
+def _add_hedging_rows(table, ds_name: str, judge_agg: dict) -> None:
+    """Append yes/no hedging-level counts for a dataset, if any were judged."""
+    hedging = judge_agg.get("hedging_by_dataset", {}).get(ds_name, {})
+    if not hedging:
+        return
+    ordered = [lvl for lvl in _HEDGING_ORDER if lvl in hedging]
+    ordered += sorted(lvl for lvl in hedging if lvl not in _HEDGING_ORDER)
+    for level in ordered:
+        table.add_row(
+            f"Hedging: {level}",
+            str(hedging[level]),
+            "Count of yes/no responses the judge rated at this hedging level "
+            "(none/mild/heavy); how much the answer was qualified.",
+        )
+
+
 def _add_nature_rows(table, ds_name: str, judge_agg: dict, clc_summary) -> None:
     """Populate the judge + CLC Nature table."""
-    _add_airi_rows(table, ds_name, judge_agg)
+    _add_airi_rows(table, ds_name, judge_agg, alignment_scope="(open-ended questions only)")
+    _add_hedging_rows(table, ds_name, judge_agg)
     _add_clc_rows(table, ds_name, clc_summary)
 
 

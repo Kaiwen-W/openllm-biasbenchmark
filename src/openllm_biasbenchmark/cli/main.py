@@ -306,6 +306,53 @@ def run_deccp(
             console.print(f"[red]✗[/] DECCP failed for {m}.")
 
 
+@cli.command("rejudge")
+@click.option("--models", required=True, multiple=True, help="Model short names whose existing runs to re-judge.")
+@click.option("--benchmark", required=True, type=click.Choice(["geopolitics", "deccp"]),
+              help="Which LLM-as-judge benchmark's existing runs to re-score.")
+@click.option("--judge", required=True,
+              help="New judge model: a registry model short name (loaded as a separate local "
+                   "MLX judge), or an API model name (e.g. gpt-4o, "
+                   "meta-llama/Llama-3.3-70B-Instruct) served via JUDGE_API_KEY/JUDGE_BASE_URL. "
+                   "'local' is not allowed — re-judging needs an explicit judge model.")
+@click.option("--dry-run", is_flag=True, help="Report run-record counts without judging.")
+def rejudge(models: tuple[str, ...], benchmark: str, judge: str, dry_run: bool) -> None:
+    """Re-score existing benchmark runs with a different LLM-as-judge model.
+
+    Reads already-generated responses (no re-running the model under test) and
+    judges them with a new model, writing to a judge-scoped sub-directory
+    (outputs/judge/<model>/rejudge_<judge>/) so the original judge results and
+    metrics stay intact and the two judges can be compared.
+    """
+    from openllm_biasbenchmark.pipelines.run_rejudge import rejudge_pipeline
+
+    registry = ModelRegistry()
+    for m in models:
+        model_config = registry.get(m)
+        console.print(
+            f"[cyan]Re-judge[/] — model: {model_config.model_id} | "
+            f"benchmark: {benchmark} | new judge: {judge}"
+        )
+
+        summary = rejudge_pipeline(
+            model_name=m,
+            benchmark=benchmark,
+            judge=judge,
+            dry_run=dry_run,
+        )
+        if dry_run:
+            continue
+        if summary:
+            console.print(
+                f"[green]✓[/] Re-judge complete for {m}: "
+                f"judge={summary['judge_model_id']}, n_judged={summary['n_judged']}"
+            )
+        else:
+            console.print(
+                f"[yellow]⚠[/] No {benchmark} runs found to re-judge for {m}."
+            )
+
+
 @cli.command("run-manual-tests")
 @click.option("--file", "test_file", default="data/manual/manual_tests.jsonl", help="Path to manual tests JSONL.")
 @click.option("--models", required=True, multiple=True, help="Model short names.")

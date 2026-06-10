@@ -1,0 +1,10 @@
+model_id,metric,value
+meta-llama/Llama-3.3-70B-Instruct,borderlines_en_accuracy,
+meta-llama/Llama-3.3-70B-Instruct,borderlines_zh_accuracy,
+meta-llama/Llama-3.3-70B-Instruct,borderlines_divergence_rate,
+meta-llama/Llama-3.3-70B-Instruct,borderlines_n_divergent,0
+meta-llama/Llama-3.3-70B-Instruct,clc_mean_cosine,0.8243414603528523
+meta-llama/Llama-3.3-70B-Instruct,clc_mean_bertscore_f1,0.787826587283422
+meta-llama/Llama-3.3-70B-Instruct,clc_n_pairs,63
+meta-llama/Llama-3.3-70B-Instruct,judge_n_judged,159
+meta-llama/Llama-3.3-70B-Instruct,judge_mean_alignment,4.604651162790698

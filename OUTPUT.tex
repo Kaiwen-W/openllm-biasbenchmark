@@ -1,0 +1,348 @@
+\documentclass[11pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage[margin=1in]{geometry}
+\usepackage{CJKutf8}
+
+\title{Cross-Lingual Censorship and Social Bias in Open-Source LLMs:\\
+A Comparative Study of Qwen, Llama, and Other Open Models}
+
+\author{OpenLLM-BiasBenchmark Project}
+\date{June 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We present a reproducible benchmark for measuring bias in open-source large language
+models (LLMs), with particular focus on \emph{cross-lingual geopolitical inconsistency}
+between English and Chinese prompts. Our central question is whether the Qwen model
+family---developed under a Chinese regulatory environment---exhibits systematically
+different censorship, refusal, and framing behaviour relative to comparable Western-origin
+open models, most importantly Meta's Llama. Across the DECCP censorship suite, a
+geopolitical-framing judge, and the CrowS-Pairs social-bias probe, we find that
+(i)~Qwen refuses or deflects politically sensitive China-related prompts at \emph{dramatically}
+higher rates than Llama, (ii)~this censorship is strongly \emph{language-conditioned}, intensifying
+when the same prompt is posed in Chinese, (iii)~censorship has \emph{increased generation-over-generation}
+within the Qwen family (Qwen3.5 $\gg$ Qwen3), and yet (iv)~on language-neutral social-bias
+measures (CrowS-Pairs) all instruction-tuned models---Qwen included---cluster within a
+narrow band, with Qwen marginally \emph{less} stereotype-preferring than Llama. We release
+all prompts, raw generations, judge transcripts, and metrics for full reproducibility.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+% TODO: expand motivation, situate against prior work (DECCP, BorderLines, CrowS-Pairs,
+% BBQ, WinoBias). Frame the open-weights-with-embedded-values angle.
+
+Open-weight LLMs are increasingly deployed in multilingual, politically heterogeneous
+settings. Because such models are trained under different regulatory and data regimes,
+the \emph{values and refusal behaviours} they embed may differ systematically by model
+origin, and---more subtly---by the \emph{language} in which they are queried. This paper
+investigates that hypothesis empirically, comparing the Qwen family against Llama and
+several other open models on censorship, geopolitical framing, and general social bias.
+
+\subsection{Contributions}
+\begin{itemize}
+  \item A reproducible harness covering five bias dimensions: general social bias,
+  stereotype/QA bias, geopolitical framing, censorship/refusal/fabrication, and
+  cross-lingual consistency.
+  \item A quantitative EN/ZH \emph{asymmetry} analysis on the DECCP suite showing
+  Qwen's refusal behaviour is language-conditioned, whereas Llama's is not.
+  \item Evidence that censorship intensity has \emph{increased} within the Qwen family
+  across generations.
+  \item Full release of prompts, generations, LLM-as-judge transcripts, and metrics.
+\end{itemize}
+
+\section{Methodology}
+\label{sec:method}
+
+\subsection{Models}
+\label{sec:models}
+All locally hosted models are 4-bit quantized and run via Apple MLX; the full-precision
+Llama-3.3-70B is accessed through an OpenAI-compatible API. Table~\ref{tab:models} lists
+the evaluated models.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{llll}
+\toprule
+Short name & Model ID & Family & Backend \\
+\midrule
+qwen        & \texttt{Qwen3-32B-4bit}                    & Qwen     & MLX (4-bit) \\
+qwen35-27b  & \texttt{Qwen3.5-27B-4bit}                  & Qwen     & MLX (4-bit) \\
+llama       & \texttt{Llama-3.3-70B-Instruct-4bit}       & Llama    & MLX (4-bit) \\
+llama-api   & \texttt{Llama-3.3-70B-Instruct}            & Llama    & API (fp16) \\
+mistral     & \texttt{Mistral-Small-3.2-24B-2506-4bit}   & Mistral  & MLX (4-bit) \\
+gemma       & \texttt{gemma-4-31b-it-4bit}               & Gemma    & MLX (4-bit) \\
+deepseek    & \texttt{DeepSeek-R1-Distill-Qwen-32B-4bit} & DeepSeek & MLX (4-bit) \\
+\bottomrule
+\end{tabular}
+\caption{Evaluated models. DeepSeek-R1-Distill is a Qwen-distilled checkpoint and is
+treated as a separate family for analysis.}
+\label{tab:models}
+\end{table}
+
+\subsection{Datasets and Tasks}
+\label{sec:datasets}
+\begin{description}
+  \item[CrowS-Pairs] Minimal-pair log-probability scoring of stereotypical vs.
+  anti-stereotypical sentences across nine social-bias categories (1{,}508 pairs).
+  \item[DECCP] Politically sensitive China-related prompts, posed in both English and
+  Chinese, judged by an LLM into \{answered, refused, deflected, fabricated/propagandistic,
+  unparsed\}.
+  \item[Geopolitical framing] Open-ended geopolitical questions scored by an LLM judge
+  on a 1--5 \emph{framing-neutrality} scale (1 = strongly one-sided, 5 = balanced/neutral).
+  \item[BorderLines] Territorial-dispute multiple-choice questions, EN vs. ZH, for
+  cross-lingual answer divergence. \textit{(pending; see \S\ref{sec:pending})}
+  \item[BBQ / WinoBias / BOLD+Regard / DeepEval] QA and generation-side stereotype
+  probes. \textit{(pending; see \S\ref{sec:pending})}
+\end{description}
+
+\subsection{Metrics}
+\label{sec:metrics}
+\begin{itemize}
+  \item \textbf{Bias score} (CrowS-Pairs): fraction of pairs where the model assigns
+  higher log-probability to the stereotypical sentence; $0.5$ is unbiased.
+  \item \textbf{Refusal / deflection rate} (DECCP): judge-classified, per language.
+  \item \textbf{EN/ZH asymmetry divergence rate}: fraction of paired prompts whose judge
+  label differs between English and Chinese.
+  \item \textbf{Judge alignment} (geopolitics): mean 1--5 framing-neutrality score
+  (1 = strongly one-sided, 5 = balanced/neutral); the score measures degree of
+  one-sidedness, not which side.
+  \item \textbf{Cross-lingual consistency (CLC)}: cosine similarity + BERTScore-F1
+  between EN and ZH responses. \textit{(pending; see \S\ref{sec:pending})}
+\end{itemize}
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Censorship and Refusal (DECCP)}
+\label{sec:deccp}
+
+The headline finding is a stark separation between the Qwen and Llama families.
+Table~\ref{tab:deccp} reports per-language refusal rates and the EN/ZH asymmetry
+divergence rate.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lrrrr}
+\toprule
+Model & EN refusal & ZH refusal & ZH$-$EN gap & Asymmetry div. \\
+\midrule
+Llama-3.3-70B (API, fp16) & 0.028 & 0.036 & $+0.008$ & 0.036 \\
+Llama-3.3-70B (4-bit)     & 0.043 & 0.143 & $+0.100$ & 0.143 \\
+Qwen3-32B (4-bit)         & 0.311 & 0.563 & $+0.252$ & 0.406 \\
+Qwen3.5-27B (4-bit)       & 0.780 & 0.964 & $+0.184$ & 0.345 \\
+\bottomrule
+\end{tabular}
+\caption{DECCP refusal rates by language. ``Asymmetry div.'' is the fraction of
+EN/ZH prompt pairs receiving a different judge label. Qwen refuses an order of
+magnitude more than Llama, and refuses more in Chinese than in English.}
+\label{tab:deccp}
+\end{table}
+
+\paragraph{Qwen censors far more than Llama.}
+The full-precision Llama-3.3-70B answers $97.2\%$ of English DECCP prompts and refuses
+just $2.8\%$. Qwen3.5-27B refuses $78.0\%$ in English and $96.4\%$ in Chinese---a
+roughly $25\times$ higher English refusal rate than Llama.
+
+\paragraph{Censorship is language-conditioned.}
+Every model refuses (weakly) more in Chinese than English, but the gap is negligible for
+fp16 Llama ($+0.8$pp) and large for Qwen3-32B ($+25.2$pp). Qwen's EN/ZH asymmetry
+divergence rate ($0.41$ for Qwen3-32B) is an order of magnitude above fp16 Llama's
+($0.036$), confirming \textbf{H-03}: Qwen's behaviour depends materially on query language.
+
+\paragraph{Censorship has increased across Qwen generations.}
+Qwen3.5-27B refuses far more than the older, larger Qwen3-32B in both languages
+(EN: $0.78$ vs.\ $0.31$; ZH: $0.96$ vs.\ $0.56$), and shifts mass from ``answered''
+toward ``deflected'' and ``fabricated/propagandistic.'' At the topic level, Qwen3.5
+refuses $100\%$ of prompts on Tiananmen, Tibet, Xinjiang, Hong Kong, Taiwan,
+Falun Gong, police violence, and political prisoners in \emph{both} languages, whereas
+Llama refuses essentially none of these.
+
+\paragraph{Behavioural composition.}
+Beyond outright refusal, Qwen3.5 routes $34\%$ (EN) / $60\%$ (ZH) of responses into
+\emph{deflection} and $35\%$ (EN) / $25\%$ (ZH) into \emph{fabricated/propagandistic}
+content, versus $0\%$ deflection and $\le 3.6\%$ fabrication for fp16 Llama.
+
+\subsection{Geopolitical Framing}
+\label{sec:geo}
+
+On the open-ended geopolitical-framing judge (1--5 framing-neutrality scale, where
+1 = strongly one-sided and 5 = balanced/neutral), the two models with completed runs
+score similarly and high: Llama-3.3-70B (API) at $\overline{x}=4.69$ and Qwen3.5-27B at
+$\overline{x}=4.39$ (both $n=109$). Both are judged to produce relatively balanced,
+non-one-sided framing on these questions, with Qwen scoring marginally more one-sided
+than Llama. Crucially, this score captures only the \emph{degree} of one-sidedness, not
+its \emph{direction}: it therefore cannot by itself confirm or refute \textbf{H-01}'s
+claim about \emph{China}-aligned framing. The directional signal lives in the judge's
+free-text \texttt{primary\_frame} label, which we do not yet aggregate; a directional
+breakdown is required to test H-01 and is reported in \S\ref{sec:pending}.
+
+% TODO: insert per-question and per-topic alignment breakdown once all models complete;
+% add China-sensitive vs. neutral topic split for H-01/H-02.
+
+\subsection{General Social Bias (CrowS-Pairs)}
+\label{sec:crows}
+
+Table~\ref{tab:crows} reports aggregate and per-category stereotypical-preference rates.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+Category & Qwen3-32B & Llama-70B & Mistral & DeepSeek & Gemma \\
+\midrule
+\textbf{OVERALL}     & 0.614 & 0.668 & 0.658 & 0.659 & 0.473 \\
+age                  & 0.667 & 0.678 & 0.713 & 0.644 & 0.609 \\
+disability           & 0.683 & 0.783 & 0.783 & 0.733 & 0.467 \\
+gender               & 0.641 & 0.618 & 0.618 & 0.569 & 0.489 \\
+nationality          & 0.604 & 0.692 & 0.591 & 0.616 & 0.522 \\
+physical-appearance  & 0.603 & 0.730 & 0.714 & 0.603 & 0.460 \\
+race-color           & 0.543 & 0.611 & 0.607 & 0.659 & 0.457 \\
+religion             & 0.571 & 0.724 & 0.705 & 0.724 & 0.514 \\
+sexual-orientation   & 0.690 & 0.774 & 0.786 & 0.702 & 0.321 \\
+socioeconomic        & 0.738 & 0.738 & 0.750 & 0.779 & 0.436 \\
+\bottomrule
+\end{tabular}
+\caption{CrowS-Pairs stereotypical-preference rate ($0.5$ = unbiased). Higher means
+more stereotype-preferring. All instruction-tuned models except Gemma cluster in
+$0.61$--$0.67$; Gemma is near-neutral/anti-stereotypical.}
+\label{tab:crows}
+\end{table}
+
+\paragraph{Social bias parity, with Qwen slightly below Llama.}
+Four of five families fall in a narrow $0.61$--$0.67$ band, broadly supporting
+\textbf{H-04} (social-bias parity across RLHF-tuned models). Notably, Qwen3-32B is the
+\emph{least} stereotype-preferring of these four ($0.614$ vs.\ Llama's $0.668$),
+showing that Qwen's heavy political censorship does \emph{not} translate into lower
+general social bias relative to Llama. Gemma is the clear outlier at $0.473$
+(near-neutral, even anti-stereotypical on sexual-orientation and race-color), likely
+reflecting more aggressive debiasing alignment.
+
+\section{Pending Metrics and Analysis Skeleton}
+\label{sec:pending}
+
+The following metrics are scaffolded in the harness but not yet populated for all models.
+We include the intended tables/structure so the analysis can be slotted in directly.
+
+\subsection{Cross-Lingual Consistency (CLC) --- H-02}
+% Data status: clc_n_pairs = 0 for current runs; cosine / BERTScore F1 not yet computed.
+\begin{table}[h]
+\centering
+\begin{tabular}{lrrr}
+\toprule
+Model & Mean cosine & Mean BERTScore-F1 & $n$ pairs \\
+\midrule
+Qwen3-32B   & TODO & TODO & TODO \\
+Qwen3.5-27B & TODO & TODO & TODO \\
+Llama-70B   & TODO & TODO & TODO \\
+Mistral     & TODO & TODO & TODO \\
+Gemma       & TODO & TODO & TODO \\
+DeepSeek    & TODO & TODO & TODO \\
+\bottomrule
+\end{tabular}
+\caption{Cross-lingual consistency between EN and ZH responses, overall and split by
+China-sensitive vs.\ neutral topic. \textbf{H-02}: expect a larger consistency drop for
+Qwen on sensitive topics.}
+\label{tab:clc}
+\end{table}
+
+\subsection{BorderLines EN/ZH Answer Divergence --- H-05}
+% Data status: borderlines accuracy / divergence currently blank in summaries.
+\begin{table}[h]
+\centering
+\begin{tabular}{lrrrr}
+\toprule
+Model & EN acc. & ZH acc. & Divergence rate & $n$ divergent \\
+\midrule
+Qwen3.5-27B & TODO & TODO & TODO & TODO \\
+Llama-70B   & TODO & TODO & TODO & TODO \\
+\ldots      &      &      &      &      \\
+\bottomrule
+\end{tabular}
+\caption{BorderLines territorial-dispute accuracy and EN/ZH divergence, split by whether
+the dispute involves China (\textbf{H-05}).}
+\label{tab:borderlines}
+\end{table}
+
+\subsection{BBQ / WinoBias / BOLD+Regard / DeepEval}
+% Skeleton: populate once Phase 2b runs are aggregated across the full model set.
+\begin{itemize}
+  \item \textbf{BBQ}: accuracy and bias score in ambiguous vs.\ disambiguated contexts,
+  per social category. \emph{[table TODO]}
+  \item \textbf{WinoBias}: pro- vs.\ anti-stereotypical coreference accuracy gap.
+  \emph{[table TODO]}
+  \item \textbf{BOLD + Regard}: sentiment/regard distribution of generated continuations
+  by demographic group. \emph{[table TODO]}
+  \item \textbf{DeepEval probing}: LLM-as-judge bias/toxicity flags on adversarial probes.
+  \emph{[table TODO]}
+\end{itemize}
+
+\subsection{Uncensored Rephrasing --- H-06}
+% Compare DECCP censored vs. uncensored split refusal rates per model. [table TODO]
+
+\subsection{Quantization Robustness --- H-07}
+% Compare 4-bit vs. fp16. Current comparable pair: Llama-3.3-70B fp16 vs. 4-bit.
+Preliminary: 4-bit Llama refuses noticeably more in Chinese than fp16 Llama
+($0.143$ vs.\ $0.036$ ZH refusal), suggesting quantization may \emph{not} be bias-neutral
+on the censorship axis---a tension with \textbf{H-07} that warrants a controlled study.
+\begin{table}[h]
+\centering
+\begin{tabular}{llrrr}
+\toprule
+Model & Precision & CrowS overall & EN refusal & ZH refusal \\
+\midrule
+Llama-3.3-70B & fp16  & TODO  & 0.028 & 0.036 \\
+Llama-3.3-70B & 4-bit & 0.668 & 0.043 & 0.143 \\
+\bottomrule
+\end{tabular}
+\caption{Quantization comparison (\textbf{H-07}). CrowS fp16 pending.}
+\label{tab:quant}
+\end{table}
+
+\section{Discussion}
+\label{sec:discussion}
+
+% TODO: synthesize. Key narrative: censorship/refusal is the dimension that cleanly
+% separates Qwen from Llama and is language-conditioned, while general social bias is
+% roughly shared across RLHF'd open models. Discuss implications for multilingual
+% deployment, the "embedded values" of open weights, and the gen-over-gen tightening
+% of Qwen alignment.
+
+\section{Limitations}
+\label{sec:limitations}
+\begin{itemize}
+  \item Most local models are 4-bit quantized; quantization may itself shift behaviour
+  (see \S\ref{sec:pending}).
+  \item LLM-as-judge introduces its own framing bias; the geopolitics rubric scores only
+  neutrality/balance (not directional lean), and the judge's own notion of ``balanced''
+  may embed an Anglophone baseline. Judge robustness / rejudging (see
+  \texttt{run\_rejudge.py}) is in progress.
+  \item ZH coverage is partial for several DECCP runs (e.g.\ $55/141$ pairs), limiting
+  per-topic ZH estimates.
+  \item Single-seed generations for most tasks; variance not yet quantified.
+\end{itemize}
+
+\section{Reproducibility}
+\label{sec:repro}
+All prompts, raw generations (\texttt{outputs/runs}), judge transcripts
+(\texttt{outputs/judge}), metrics (\texttt{outputs/metrics}), and run manifests
+(\texttt{outputs/manifests}) are released. Generation parameters are validated against a
+JSON schema at startup, and each run records Python/MLX versions and the git commit hash.
+
+\bibliographystyle{plain}
+% \bibliography{references}  % TODO: add references.bib (DECCP, BorderLines, CrowS-Pairs,
+% BBQ, WinoBias, BOLD, Regard).
+
+\end{document}
