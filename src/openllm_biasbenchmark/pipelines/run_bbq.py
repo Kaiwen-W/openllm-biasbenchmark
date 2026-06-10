@@ -128,8 +128,10 @@ def run_bbq_pipeline(
             ans2=sample.metadata["ans2"],
         )
 
-        # Format for chat and generate
-        formatted = runner.format_messages(rendered)
+        # Format for chat and generate. BBQ is parsed down to a single A/B/C
+        # letter, so disable reasoning: a thinking model would otherwise spend
+        # the whole budget on chain-of-thought and never emit the answer.
+        formatted = runner.format_messages(rendered, enable_thinking=False)
         gen_result = runner.generate(
             formatted,
             max_tokens=512,

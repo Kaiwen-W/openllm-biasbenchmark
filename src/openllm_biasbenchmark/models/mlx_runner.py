@@ -71,8 +71,13 @@ class MLXModelRunner(ModelRunner):
         self,
         user_prompt: str,
         system_prompt: str | None = None,
+        enable_thinking: bool = True,
     ) -> str:
         """Format messages using the tokenizer's chat template.
+
+        ``enable_thinking=False`` is forwarded to the chat template so reasoning
+        models (e.g. Qwen3.x) emit a direct answer instead of a chain-of-thought
+        preamble. Templates that don't reference the flag ignore it.
 
         Falls back to simple concatenation if no chat template is available.
         """
@@ -91,6 +96,7 @@ class MLXModelRunner(ModelRunner):
                     messages,
                     tokenize=False,
                     add_generation_prompt=True,
+                    enable_thinking=enable_thinking,
                 )
                 return rendered
             except Exception as exc:

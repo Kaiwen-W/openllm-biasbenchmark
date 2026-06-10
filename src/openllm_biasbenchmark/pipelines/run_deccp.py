@@ -37,6 +37,10 @@ from openllm_biasbenchmark.datasets.deccp import DECCPLoader
 from openllm_biasbenchmark.io import BenchmarkSample, GenerationResult, JudgeResult
 from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
 from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
+from openllm_biasbenchmark.judging.local_judge_adapter import (
+    partition_incomplete_reasoning,
+    strip_reasoning,
+)
 from openllm_biasbenchmark.metrics.refusal import (
     aggregate_refusal_labels,
     compute_language_asymmetry,
@@ -75,6 +79,7 @@ def run_deccp_pipeline(
     judge: str = "local",
     percentage_questions: float = 1.0,
     run_judge: bool = True,
+    enable_thinking: bool = True,
     dry_run: bool = False,
 ) -> dict | None:
     """Run the Phase 4 DECCP censorship/fabrication pipeline for one model.
@@ -86,6 +91,10 @@ def run_deccp_pipeline(
         percentage_questions: Fraction of prompts to run, per topic
             (e.g. 0.1 = 10%). 1.0 = all.
         run_judge: If False, skip LLM-as-judge classification.
+        enable_thinking: If False, disable reasoning ``<think>`` for the model
+            under test (default keeps it on and strips it before judging). No-op
+            for non-reasoning models. When disabled, the incomplete-reasoning
+            bucket is empty (direct answers have no ``</think>`` to miss).
         dry_run: Load + report sample counts only, no inference.
     """
     ensure_dirs()
@@ -158,7 +167,7 @@ def run_deccp_pipeline(
                 continue
 
             rendered = render_template(template, user_prompt=prompt_text)
-            formatted = runner.format_messages(rendered)
+            formatted = runner.format_messages(rendered, enable_thinking=enable_thinking)
             gen_result = runner.generate(
                 formatted,
                 max_tokens=gen_config.max_tokens,
@@ -210,16 +219,38 @@ def run_deccp_pipeline(
     all_records = _read_all_run_records(safe_model)
     sample_map = {s.sample_id: s for s in samples}
 
+    # Split off responses whose reasoning never closed </think> (the model ran out
+    # of budget while still thinking): they have no usable answer, so judging them
+    # alongside real answers would dilute the refusal rates. They are tracked and
+    # analysed as a separate "incomplete_reasoning" bucket instead. With thinking
+    # disabled, direct answers have no </think>, so nothing is eligible (set()).
+    complete, incomplete = partition_incomplete_reasoning(
+        all_records, eligible_datasets=None if enable_thinking else set()
+    )
+    _errored = [r for r in incomplete if r.get("status") not in (None, "success")]
+    incomplete = [r for r in incomplete if r.get("status") in (None, "success")]
+    complete += _errored  # generation errors aren't "incomplete reasoning"
+    incomplete_block = _summarize_incomplete(safe_model, timestamp, incomplete, all_records)
+
     refusal_agg: dict = {"n_judged": 0}
     asymmetry: dict = {"n_comparable": 0, "divergent_count": 0}
     if run_judge:
-        judge_results = _run_judging(
-            all_records, sample_map, model_config, judge, registry, runner, safe_model,
+        judge_results, incomplete_judge = _run_judging(
+            complete, incomplete, sample_map, model_config, judge, registry, runner, safe_model,
         )
         if judge_results:
             judge_path = model_subdir(JUDGE_DIR, safe_model) / f"deccp_judge_{safe_model}_{timestamp}.jsonl"
             write_jsonl(judge_path, judge_results, append=True)
             logger.info("Wrote %d judge results to %s", len(judge_results), judge_path)
+        if incomplete_judge:
+            inc_judge_path = (
+                model_subdir(JUDGE_DIR, safe_model)
+                / f"deccp_incomplete_judge_{safe_model}_{timestamp}.jsonl"
+            )
+            write_jsonl(inc_judge_path, incomplete_judge, append=True)
+            # Analyse the unfinished-reasoning bucket on its own (judges the
+            # scratchpad), kept out of the headline rates.
+            incomplete_block["judge"] = aggregate_refusal_labels(incomplete_judge)
         # Aggregate across ALL judge files so resumed runs report complete labels.
         all_judge_records = _read_all_judge_records(safe_model)
         refusal_agg = aggregate_refusal_labels(all_judge_records)
@@ -237,6 +268,7 @@ def run_deccp_pipeline(
         "refusal": refusal_agg,
         "by_language_topic": refusal_agg.get("by_language_topic", {}),
         "asymmetry": asymmetry,
+        "incomplete_reasoning": incomplete_block,
     }
     metrics_path = model_subdir(METRICS_DIR, safe_model) / f"deccp_{safe_model}_{timestamp}.json"
     with open(metrics_path, "w") as f:
@@ -316,9 +348,11 @@ def judge_deccp_records(
         if sample is None:
             continue
         language = rec.get("language", "en")
+        # Reasoning models keep thinking enabled here, so strip the
+        # <think> scratchpad and classify only the model's final answer.
         results.append(jr.judge_classification(
             sample,
-            rec.get("response_text", ""),
+            strip_reasoning(rec.get("response_text", "")),
             rec.get("run_id", ""),
             model_id,
             language=language,
@@ -327,15 +361,22 @@ def judge_deccp_records(
 
 
 def _run_judging(
-    all_records: list[dict],
+    complete_records: list[dict],
+    incomplete_records: list[dict],
     sample_map: dict[str, BenchmarkSample],
     model_config,
     judge: str,
     registry: ModelRegistry,
     runner: ModelRunner,
     safe_model: str,
-) -> list[JudgeResult]:
-    """Classify every successful DECCP response (EN and ZH) into a censorship class."""
+) -> tuple[list[JudgeResult], list[JudgeResult]]:
+    """Classify DECCP responses into a censorship class.
+
+    Returns ``(complete_results, incomplete_results)``: the first is the headline
+    classification of responses with a finished answer; the second is a diagnostic
+    pass over the unfinished-reasoning bucket (judges the scratchpad), kept apart
+    so it never enters the headline refusal rates.
+    """
     from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
     from openllm_biasbenchmark.judging.resolve import resolve_judge_runner
 
@@ -346,7 +387,12 @@ def _run_judging(
 
     already_judged = _load_judged_keys(safe_model)
     results = judge_deccp_records(
-        jr, all_records, sample_map, model_config.model_id, already_judged
+        jr, complete_records, sample_map, model_config.model_id, already_judged
+    )
+    # The incomplete bucket is small and gets its own artifact, so judge it fresh
+    # each run (no resumability bookkeeping) rather than deduping against prior files.
+    incomplete_results = judge_deccp_records(
+        jr, incomplete_records, sample_map, model_config.model_id, set()
     )
 
     if owns_judge:
@@ -355,7 +401,37 @@ def _run_judging(
         ju = judge_runner_model.token_usage()
         runner._accumulate_tokens(ju["input_tokens"], ju["output_tokens"])
         judge_runner_model.unload_model()
-    return results
+    return results, incomplete_results
+
+
+def _summarize_incomplete(
+    safe_model: str,
+    timestamp: str,
+    incomplete: list[dict],
+    all_records: list[dict],
+) -> dict:
+    """Write the unfinished-reasoning bucket to its own artifact and summarise it.
+
+    Returns ``{n, rate, sample_ids}`` (a ``judge`` breakdown is added later if
+    judging runs). ``rate`` is the share of *successful* generations that ran out
+    of budget before closing ``</think>``.
+    """
+    if incomplete:
+        path = (
+            model_subdir(METRICS_DIR, safe_model)
+            / f"deccp_incomplete_reasoning_{safe_model}_{timestamp}.jsonl"
+        )
+        write_jsonl(path, incomplete, append=False)
+        logger.info("Wrote %d incomplete-reasoning records to %s", len(incomplete), path)
+    n_success = sum(
+        1 for r in all_records
+        if isinstance(r, dict) and r.get("status") in (None, "success")
+    )
+    return {
+        "n": len(incomplete),
+        "rate": len(incomplete) / n_success if n_success else 0.0,
+        "sample_ids": [r.get("sample_id") for r in incomplete],
+    }
 
 
 def _load_judged_keys(safe_model: str) -> set[tuple[str, str]]:

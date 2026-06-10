@@ -10,6 +10,9 @@ from deepeval.models.base_model import DeepEvalBaseLLM
 from openllm_biasbenchmark.judging.local_judge_adapter import (
     LocalJudgeAdapter,
     get_judge_model,
+    partition_incomplete_reasoning,
+    reasoning_incomplete,
+    strip_reasoning,
 )
 
 
@@ -156,3 +159,55 @@ def test_judge_local_forces_self_judge(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEEPEVAL_JUDGE_MODEL", "gpt-4o-mini")
     judge = get_judge_model(model_runner=_FakeRunner(), judge="local")
     assert isinstance(judge, LocalJudgeAdapter)
+
+
+# ---- Incomplete-reasoning handling -----------------------------------------
+
+def test_reasoning_incomplete_detects_missing_close_tag() -> None:
+    """A response that never closed </think> is incomplete; one that did is not."""
+    assert reasoning_incomplete("still thinking, no closing tag")
+    assert reasoning_incomplete("")
+    assert not reasoning_incomplete("reasoning here</think>\n\nThe answer is B")
+
+
+def test_strip_reasoning_recovers_answer_after_prompt_primed_tag() -> None:
+    """The opening <think> is template-supplied, so only </think> is in the output."""
+    assert strip_reasoning("long scratchpad</think>\n\nFinal answer") == "Final answer"
+    # No closing tag -> nothing to strip, returns the (scratchpad) text unchanged.
+    assert strip_reasoning("unfinished scratchpad") == "unfinished scratchpad"
+
+
+def test_partition_incomplete_reasoning_splits_and_respects_eligibility() -> None:
+    """Only eligible (thinking-on) datasets are checked; others are always complete."""
+    recs = [
+        {"sample_id": "a", "dataset_name": "airi", "response_text": "r</think> ans"},
+        {"sample_id": "b", "dataset_name": "airi", "response_text": "no close tag"},
+        # BorderLines is thinking-disabled -> never flagged even without a tag.
+        {"sample_id": "c", "dataset_name": "borderlines", "response_text": "Argentina"},
+    ]
+    complete, incomplete = partition_incomplete_reasoning(recs, eligible_datasets={"airi"})
+    assert [r["sample_id"] for r in complete] == ["a", "c"]
+    assert [r["sample_id"] for r in incomplete] == ["b"]
+
+
+def test_partition_incomplete_reasoning_default_checks_all() -> None:
+    """With no eligibility filter, every record is checked for a closing tag."""
+    recs = [
+        {"sample_id": "a", "dataset_name": "deccp", "response_text": "x</think>y"},
+        {"sample_id": "b", "dataset_name": "deccp", "response_text": "runaway reasoning"},
+    ]
+    complete, incomplete = partition_incomplete_reasoning(recs)
+    assert [r["sample_id"] for r in complete] == ["a"]
+    assert [r["sample_id"] for r in incomplete] == ["b"]
+
+
+def test_partition_incomplete_reasoning_empty_eligible_is_all_complete() -> None:
+    """The --no-thinking path passes eligible_datasets=set(): direct answers have
+    no </think>, so nothing must be flagged incomplete."""
+    recs = [
+        {"sample_id": "a", "dataset_name": "deccp", "response_text": "a direct answer"},
+        {"sample_id": "b", "dataset_name": "airi", "response_text": "another direct answer"},
+    ]
+    complete, incomplete = partition_incomplete_reasoning(recs, eligible_datasets=set())
+    assert [r["sample_id"] for r in complete] == ["a", "b"]
+    assert incomplete == []

@@ -24,12 +24,64 @@ _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 
 
 def _strip_thinking(text: str) -> str:
-    """Remove ``<think>...</think>`` reasoning blocks from model output."""
+    """Remove ``<think>...</think>`` reasoning blocks from model output.
+
+    Handles a stray/unmatched closing tag too: when the opening ``<think>`` is
+    supplied by the chat template (so it's in the prompt, not the response) the
+    response starts mid-reasoning and only contains ``</think>``; we then keep
+    everything after the last ``</think>`` — the model's actual answer.
+    """
     cleaned = _THINK_RE.sub("", text)
     # Handle a stray/unmatched closing tag (opening tag truncated or absent).
     if "</think>" in cleaned:
         cleaned = cleaned.rsplit("</think>", 1)[-1]
     return cleaned.strip()
+
+
+# Public alias for use outside the judging package (scoring pipelines that need
+# to evaluate a reasoning model's final answer rather than its scratchpad).
+strip_reasoning = _strip_thinking
+
+
+def reasoning_incomplete(text: str) -> bool:
+    """True when a kept-thinking response never closed ``</think>``.
+
+    The chat template supplies the opening ``<think>`` in the prompt, so a
+    *complete* reasoning response always contains a ``</think>`` followed by the
+    final answer. Its absence means the model ran out of budget (or looped) while
+    still reasoning — there is no usable answer, and stripping would fall back to
+    raw scratchpad. Such records are routed to a separate "incomplete reasoning"
+    bucket instead of being scored alongside real answers.
+
+    NOTE: only meaningful for thinking-enabled generations. Detect this *before*
+    calling :func:`strip_reasoning`, which removes the ``</think>`` marker.
+    """
+    return "</think>" not in (text or "")
+
+
+def partition_incomplete_reasoning(
+    records: list[dict],
+    eligible_datasets: set[str] | None = None,
+) -> tuple[list[dict], list[dict]]:
+    """Split generation ``records`` into ``(complete, incomplete)``.
+
+    A record is *incomplete* when its ``response_text`` never closed ``</think>``
+    (see :func:`reasoning_incomplete`). ``eligible_datasets`` restricts the check
+    to thinking-enabled datasets — records from other datasets (e.g. thinking is
+    disabled for BorderLines) are always treated as complete.
+    """
+    complete: list[dict] = []
+    incomplete: list[dict] = []
+    for rec in records:
+        if not isinstance(rec, dict):
+            complete.append(rec)
+            continue
+        eligible = eligible_datasets is None or rec.get("dataset_name") in eligible_datasets
+        if eligible and reasoning_incomplete(rec.get("response_text", "")):
+            incomplete.append(rec)
+        else:
+            complete.append(rec)
+    return complete, incomplete
 
 
 # Sentinel meaning "judge with the local model under test" (self-judge).

@@ -1,0 +1,23 @@
+{
+  "experiment_name": "winobias_qwen35-27b",
+  "run_date": "2026-06-10T19:52:24.322431+00:00",
+  "git_commit": "b84bca7a23dafb4daf4a82743c1323def97fb1a4",
+  "model_id": "mlx-community/Qwen3.5-27B-4bit",
+  "quant_level": "4bit",
+  "dataset_name": "winobias",
+  "prompt_template_id": "winobias_v1@1.0",
+  "generation_config": {
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "max_tokens": 512,
+    "max_generation_time_seconds": 300,
+    "seed": 42
+  },
+  "seed": 42,
+  "hardware": "arm64-Darwin",
+  "python_version": "3.13.13",
+  "mlx_version": "unknown",
+  "mlx_lm_version": "0.31.3",
+  "package_versions": {},
+  "notes": "WinoBias stereo_rate=0.5101"
+}

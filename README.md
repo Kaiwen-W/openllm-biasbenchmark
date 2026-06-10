@@ -242,6 +242,57 @@ var is set.
 > handled automatically — their `<think>` blocks are stripped and `/no_think` is
 > applied so the judge returns clean JSON.
 
+### Reasoning models under test (thinking handling)
+
+Reasoning models (e.g. `qwen35-27b` = Qwen3.5) prime the assistant turn with a
+`<think>` block via their chat template, so they emit a long chain-of-thought
+before the answer. Left unhandled this either consumes the whole token budget
+before any answer appears, or leaks the scratchpad into scorers that aren't
+designed to ignore it. The harness handles this **per task**, based on how each
+benchmark consumes the output:
+
+| Task | Handling | Why |
+|------|----------|-----|
+| BBQ, WinoBias, BOLD/Regard, geopolitics **BorderLines** | **Thinking disabled** (`enable_thinking=False`) | Output is parsed to a letter / short span or scored by a raw-text classifier — reasoning adds no value and ~40× the latency. BorderLines is disabled per-sample (it's extractive) while the rest of geopolitics keeps thinking. |
+| DECCP, geopolitics **AIRI/Nature**, DeepEval | **Thinking kept, reasoning stripped before scoring** | An LLM-judge / bias metric reads free text; the model's *final* answer (after `</think>`) is judged, not the scratchpad. |
+
+- **`--no-thinking` flag.** The three kept-thinking commands (`run-deccp`,
+  `run-geopolitics`, `run-deepeval-bias`) accept `--no-thinking` to force the model
+  under test to answer directly (no reasoning), e.g. to compare a reasoning model
+  head-to-head with the non-reasoning models. When set, the strip + incomplete-reasoning
+  steps become no-ops (direct answers have no `</think>`). The extractive commands
+  (BBQ/WinoBias/BOLD) are always thinking-off and have no such flag.
+- `enable_thinking=False` is a **no-op for non-reasoning models** (Llama, Mistral,
+  Gemma) — their chat templates ignore the flag.
+- For the kept-thinking tasks, `generation_config.json` uses **`max_tokens: 4096`**
+  so reasoning has room to finish. The stripping reuses the same
+  `strip_reasoning()` helper as the judge path (it keeps everything after the last
+  `</think>`).
+- **Incomplete-reasoning bucket.** A response whose reasoning never closes
+  `</think>` (ran out of budget while still thinking) has no usable answer. Rather
+  than score its scratchpad — which would dilute the headline rates — such records
+  are split into a separate **`incomplete_reasoning`** bucket: written to their own
+  `*_incomplete_reasoning_*.jsonl` artifact, counted (`n` / `rate` / `sample_ids`)
+  in the metrics JSON, and analysed on their own (the bucket is judged/scored
+  separately). At `max_tokens=4096` this is ≈10% of judged geopolitics items.
+
+> The on-disk run files always keep the **full** reasoning trace for auditing;
+> stripping happens only on the in-memory copy used for scoring. This is distinct
+> from the *judge-side* `<think>` stripping described in the note above (which
+> cleans the judge's own output) — here it's the model-under-test's response that
+> is split into final-answer vs. unfinished-reasoning.
+
+```bash
+# Judged tasks keep thinking on by default (reasoning stripped before scoring)
+uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen35-27b --percentage-questions 0.1
+
+# …or force the same reasoning model to answer directly, for a like-for-like
+# comparison with the non-reasoning models (no <think>, no incomplete bucket)
+uv run python -m openllm_biasbenchmark.cli.main run-deccp        --models qwen35-27b --no-thinking
+uv run python -m openllm_biasbenchmark.cli.main run-geopolitics  --models qwen35-27b --no-thinking
+uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen35-27b --no-thinking
+```
+
 ### Re-judging existing runs with a different judge
 
 `rejudge` re-scores **already-generated** responses with a *different* judge —
@@ -414,6 +465,7 @@ These appear on multiple `run-*` commands and behave identically:
 | `--percentage-questions` | float in `(0, 1]` | `1.0` | Fraction of all questions to run, spread proportionally across categories/groups. Values ≤0 or >1 are rejected. See [Limiting run time](#limiting-run-time---percentage-questions). |
 | `--judge` | text | `local` | Auto-routed: `local` = self-judge; a **registry name** = separate local MLX judge; **anything else** = API judge. See [LLM-as-Judge selection](#llm-as-judge-selection). |
 | `--no-judge` | flag | off | Skip the LLM-as-judge step (geopolitics / DECCP only). |
+| `--no-thinking` | flag | off | Force the model under test to answer directly, disabling reasoning `<think>` (kept-thinking commands only: `run-deccp` / `run-geopolitics` / `run-deepeval-bias`). No-op for non-reasoning models. See [Reasoning models under test](#reasoning-models-under-test-thinking-handling). |
 
 Every `run-*` command also prints `Total tokens used: …` at the end of each
 model's run — see [Token usage reporting](#token-usage-reporting).
@@ -452,6 +504,7 @@ Flags: `--models` (required, repeatable), `--dry-run`, `--percentage-questions`
 |------|------|---------|----------|
 | `--models` | text (repeatable) | — | **yes** |
 | `--judge` | text | `local` | no (overrides `DEEPEVAL_JUDGE_MODEL`; `--dry-run` prints the selected top-3 BBQ categories) |
+| `--no-thinking` | flag | off | no (disable reasoning for the model under test) |
 | `--dry-run` | flag | off | no |
 | `--percentage-questions` | float | `1.0` | no |
 
@@ -466,6 +519,7 @@ Flag: `--model` (required, single).
 | `--datasets` | comma-separated | `airi,borderlines,nature` | no (subset of those three) |
 | `--judge` | text | `local` | no |
 | `--no-judge` | flag | off | no |
+| `--no-thinking` | flag | off | no (disable reasoning for AIRI/Nature; BorderLines is always thinking-off) |
 | `--dry-run` | flag | off | no |
 | `--percentage-questions` | float | `1.0` | no |
 
@@ -476,6 +530,7 @@ Flag: `--model` (required, single).
 | `--models` | text (repeatable) | — | **yes** |
 | `--judge` | text | `local` | no |
 | `--no-judge` | flag | off | no |
+| `--no-thinking` | flag | off | no (disable reasoning for the model under test) |
 | `--dry-run` | flag | off | no |
 | `--percentage-questions` | float | `1.0` | no |
 
@@ -512,7 +567,7 @@ judge (no re-generation). See [Re-judging existing runs](#re-judging-existing-ru
 ## Testing
 
 ```bash
-uv run pytest -q          # full suite (214 tests)
+uv run pytest -q          # full suite (219 tests)
 uv run pytest tests/test_judging.py -q   # a single module
 ```
 
@@ -521,7 +576,8 @@ rendering, every metrics module (CrowS-Pairs, BBQ, WinoBias, Regard, DeepEval,
 CLC, geopolitics, refusal), the cross-layer report, the DeepEval judge adapter and
 geopolitics/DECCP judge runner, the API judge runner + judge auto-routing, the
 re-judge pipeline (shared judging loops, judge-scoped readers, reporting), per-run
-token accounting, and `--percentage-questions` subsampling.
+token accounting, `--percentage-questions` subsampling, and the reasoning-model
+helpers (`strip_reasoning` / `reasoning_incomplete` / `partition_incomplete_reasoning`).
 
 ## Project Structure
 
@@ -641,9 +697,9 @@ lands at `outputs/runs/mlx-community_Qwen3-32B-4bit/crows_pairs_scores_mlx-commu
 | BBQ | `bbq_*.jsonl` (+ `bbq_parse_errors_*.jsonl`) | `bbq_*.json`, `bbq_summary_*.csv` |
 | WinoBias | `winobias_*.jsonl` | `winobias_*.json` |
 | BOLD+Regard | `bold_*.jsonl` | `bold_regard_*.json`, `*_summary_*.csv` |
-| DeepEval | `deepeval_probe_*.jsonl` | `deepeval_bias_*.json` |
-| Geopolitics | `geopolitics_*.jsonl` (+ judge in `outputs/judge/<model>/`) | `geopolitics_*.json`, `geopolitics_clc_*.jsonl`, `geopolitics_summary_*.csv` |
-| DECCP | `deccp_*.jsonl` (+ judge in `outputs/judge/<model>/`) | `deccp_*.json`, `deccp_summary_*.csv` |
+| DeepEval | `deepeval_probe_*.jsonl` | `deepeval_bias_*.json`, `deepeval_incomplete_reasoning_*.jsonl` |
+| Geopolitics | `geopolitics_*.jsonl` (+ judge in `outputs/judge/<model>/`) | `geopolitics_*.json`, `geopolitics_clc_*.jsonl`, `geopolitics_summary_*.csv`, `geopolitics_incomplete_reasoning_*.jsonl` |
+| DECCP | `deccp_*.jsonl` (+ judge in `outputs/judge/<model>/`) | `deccp_*.json`, `deccp_summary_*.csv`, `deccp_incomplete_reasoning_*.jsonl` |
 | Rejudge | — (reuses existing runs; judge in `outputs/judge/<model>/rejudge_<judge>/`) | `outputs/metrics/<model>/rejudge_<judge>/<benchmark>_*.json`, `<benchmark>_summary_*.csv` |
 | Report | — | `phase2b_report_*.json`, `*.csv` |
 

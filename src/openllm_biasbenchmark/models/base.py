@@ -63,8 +63,13 @@ class ModelRunner(ABC):
         self,
         user_prompt: str,
         system_prompt: str | None = None,
+        enable_thinking: bool = True,
     ) -> str:
         """Format user/system messages using the model's chat template.
+
+        ``enable_thinking`` controls whether reasoning models are primed to emit
+        a chain-of-thought block. Set ``False`` for short extractive tasks where
+        the model should answer directly. No-op for non-reasoning models.
 
         Returns the final rendered prompt string.
         """

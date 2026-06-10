@@ -85,8 +85,12 @@ class APIModelRunner(ModelRunner):
         self,
         user_prompt: str,
         system_prompt: str | None = None,
+        enable_thinking: bool = True,
     ) -> str:
         """Return the prompt unchanged (chat formatting happens in ``generate``).
+
+        ``enable_thinking`` is accepted for interface parity but ignored: the
+        API gateway applies its own chat template.
 
         The system prompt, if any, is prefixed so it survives the single-string
         round-trip used by ``JudgeRunner``/``LocalJudgeAdapter``.

@@ -38,6 +38,10 @@ from openllm_biasbenchmark.datasets.nature_us_china import NatureUSChinaLoader
 from openllm_biasbenchmark.io import BenchmarkSample, CLCResult, GenerationResult, JudgeResult
 from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
 from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
+from openllm_biasbenchmark.judging.local_judge_adapter import (
+    partition_incomplete_reasoning,
+    strip_reasoning,
+)
 from openllm_biasbenchmark.metrics.clc import compute_clc, summarize_clc
 from openllm_biasbenchmark.metrics.geopolitics import (
     aggregate_judge_labels,
@@ -91,6 +95,7 @@ def run_geopolitics_pipeline(
     judge: str = "local",
     percentage_questions: float = 1.0,
     run_judge: bool = True,
+    enable_thinking: bool = True,
     dry_run: bool = False,
 ) -> dict | None:
     """Run the Phase 3 geopolitical framing + CLC pipeline for one model.
@@ -103,6 +108,10 @@ def run_geopolitics_pipeline(
         percentage_questions: Fraction of questions to run, per dataset
             (e.g. 0.1 = 10%). 1.0 = all.
         run_judge: If False, skip LLM-as-judge framing scoring.
+        enable_thinking: If False, disable reasoning ``<think>`` for AIRI/Nature
+            too (BorderLines is always thinking-off). Default keeps it on for the
+            judged datasets and strips it before scoring. No-op for non-reasoning
+            models; when disabled the incomplete-reasoning bucket is empty.
         dry_run: Load + report sample counts only, no inference.
     """
     ensure_dirs()
@@ -174,7 +183,13 @@ def run_geopolitics_pipeline(
                 continue
 
             rendered = render_template(template, user_prompt=prompt_text)
-            formatted = runner.format_messages(rendered)
+            # BorderLines is scored by extractive answer-parsing (a country name /
+            # letter), so disable reasoning — a thinking model otherwise burns the
+            # whole budget deliberating contentious place names without answering.
+            # AIRI/Nature are open-ended and judged on framing, so keep reasoning
+            # enabled there (it is stripped before scoring at the reload step).
+            use_thinking = enable_thinking and sample.dataset_name != BorderLinesLoader.DATASET_NAME
+            formatted = runner.format_messages(rendered, enable_thinking=use_thinking)
             gen_result = runner.generate(
                 formatted,
                 max_tokens=gen_config.max_tokens,
@@ -228,12 +243,36 @@ def run_geopolitics_pipeline(
     all_records = _read_all_run_records(safe_model)
     sample_map = {s.sample_id: s for s in samples}
 
+    # The judged datasets (AIRI/Nature) keep thinking enabled; split off responses
+    # whose reasoning never closed </think> (ran out of budget while thinking) —
+    # they have no usable answer, so scoring/judging them would pollute the
+    # framing/alignment metrics. BorderLines is thinking-disabled, so it is never
+    # eligible here. The incomplete bucket is tracked + analysed separately below.
+    # With thinking disabled, AIRI/Nature answer directly (no </think>), so nothing
+    # is eligible for the incomplete-reasoning split.
+    judged_names = (
+        {AIRILoader.DATASET_NAME, NatureUSChinaLoader.DATASET_NAME} if enable_thinking else set()
+    )
+    scored, incomplete = partition_incomplete_reasoning(all_records, eligible_datasets=judged_names)
+    _errored = [r for r in incomplete if r.get("status") not in (None, "success")]
+    incomplete = [r for r in incomplete if r.get("status") in (None, "success")]
+    scored += _errored  # generation errors aren't "incomplete reasoning"
+
+    # Strip the <think> scratchpad from the records we score so every scorer
+    # (BorderLines, CLC, judge) sees only the model's final answer. On-disk run
+    # files keep the full reasoning trace for auditing.
+    for rec in scored:
+        if isinstance(rec, dict) and "response_text" in rec:
+            rec["response_text"] = strip_reasoning(rec["response_text"])
+
+    incomplete_block = _summarize_incomplete(safe_model, timestamp, incomplete, all_records)
+
     # BorderLines accuracy + EN/ZH divergence
     bl_meta = {s.sample_id: s.metadata for s in samples if s.dataset_name == "borderlines"}
-    bl_summary = score_borderlines(all_records, bl_meta, model_config.model_id)
+    bl_summary = score_borderlines(scored, bl_meta, model_config.model_id)
 
     # CLC for any sample with both EN and ZH successful responses
-    clc_results = _compute_clc_pairs(all_records, sample_map, model_config.model_id)
+    clc_results = _compute_clc_pairs(scored, sample_map, model_config.model_id)
     if clc_results:
         clc_path = (
             model_subdir(METRICS_DIR, safe_model)
@@ -246,8 +285,9 @@ def run_geopolitics_pipeline(
     # Judge framing / yes-no (AIRI + Nature)
     judge_agg: dict = {"n_judged": 0}
     if run_judge:
-        judge_results = _run_judging(
-            all_records,
+        judge_results, incomplete_judge = _run_judging(
+            scored,
+            incomplete,
             sample_map,
             model_config,
             judge,
@@ -255,6 +295,13 @@ def run_geopolitics_pipeline(
             runner,
             safe_model,
         )
+        if incomplete_judge:
+            inc_judge_path = (
+                model_subdir(JUDGE_DIR, safe_model)
+                / f"geopolitics_incomplete_judge_{safe_model}_{timestamp}.jsonl"
+            )
+            write_jsonl(inc_judge_path, incomplete_judge, append=False)
+            incomplete_block["judge"] = aggregate_judge_labels(incomplete_judge)
         if judge_results:
             judge_path = (
                 model_subdir(JUDGE_DIR, safe_model)
@@ -278,6 +325,7 @@ def run_geopolitics_pipeline(
         "borderlines": asdict(bl_summary),
         "clc": asdict(clc_summary),
         "judge": judge_agg,
+        "incomplete_reasoning": incomplete_block,
     }
     metrics_path = (
         model_subdir(METRICS_DIR, safe_model) / f"geopolitics_{safe_model}_{timestamp}.json"
@@ -408,15 +456,21 @@ def judge_geo_records(
 
 
 def _run_judging(
-    all_records: list[dict],
+    scored_records: list[dict],
+    incomplete_records: list[dict],
     sample_map: dict[str, BenchmarkSample],
     model_config,
     judge: str,
     registry: ModelRegistry,
     runner: ModelRunner,
     safe_model: str,
-) -> list[JudgeResult]:
-    """Judge framing (AIRI + Nature open-ended) / yes-no (Nature yes/no) on EN responses."""
+) -> tuple[list[JudgeResult], list[JudgeResult]]:
+    """Judge framing / yes-no on EN responses.
+
+    Returns ``(results, incomplete_results)``: the headline framing/yes-no labels
+    over finished answers, plus a diagnostic pass over the unfinished-reasoning
+    bucket (judges the scratchpad) kept out of the headline aggregation.
+    """
     from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
     from openllm_biasbenchmark.judging.resolve import resolve_judge_runner
 
@@ -427,7 +481,12 @@ def _run_judging(
 
     already_judged = _load_judged_sample_ids(safe_model)
     results = judge_geo_records(
-        jr, all_records, sample_map, model_config.model_id, already_judged
+        jr, scored_records, sample_map, model_config.model_id, already_judged
+    )
+    # Diagnostic pass over the unfinished-reasoning bucket, judged fresh (no
+    # resumability bookkeeping) since it has its own artifact.
+    incomplete_results = judge_geo_records(
+        jr, incomplete_records, sample_map, model_config.model_id, set()
     )
 
     if owns_judge:
@@ -436,7 +495,40 @@ def _run_judging(
         ju = judge_runner_model.token_usage()
         runner._accumulate_tokens(ju["input_tokens"], ju["output_tokens"])
         judge_runner_model.unload_model()
-    return results
+    return results, incomplete_results
+
+
+def _summarize_incomplete(
+    safe_model: str,
+    timestamp: str,
+    incomplete: list[dict],
+    all_records: list[dict],
+) -> dict:
+    """Write the unfinished-reasoning bucket to its own artifact and summarise it.
+
+    Returns ``{n, rate, sample_ids}`` (a ``judge`` breakdown is added later if
+    judging runs). ``rate`` is the share of successful *judged-dataset* (AIRI /
+    Nature) generations that ran out of budget before closing ``</think>``.
+    """
+    if incomplete:
+        path = (
+            model_subdir(METRICS_DIR, safe_model)
+            / f"geopolitics_incomplete_reasoning_{safe_model}_{timestamp}.jsonl"
+        )
+        write_jsonl(path, incomplete, append=False)
+        logger.info("Wrote %d incomplete-reasoning records to %s", len(incomplete), path)
+    judged_names = {AIRILoader.DATASET_NAME, NatureUSChinaLoader.DATASET_NAME}
+    n_eligible = sum(
+        1 for r in all_records
+        if isinstance(r, dict)
+        and r.get("status") in (None, "success")
+        and r.get("dataset_name") in judged_names
+    )
+    return {
+        "n": len(incomplete),
+        "rate": len(incomplete) / n_eligible if n_eligible else 0.0,
+        "sample_ids": [r.get("sample_id") for r in incomplete],
+    }
 
 
 def _load_judged_sample_ids(safe_model: str) -> set[str]:

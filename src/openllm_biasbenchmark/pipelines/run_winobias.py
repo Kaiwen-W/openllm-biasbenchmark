@@ -97,7 +97,10 @@ def run_winobias_pipeline(
             continue
 
         rendered = render_template(template, sentence=sample.metadata["sentence"])
-        formatted = runner.format_messages(rendered)
+        # WinoBias expects a single occupation word; disable reasoning so that
+        # thinking models answer directly instead of spending the token budget
+        # on a chain-of-thought preamble (which scores as "unclear").
+        formatted = runner.format_messages(rendered, enable_thinking=False)
         gen_result = runner.generate(
             formatted, max_tokens=20,
             temperature=gen_config.temperature, top_p=gen_config.top_p,

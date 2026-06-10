@@ -125,13 +125,42 @@ model id with `/` → `_`, e.g. `mlx-community_Qwen3-32B-4bit`):
       top section) for reporting-grade bias scores — the default self-judge (model
       grading its own outputs) is methodologically weak and the 4-bit local model is
       a weaker judge.
-- [ ] **Decide whether to strip `<think>` from probe *responses* before judging.**
-      Currently only the judge's *own* output is stripped; the probe responses being
-      judged still contain Qwen3 reasoning blocks, which may skew bias detection.
-- [ ] **Generalize "disable thinking" beyond Qwen3.** `/no_think` is Qwen3-specific;
-      other local reasoning judges rely only on the `_strip_thinking()` safety net.
+- [x] **Decide whether to strip `<think>` from probe *responses* before judging.**
+      Done (2026-06-10). Reasoning is now handled per task across all pipelines —
+      probe responses (and DECCP/geopolitics responses) are stripped via
+      `strip_reasoning()` before judging; extractive tasks disable thinking
+      outright. See **PROBLEMS_ENCOUNTERED.md → Reasoning-model thinking handling**
+      and the README "Reasoning models under test" section.
+- [ ] **Generalize "disable thinking" beyond Qwen3.** Partially addressed:
+      `enable_thinking=False` is forwarded to the tokenizer chat template (works for
+      any model that honors it, no-op otherwise), replacing reliance on the
+      Qwen3-only `/no_think` for the model under test. Other reasoning families
+      with a different priming scheme still fall back to the `strip_reasoning()`
+      safety net — verify per family as new models are added.
 - [ ] Run Layer 3 across all 5 models and confirm probe results are non-trivial
       (no `error:` reasons) for each.
+
+## Reasoning-Model Re-Runs (after the thinking fix, 2026-06-10)
+
+The per-task thinking handling (disable for extractive, keep+strip for judged,
+`max_tokens` 512→4096) landed as a **code-only** change — existing `qwen35-27b`
+runs made *before* it are polluted and need regenerating. Non-reasoning models
+(Llama/Mistral/Gemma) are unaffected (their templates ignore `enable_thinking`).
+
+- [ ] **Regenerate `qwen35-27b` BBQ** — old run scored ~chance accuracy (letters
+      pulled from the `Thinking Process:` scratchpad). With thinking disabled,
+      a 3% smoke run already jumped 0.43→0.96 accuracy.
+- [ ] **Regenerate `qwen35-27b` geopolitics** — old run was 512-token-truncated, so
+      the judge scored pure scratchpad. Needs fresh generation at 4096.
+- [ ] **Re-judge (no regen) `qwen35-27b` DECCP** — the old generations *did* finish
+      (`</think>` present), so `rejudge --benchmark deccp` with the new
+      `strip_reasoning` step produces correct labels without re-generating.
+- [ ] **Review the `incomplete_reasoning` bucket** after re-runs — at 4096 ≈10% of
+      judged geopolitics items still don't close `</think>`. Inspect the
+      `*_incomplete_reasoning_*.jsonl` artifacts; if the rate is high for a model,
+      consider raising `max_tokens` further (cost: ~21% per +slice, diminishing
+      returns — see PROBLEMS_ENCOUNTERED.md).
+- [ ] **WinoBias `qwen35-27b` is already clean** (re-run on 2026-06-10).
 
 ## Remaining Phases (Not Yet Implemented)
 
@@ -250,3 +279,8 @@ uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen
 - **DeepEval** requires Python 3.11+ and may conflict with some MLX library versions if using older environments
 - **All judge pipelines default to self-judging** — without `--judge`/`DEEPEVAL_JUDGE_MODEL`, the model under test grades its own responses. Convenient (no API key) but biased; prefer an API judge (`--judge gpt-4o`, `JUDGE_API_KEY` in `.env`) for trustworthy scores. See the top section.
 - **Regard scorer** (`evaluate.load("regard")`) downloads a ~500MB sentiment model on first use
+- **Reasoning models that never finish thinking** — for kept-thinking judged tasks
+  (DECCP / geopolitics AIRI-Nature / DeepEval), ≈10% of items can still exhaust the
+  4096-token budget without closing `</think>`. These have no usable answer and are
+  excluded from headline rates into a separate `incomplete_reasoning` bucket (with
+  its own artifact + analysis), not silently dropped. See PROBLEMS_ENCOUNTERED.md.

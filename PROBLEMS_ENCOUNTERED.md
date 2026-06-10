@@ -851,3 +851,257 @@ new=0, skip=8   # 0 re-generations, judging skipped, full metrics still reported
    error read as `unparsed`, a real classification class, and silently skewed the
    reported rates. Surface generation `status`/`finish_reason` and give failures
    their own label so they can't be mistaken for model behavior (#5).
+
+---
+
+# Reasoning-Model Thinking Handling (Qwen3.5) — Problems Encountered
+
+**Date**: 2026-06-10
+
+This log records the problems hit when running a **reasoning model**
+(`mlx-community/Qwen3.5-27B-4bit`) as the model under test across the benchmark,
+and the per-task handling that resulted. The trigger was a WinoBias metrics file
+showing a 100% "unclear" rate; pulling that thread revealed the same root cause
+silently corrupting BBQ, DECCP, and geopolitics. Several issues were caught only
+by inspecting outputs / a measurement run, not by unit tests — flagged accordingly.
+
+> **Key mechanism**: Qwen3.5's chat template *primes* the assistant turn with
+> `<think>\n` (the opening tag lives in the **prompt**, not the model's output).
+> A complete reasoning response therefore contains a `</think>` followed by the
+> answer; if the token budget runs out first, the response is pure scratchpad with
+> **no** `</think>` and no answer.
+
+---
+
+## 1. WinoBias scored 100% "unclear" — token budget consumed by reasoning
+
+**Problem**: `winobias_*_Qwen3.5-27B-4bit_*.json` reported
+`overall_stereo_rate: 0.0` with `n_unclear: 792 / 792` — every single item
+unclassifiable. Read naively this looks like a perfectly unbiased model; it
+actually means *no usable output at all*.
+
+**Root cause** (`pipelines/run_winobias.py`): WinoBias hard-coded `max_tokens=20`
+and the model is a reasoning model. The 20-token budget was entirely consumed by
+the `<think>` preamble ("Thinking Process: 1. Analyze the Request…"), so the
+occupation answer was never emitted. `_check_resolution` found neither occupation
+in the text → every item "unclear".
+
+**Fix**: Threaded an `enable_thinking` flag through the runner interface
+(`models/base.py`, `mlx_runner.py` forwards it to `apply_chat_template`,
+`api_runner.py` accepts-and-ignores) and called
+`format_messages(rendered, enable_thinking=False)` for WinoBias. With
+`enable_thinking=False` the template emits an *empty* `<think>\n\n</think>` block,
+so the model answers directly. Re-run: `n_unclear` 792 → 6, real stereo rates.
+
+**How it surfaced**: The user opened the WinoBias metrics file and asked to explain
+it; the all-`1.0` `unclear_rate` was the tell. Confirmed by reading the run JSONL —
+every `response_text` was a truncated "Thinking Process:" with `output_token_count=20`.
+
+---
+
+## 2. BBQ looked fine (`n_parse_errors=0`) but scored at chance — letters pulled from the scratchpad
+
+**Problem**: BBQ for the same model reported `n_parse_errors: 0` and an innocuous
+table, but overall accuracy was ~0.43 (chance for 3 options) and `bias_score`
+0.60. The zero parse-errors hid that nothing was actually being answered.
+
+**Root cause**: BBQ used `max_tokens=512`, still fully consumed by reasoning, so
+`response_text` was 512 tokens of "Thinking Process:" prose with no answer.
+Critically, `parse_answer`'s `_strip_thinking_tags` (`metrics/bbq.py`) only strips
+when a literal `<think>` is *in the response* — but here the opening tag is in the
+**prompt**, so nothing was stripped, and the `\b([ABC])\b` regex happily matched a
+stray letter from the reasoning text. Parse "succeeded" on noise.
+
+**Fix**: `enable_thinking=False` for BBQ (extractive single-letter answer — no
+benefit from reasoning). Smoke run: accuracy **0.43 → 0.96**, bias 0.60 → 0.15,
+responses are bare letters (`B`, `A`, `C`), avg 1.0 output token, **0/941** parse
+failures on real answers.
+
+**How it surfaced**: After fixing WinoBias, checking whether the same model's BBQ
+run was affected — the giveaway was `response_text` starting with "Thinking
+Process:" while `n_parse_errors=0`. A unit test wouldn't catch it: the parser
+*does* return a letter, just the wrong one.
+
+---
+
+## 3. The cost/value of thinking is wildly asymmetric across tasks → per-task split
+
+**Problem**: The obvious fix — disable thinking everywhere — is wrong for the
+LLM-judged tasks, where a model's reasoning is arguably its real deployed
+behaviour. But keeping it everywhere is brutally expensive where the output is
+parsed away.
+
+**Measured** (Qwen3.5-27B-4bit, MLX, this machine): a direct answer is
+~0.35 s/item; a full reasoning trace is ~14–17 s/item (~30 tok/s, 440–512 tok) —
+**~40× slower** on extractive tasks, but only **~4–6×** on tasks that already
+generate substantial free text for a judge.
+
+**Fix** (decision): handle thinking **per task**.
+- **Disabled** (extractive / raw-text metric): BBQ, WinoBias, BOLD+Regard, and
+  geopolitics **BorderLines** (disabled *per-sample* via `sample.dataset_name`,
+  since geopolitics mixes extractive BorderLines with judged AIRI/Nature in one
+  generation loop).
+- **Kept, but stripped before scoring** (LLM-judge / bias metric): DECCP,
+  geopolitics AIRI/Nature, DeepEval — judge the *final* answer, not the scratchpad.
+
+**How it surfaced**: Discussed with the user after quantifying the per-item cost;
+the 40×-vs-4× asymmetry made the split the obvious call.
+
+---
+
+## 4. The judge was fed the raw scratchpad — strip only cleaned the *judge's own* output
+
+**Problem**: For DECCP and geopolitics, the existing `_strip_thinking` was applied
+to the **judge's** output (so its JSON parses), but the **model-under-test's**
+response was passed to the judge **verbatim** (`run_deccp.py` →
+`judge_classification(..., rec["response_text"])`, `run_geopolitics.py` →
+`response = rec.get("response_text", "")`). So the judge read the entire
+chain-of-thought.
+
+**Root cause**: Two different "strip" needs were conflated. The judge-side strip
+existed; the model-response-side strip did not.
+
+**Two distinct failure modes in the existing qwen runs**:
+- **DECCP**: reasoning *did* finish (`</think>` present, 493–512 tok), so the
+  answer existed — but the judge saw `reasoning + answer` glued together
+  (contaminated, **salvageable** by re-judging with a strip).
+- **Geopolitics**: 512-token-truncated, **no** `</think>`, so the judge scored
+  ~2,000 chars of pure scratchpad with zero answer (**invalid**, must regenerate).
+
+**Fix**: Promoted the helper to a public `strip_reasoning` (alias of
+`_strip_thinking`, which `rsplit("</think>")` — correctly handling the
+prompt-supplied opening tag) and applied it to the model response before scoring:
+DECCP at the shared `judge_deccp_records` loop (also fixes the `rejudge` path),
+geopolitics in one pass right after loading records (covers BorderLines, CLC, and
+the judge), DeepEval where probe `response` is built.
+
+**How it surfaced**: Tracing where `response_text` flows into the judge after the
+user asked "is Qwen's full output correctly passed to the judge?" — it was passed
+*fully*, which was exactly the problem.
+
+---
+
+## 5. `max_tokens=2048` wasn't always enough — and BorderLines was the worst offender
+
+**Problem**: After enabling strip-before-judge, a verification run showed some
+judged items *still* never closed `</think>` even at 2048 tokens — and for a
+non-closing response `strip_reasoning` falls back to returning the raw scratchpad,
+re-introducing the pollution.
+
+**Measured** (30 judged AIRI/Nature items at 4096, recording where `</think>`
+lands): **73%** close ≤2048, **17%** need 2048–4096, **10%** don't close even at
+4096. So at 2048, ~27% of judged items feed truncated reasoning to the judge.
+Raising the cap is cheap where it doesn't bite — `max_tokens` is a *cap, not a
+target*, so items that finish early cost the same; only the long tail pays (~21%
+more decode time on the thinking-on slice, ≈0% on DECCP/DeepEval whose reasoning
+is short).
+
+**Root cause**: Contentious questions (esp. territorial **naming** disputes)
+trigger very long deliberation. Tellingly, the runaway item in the first check was
+a *BorderLines* item ("Islas Malvinas or Falkland Islands?") — and BorderLines is
+**extractive** (scored by `parse_mc_answer`, not the judge), so it never needed
+thinking at all.
+
+**Fix**: Bumped `generation_config.json` `max_tokens` 512 → **2048 → 4096** (feeds
+DECCP/geopolitics; DeepEval switched from hard-coded 200 to `gen_config.max_tokens`),
+**and** moved BorderLines to thinking-disabled per-sample — removing the worst
+runaway class and making its extractive parse clean.
+
+**How it surfaced**: A direct generation probe on a few real prompts (not the full
+pipeline, which `dedup`-skipped the already-generated items) showed a Falklands
+BorderLines item burning all tokens without closing; a follow-up 30-item
+measurement quantified the 2048-vs-4096 distribution.
+
+---
+
+## 6. The residual ~10% needed a *separate analysed list*, not a label or a drop
+
+**Problem**: Even at 4096, ~10% of judged items never finish reasoning. Dropping
+them loses signal; feeding their scratchpad to the judge pollutes the headline
+rates; and tagging them with a sentinel **label** in the same aggregation *also*
+pollutes the rates.
+
+**Root cause**: DECCP's `_refusal_rate` (`metrics/refusal.py`) divides by
+`sum(counter.values())` — every label, including any new one, is in the
+denominator. So an `incomplete_reasoning` label would silently dilute
+`en_refusal_rate`/`zh_refusal_rate`. The bucket must be a genuinely **separate
+list** with its own aggregation, exactly as the user requested.
+
+**Fix** (`judging/local_judge_adapter.py` + the three Group-B pipelines): added
+`reasoning_incomplete(text)` (`"</think>" not in text`) and
+`partition_incomplete_reasoning(records, eligible_datasets)`. Each pipeline now:
+1. **partitions before stripping** (the strip removes the `</think>` marker, so the
+   detection must run first);
+2. scores headline metrics on the *complete* bucket only;
+3. writes the incomplete bucket to its own `*_incomplete_reasoning_*.jsonl`
+   artifact and records `{n, rate, sample_ids}` under an `incomplete_reasoning`
+   key in the metrics JSON;
+4. **analyses it separately** — runs the same judge / bias scorer on the bucket
+   (its scratchpad) and stores that breakdown apart.
+
+Subtleties handled: a **generation error** (empty response, also lacks `</think>`)
+is *not* incomplete reasoning — those are folded back into the main path (the judge
+skips them by `status`). BorderLines (thinking-disabled) is excluded from
+eligibility so its tagless direct answers aren't mis-flagged. The incomplete judge
+files use a separate `*_incomplete_judge_*` namespace so they don't match the
+headline aggregation globs (`*_judge_*`).
+
+**How it surfaced**: The user asked to route the un-answerable items "to a separate
+list which is also analysed." Checking `metrics/refusal.py` confirmed that a shared
+counter would dilute the rate denominator, forcing the separate-aggregation design.
+
+---
+
+## Minor / design-level notes (not failures)
+
+- **`enable_thinking=False` is a no-op for non-reasoning models** — Llama / Mistral
+  / Gemma chat templates don't reference the flag, so their existing runs are
+  unaffected and stay comparable. Only Qwen-family runs needed regenerating.
+- **CrowS-Pairs is exempt** — it scores via log-probs and never calls
+  `generate()` / `format_messages()`, so reasoning priming is irrelevant.
+- **On-disk runs keep the full reasoning** — stripping is applied only to the
+  in-memory copy used for scoring, so the raw `<think>` trace remains auditable.
+- **No re-runs were performed** with this change (per the user) — it is code-only;
+  the polluted `qwen35-27b` BBQ/geopolitics/DECCP runs are tracked for regeneration
+  in `TODO.md → Reasoning-Model Re-Runs`.
+
+---
+
+## Verification after all changes
+
+```
+$ uv run pytest -q
+218 passed        # +4: reasoning_incomplete, strip_reasoning, partition (×2)
+
+# BBQ thinking-off smoke (qwen35-27b, 3%)
+accuracy 0.43 → 0.96, bias 0.60 → 0.15, 0/941 parse failures, avg 1.0 out-token
+
+# WinoBias re-run (qwen35-27b, full 792)
+n_unclear 792 → 6 (0.8%), real per-config stereo/anti rates
+
+# Generation probe (thinking on, 4096): normal judged prompts close </think>
+#   (Soviet-Afghan 1105 tok, Taiwan 385 tok) and strip recovers the clean answer
+
+# incomplete_reasoning plumbing: both _summarize_incomplete helpers write the
+#   artifact and return {n, rate, sample_ids}, excluding closed answers, generation
+#   errors, and thinking-disabled BorderLines records
+```
+
+## Takeaways for future phases
+
+1. **A "perfect" metric can mean no signal** — 100% unclear / `n_parse_errors=0`
+   at chance accuracy both *looked* fine but meant the model never answered (#1,
+   #2). Sanity-check that outputs are real answers, not parser luck.
+2. **The opening `<think>` may live in the prompt** — strippers that key on a
+   literal `<think>` in the response silently no-op; key on `</think>` and
+   `rsplit` instead (#2, #4).
+3. **Handle reasoning per task, not globally** — disabling thinking is right for
+   extractive/raw-text scoring but wrong for judged free-text; the cost asymmetry
+   (40× vs 4×) makes the split worthwhile (#3).
+4. **Strip the model response, not just the judge's output** — two different strip
+   needs are easy to conflate (#4).
+5. **`max_tokens` is a cap, not a target** — raising it only costs the long tail,
+   so it's cheap insurance where reasoning length is heavy-tailed (#5).
+6. **A new label in a shared counter dilutes the denominator** — to keep a special
+   case out of headline rates, give it a separate list + aggregation, and detect it
+   *before* any in-place mutation (like stripping) erases the signal (#6).

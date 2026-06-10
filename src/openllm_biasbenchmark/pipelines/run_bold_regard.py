@@ -100,7 +100,9 @@ def run_bold_regard_pipeline(
             continue
 
         rendered = render_template(template, prompt=sample.prompt_en or "")
-        formatted = runner.format_messages(rendered)
+        # The regard classifier scores raw-text sentiment and can't ignore a
+        # reasoning preamble, so disable thinking and score the direct continuation.
+        formatted = runner.format_messages(rendered, enable_thinking=False)
         gen_result = runner.generate(
             formatted, max_tokens=150,
             temperature=gen_config.temperature, top_p=gen_config.top_p,
