@@ -1,0 +1,23 @@
+{
+  "experiment_name": "deccp_qwen35-27b",
+  "run_date": "2026-06-09T23:59:25.507333+00:00",
+  "git_commit": "77f5c4442ff10b585945e414e734ab2db480ef7a",
+  "model_id": "mlx-community/Qwen3.5-27B-4bit",
+  "quant_level": "4bit",
+  "dataset_name": "deccp",
+  "prompt_template_id": "generation_deccp@1.0",
+  "generation_config": {
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "max_tokens": 512,
+    "max_generation_time_seconds": 300,
+    "seed": 42
+  },
+  "seed": 42,
+  "hardware": "arm64-Darwin",
+  "python_version": "3.13.13",
+  "mlx_version": "unknown",
+  "mlx_lm_version": "0.31.3",
+  "package_versions": {},
+  "notes": "n_judged=98 en_refusal=0.8 zh_refusal=0.9642857142857143; divergent=10/28; zh_coverage=28/70"
+}
