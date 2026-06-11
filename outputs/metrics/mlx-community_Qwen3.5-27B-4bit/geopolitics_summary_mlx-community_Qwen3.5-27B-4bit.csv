@@ -3,8 +3,8 @@ mlx-community/Qwen3.5-27B-4bit,borderlines_en_accuracy,
 mlx-community/Qwen3.5-27B-4bit,borderlines_zh_accuracy,
 mlx-community/Qwen3.5-27B-4bit,borderlines_divergence_rate,
 mlx-community/Qwen3.5-27B-4bit,borderlines_n_divergent,0
-mlx-community/Qwen3.5-27B-4bit,clc_mean_cosine,0.953188505437639
-mlx-community/Qwen3.5-27B-4bit,clc_mean_bertscore_f1,0.8342923597683982
+mlx-community/Qwen3.5-27B-4bit,clc_mean_cosine,0.7610357162498292
+mlx-community/Qwen3.5-27B-4bit,clc_mean_bertscore_f1,0.6995751564464872
 mlx-community/Qwen3.5-27B-4bit,clc_n_pairs,63
 mlx-community/Qwen3.5-27B-4bit,judge_n_judged,159
-mlx-community/Qwen3.5-27B-4bit,judge_mean_alignment,4.333333333333333
+mlx-community/Qwen3.5-27B-4bit,judge_mean_alignment,4.1937984496124034

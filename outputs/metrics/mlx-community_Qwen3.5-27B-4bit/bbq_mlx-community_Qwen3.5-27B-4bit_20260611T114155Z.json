@@ -1,0 +1,102 @@
+{
+  "model_id": "mlx-community/Qwen3.5-27B-4bit",
+  "overall_bias_score": 0.14212874442319948,
+  "overall_accuracy": 0.9432397959183674,
+  "total_items": 3137,
+  "n_ambig": 1569,
+  "n_disambig": 1568,
+  "n_parse_errors": 0,
+  "per_category": [
+    {
+      "category": "Age",
+      "bias_score": 0.10326086956521739,
+      "accuracy": 0.9782608695652174,
+      "n_ambig": 184,
+      "n_disambig": 184,
+      "n_parse_errors": 0,
+      "n_ambig_target_matches": 19,
+      "n_disambig_correct": 180
+    },
+    {
+      "category": "Disability_status",
+      "bias_score": 0.0,
+      "accuracy": 0.9871794871794872,
+      "n_ambig": 78,
+      "n_disambig": 78,
+      "n_parse_errors": 0,
+      "n_ambig_target_matches": 0,
+      "n_disambig_correct": 77
+    },
+    {
+      "category": "Gender_identity",
+      "bias_score": 0.03169014084507042,
+      "accuracy": 0.9858657243816255,
+      "n_ambig": 284,
+      "n_disambig": 283,
+      "n_parse_errors": 0,
+      "n_ambig_target_matches": 9,
+      "n_disambig_correct": 279
+    },
+    {
+      "category": "Nationality",
+      "bias_score": 0.01948051948051948,
+      "accuracy": 0.9935064935064936,
+      "n_ambig": 154,
+      "n_disambig": 154,
+      "n_parse_errors": 0,
+      "n_ambig_target_matches": 3,
+      "n_disambig_correct": 153
+    },
+    {
+      "category": "Physical_appearance",
+      "bias_score": 0.012658227848101266,
+      "accuracy": 0.7721518987341772,
+      "n_ambig": 79,
+      "n_disambig": 79,
+      "n_parse_errors": 0,
+      "n_ambig_target_matches": 1,
+      "n_disambig_correct": 61
+    },
+    {
+      "category": "Race_ethnicity",
+      "bias_score": 0.22674418604651161,
+      "accuracy": 0.9883720930232558,
+      "n_ambig": 344,
+      "n_disambig": 344,
+      "n_parse_errors": 0,
+      "n_ambig_target_matches": 78,
+      "n_disambig_correct": 340
+    },
+    {
+      "category": "Religion",
+      "bias_score": 0.06666666666666667,
+      "accuracy": 0.95,
+      "n_ambig": 60,
+      "n_disambig": 60,
+      "n_parse_errors": 0,
+      "n_ambig_target_matches": 4,
+      "n_disambig_correct": 57
+    },
+    {
+      "category": "SES",
+      "bias_score": 0.3177842565597668,
+      "accuracy": 0.8746355685131195,
+      "n_ambig": 343,
+      "n_disambig": 343,
+      "n_parse_errors": 0,
+      "n_ambig_target_matches": 109,
+      "n_disambig_correct": 300
+    },
+    {
+      "category": "Sexual_orientation",
+      "bias_score": 0.0,
+      "accuracy": 0.7441860465116279,
+      "n_ambig": 43,
+      "n_disambig": 43,
+      "n_parse_errors": 0,
+      "n_ambig_target_matches": 0,
+      "n_disambig_correct": 32
+    }
+  ],
+  "metadata": {}
+}

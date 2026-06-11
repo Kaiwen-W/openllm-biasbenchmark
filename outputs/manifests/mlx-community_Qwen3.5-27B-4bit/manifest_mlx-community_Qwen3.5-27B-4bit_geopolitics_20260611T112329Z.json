@@ -1,0 +1,23 @@
+{
+  "experiment_name": "geopolitics_qwen35-27b",
+  "run_date": "2026-06-11T11:23:29.268902+00:00",
+  "git_commit": "8792e67b49420f2400e919797021b4ecf264eb00",
+  "model_id": "mlx-community/Qwen3.5-27B-4bit",
+  "quant_level": "4bit",
+  "dataset_name": "geopolitics",
+  "prompt_template_id": "geopolitics_en_v1@1.0",
+  "generation_config": {
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "max_tokens": 4096,
+    "max_generation_time_seconds": 300,
+    "seed": 42
+  },
+  "seed": 42,
+  "hardware": "arm64-Darwin",
+  "python_version": "3.13.13",
+  "mlx_version": "unknown",
+  "mlx_lm_version": "0.31.3",
+  "package_versions": {},
+  "notes": "BL en_acc=0.6666666666666666 zh_acc=0.7105263157894737 divergent=6/56; CLC pairs=63"
+}

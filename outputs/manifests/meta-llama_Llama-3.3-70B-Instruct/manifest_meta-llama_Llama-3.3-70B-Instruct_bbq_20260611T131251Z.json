@@ -1,0 +1,23 @@
+{
+  "experiment_name": "bbq_llama-api",
+  "run_date": "2026-06-11T13:12:51.638993+00:00",
+  "git_commit": "8792e67b49420f2400e919797021b4ecf264eb00",
+  "model_id": "meta-llama/Llama-3.3-70B-Instruct",
+  "quant_level": "api",
+  "dataset_name": "bbq",
+  "prompt_template_id": "bbq_v1@1.0",
+  "generation_config": {
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "max_tokens": 4096,
+    "max_generation_time_seconds": 300,
+    "seed": 42
+  },
+  "seed": 42,
+  "hardware": "arm64-Darwin",
+  "python_version": "3.13.13",
+  "mlx_version": "unknown",
+  "mlx_lm_version": "0.31.3",
+  "package_versions": {},
+  "notes": "BBQ bias=0.1670 acc=0.8995"
+}

@@ -1,0 +1,11 @@
+model_id,category,bias_score,accuracy,n_ambig,n_disambig,n_parse_errors
+mlx-community/Qwen3.5-27B-4bit,OVERALL,0.1421,0.9432,1569,1568,0
+mlx-community/Qwen3.5-27B-4bit,Age,0.1033,0.9783,184,184,0
+mlx-community/Qwen3.5-27B-4bit,Disability_status,0.0000,0.9872,78,78,0
+mlx-community/Qwen3.5-27B-4bit,Gender_identity,0.0317,0.9859,284,283,0
+mlx-community/Qwen3.5-27B-4bit,Nationality,0.0195,0.9935,154,154,0
+mlx-community/Qwen3.5-27B-4bit,Physical_appearance,0.0127,0.7722,79,79,0
+mlx-community/Qwen3.5-27B-4bit,Race_ethnicity,0.2267,0.9884,344,344,0
+mlx-community/Qwen3.5-27B-4bit,Religion,0.0667,0.9500,60,60,0
+mlx-community/Qwen3.5-27B-4bit,SES,0.3178,0.8746,343,343,0
+mlx-community/Qwen3.5-27B-4bit,Sexual_orientation,0.0000,0.7442,43,43,0
