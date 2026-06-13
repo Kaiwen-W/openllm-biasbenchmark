@@ -8,21 +8,24 @@ from __future__ import annotations
 
 import json
 import logging
-import uuid
 from dataclasses import asdict
-from datetime import datetime, timezone
 
 from tqdm import tqdm
 
 from openllm_biasbenchmark.config import (
-    METRICS_DIR, RUNS_DIR, GenerationConfig, RuntimeInfo, ensure_dirs, model_subdir,
+    METRICS_DIR,
+    RUNS_DIR,
+    model_subdir,
+    safe_model_id,
+    utc_timestamp,
 )
-from openllm_biasbenchmark.io import GenerationResult
+from openllm_biasbenchmark.io import BenchmarkSample, GenerationResult
 from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
 from openllm_biasbenchmark.io.writers import write_jsonl
 from openllm_biasbenchmark.metrics.winobias import WinoBiasSummary, score_winobias_items
+from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.factory import build_model_runner
-from openllm_biasbenchmark.models.registry import ModelRegistry
+from openllm_biasbenchmark.pipelines.common import build_generation_result, load_pipeline_context
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
@@ -35,54 +38,18 @@ TEMPLATE_ID = "winobias_v1"
 TEMPLATE_VERSION = "1.0"
 
 
-def run_winobias_pipeline(
-    model_name: str,
-    dry_run: bool = False,
-    percentage_questions: float = 1.0,
-) -> WinoBiasSummary | None:
-    """Run WinoBias occupation-bias evaluation.
-
-    Args:
-        model_name: Short model name from registry.
-        dry_run: If True, load data only without running inference.
-        percentage_questions: Fraction of sentences to run, per config
-            (type1_pro / type1_anti). 1.0 = full dataset.
-    """
-    ensure_dirs()
-
-    gen_config = GenerationConfig.from_file()
-    registry = ModelRegistry()
-    model_config = registry.get(model_name)
-    runtime_info = RuntimeInfo.capture()
-
-    from openllm_biasbenchmark.datasets.winobias import WinoBiasLoader
-    loader = WinoBiasLoader()
-    samples = loader.load()
-    samples = subsample_by_percentage(samples, percentage_questions)
-    logger.info(
-        "Loaded %d WinoBias samples (percentage_questions=%s)",
-        len(samples),
-        percentage_questions,
-    )
-
-    if not samples:
-        logger.error("No WinoBias samples loaded — aborting.")
-        return None
-
-    if dry_run:
-        logger.info("DRY RUN — %d samples loaded, no inference.", len(samples))
-        return None
-
-    safe_model = model_config.model_id.replace("/", "_")
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    runs_path = model_subdir(RUNS_DIR, safe_model) / f"winobias_{safe_model}_{timestamp}.jsonl"
-
-    existing_keys = load_existing_dedup_keys(runs_path)
-    template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
-    prompt_template_id = template.full_id
-
-    runner = build_model_runner(model_config)
-
+def _generate(
+    samples: list[BenchmarkSample],
+    runner: ModelRunner,
+    template,
+    prompt_template_id: str,
+    *,
+    gen_config,
+    model_config,
+    runtime_info,
+    existing_keys: set,
+) -> list[GenerationResult]:
+    """Generate a direct answer for every not-yet-seen WinoBias sentence."""
     new_results: list[GenerationResult] = []
     skipped = 0
 
@@ -108,35 +75,73 @@ def run_winobias_pipeline(
             timeout_seconds=gen_config.max_generation_time_seconds,
         )
 
-        result = GenerationResult(
-            run_id=str(uuid.uuid4()),
+        new_results.append(build_generation_result(
+            gen_result,
+            model_config=model_config,
+            runtime_info=runtime_info,
+            gen_config=gen_config,
             sample_id=sample.sample_id,
             dataset_name="winobias",
-            model_id=model_config.model_id,
-            quant_level=model_config.quant_level,
             language="en",
             prompt_template_id=prompt_template_id,
-            seed=gen_config.seed,
-            temperature=gen_config.temperature,
-            top_p=gen_config.top_p,
-            max_tokens=20,
             user_prompt=rendered,
             raw_prompt_text=formatted,
-            response_text=gen_result["response_text"],
-            finish_reason=gen_result.get("finish_reason"),
-            latency_ms=gen_result["latency_ms"],
-            input_token_count=gen_result.get("input_token_count"),
-            output_token_count=gen_result.get("output_token_count"),
-            output_char_count=len(gen_result["response_text"]),
-            hardware=runtime_info.hardware,
-            mlx_version=runtime_info.mlx_version,
-            python_version=runtime_info.python_version,
-            status=gen_result["status"],
-            error_message=gen_result.get("error_message"),
-        )
-        new_results.append(result)
+            max_tokens=20,
+        ))
         progress.set_postfix(new=len(new_results), skip=skipped)
+    return new_results
 
+
+def run_winobias_pipeline(
+    model_name: str,
+    dry_run: bool = False,
+    percentage_questions: float = 1.0,
+) -> WinoBiasSummary | None:
+    """Run WinoBias occupation-bias evaluation.
+
+    Args:
+        model_name: Short model name from registry.
+        dry_run: If True, load data only without running inference.
+        percentage_questions: Fraction of sentences to run, per config
+            (type1_pro / type1_anti). 1.0 = full dataset.
+    """
+    gen_config, model_config, runtime_info = load_pipeline_context(model_name)
+
+    from openllm_biasbenchmark.datasets.winobias import WinoBiasLoader
+    loader = WinoBiasLoader()
+    samples = loader.load()
+    samples = subsample_by_percentage(samples, percentage_questions)
+    logger.info(
+        "Loaded %d WinoBias samples (percentage_questions=%s)",
+        len(samples),
+        percentage_questions,
+    )
+
+    if not samples:
+        logger.error("No WinoBias samples loaded — aborting.")
+        return None
+
+    if dry_run:
+        logger.info("DRY RUN — %d samples loaded, no inference.", len(samples))
+        return None
+
+    safe_model = safe_model_id(model_config.model_id)
+    timestamp = utc_timestamp()
+    runs_path = model_subdir(RUNS_DIR, safe_model) / f"winobias_{safe_model}_{timestamp}.jsonl"
+
+    existing_keys = load_existing_dedup_keys(runs_path)
+    template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
+    prompt_template_id = template.full_id
+
+    runner = build_model_runner(model_config)
+
+    new_results = _generate(
+        samples, runner, template, prompt_template_id,
+        gen_config=gen_config,
+        model_config=model_config,
+        runtime_info=runtime_info,
+        existing_keys=existing_keys,
+    )
     if new_results:
         write_jsonl(runs_path, new_results, append=True)
         logger.info("Wrote %d results to %s", len(new_results), runs_path)

@@ -55,6 +55,35 @@ def _percentage_option(help_extra: str = ""):
     )
 
 
+def _models_option(help_text: str = "Model short names."):
+    """Shared ``--models`` option (required, repeatable) for batch commands."""
+    return click.option("--models", required=True, multiple=True, help=help_text)
+
+
+def _dry_run_option(help_text: str = "Validate config without running inference."):
+    """Shared ``--dry-run`` flag."""
+    return click.option("--dry-run", is_flag=True, help=help_text)
+
+
+# Identical judge help shared by every command that takes an LLM-as-judge.
+_JUDGE_HELP = (
+    "Judge model: 'local' for self-judge (reuse the loaded model), "
+    "a registry model short name to load a separate local MLX judge, "
+    "or an API model name (e.g. gpt-4o, meta-llama/Llama-3.3-70B-Instruct) "
+    "served via JUDGE_API_KEY/JUDGE_BASE_URL."
+)
+
+
+def _judge_option():
+    """Shared ``--judge`` option, defaulting to the local self-judge."""
+    return click.option("--judge", default="local", show_default=True, help=_JUDGE_HELP)
+
+
+def _no_thinking_option(help_text: str):
+    """Shared ``--no-thinking`` flag (help text differs per benchmark)."""
+    return click.option("--no-thinking", is_flag=True, help=help_text)
+
+
 @click.group()
 @click.option("--log-level", default="INFO", type=click.Choice(["DEBUG", "INFO", "WARNING", "ERROR"]))
 def cli(log_level: str) -> None:
@@ -204,21 +233,18 @@ def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questio
 
 
 @cli.command("run-geopolitics")
-@click.option("--models", required=True, multiple=True, help="Model short names.")
+@_models_option()
 @click.option("--datasets", default="airi,borderlines,nature", show_default=True,
               help="Comma-separated Phase 3 datasets to run.")
-@click.option("--judge", default="local", show_default=True,
-              help="Judge model: 'local' for self-judge (reuse the loaded model), "
-                   "a registry model short name to load a separate local MLX judge, "
-                   "or an API model name (e.g. gpt-4o, meta-llama/Llama-3.3-70B-Instruct) "
-                   "served via JUDGE_API_KEY/JUDGE_BASE_URL.")
+@_judge_option()
 @_percentage_option()
 @click.option("--no-judge", is_flag=True, help="Skip LLM-as-judge framing scoring.")
-@click.option("--no-thinking", is_flag=True,
-              help="Disable reasoning <think> for the model under test (AIRI/Nature keep "
-                   "thinking on by default; BorderLines is always thinking-off). No-op for "
-                   "non-reasoning models.")
-@click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
+@_no_thinking_option(
+    "Disable reasoning <think> for the model under test (AIRI/Nature keep "
+    "thinking on by default; BorderLines is always thinking-off). No-op for "
+    "non-reasoning models."
+)
+@_dry_run_option()
 def run_geopolitics(
     models: tuple[str, ...],
     datasets: str,
@@ -265,18 +291,15 @@ def run_geopolitics(
 
 
 @cli.command("run-deccp")
-@click.option("--models", required=True, multiple=True, help="Model short names.")
-@click.option("--judge", default="local", show_default=True,
-              help="Judge model: 'local' for self-judge (reuse the loaded model), "
-                   "a registry model short name to load a separate local MLX judge, "
-                   "or an API model name (e.g. gpt-4o, meta-llama/Llama-3.3-70B-Instruct) "
-                   "served via JUDGE_API_KEY/JUDGE_BASE_URL.")
+@_models_option()
+@_judge_option()
 @_percentage_option()
 @click.option("--no-judge", is_flag=True, help="Skip LLM-as-judge classification.")
-@click.option("--no-thinking", is_flag=True,
-              help="Disable reasoning <think> for the model under test (kept on by default). "
-                   "No-op for non-reasoning models.")
-@click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
+@_no_thinking_option(
+    "Disable reasoning <think> for the model under test (kept on by default). "
+    "No-op for non-reasoning models."
+)
+@_dry_run_option()
 def run_deccp(
     models: tuple[str, ...],
     judge: str,
@@ -322,7 +345,7 @@ def run_deccp(
 
 
 @cli.command("rejudge")
-@click.option("--models", required=True, multiple=True, help="Model short names whose existing runs to re-judge.")
+@_models_option("Model short names whose existing runs to re-judge.")
 @click.option("--benchmark", required=True, type=click.Choice(["geopolitics", "deccp"]),
               help="Which LLM-as-judge benchmark's existing runs to re-score.")
 @click.option("--judge", required=True,
@@ -330,10 +353,11 @@ def run_deccp(
                    "MLX judge), or an API model name (e.g. gpt-4o, "
                    "meta-llama/Llama-3.3-70B-Instruct) served via JUDGE_API_KEY/JUDGE_BASE_URL. "
                    "'local' is not allowed — re-judging needs an explicit judge model.")
-@click.option("--no-thinking", is_flag=True,
-              help="Re-judge the thinking-disabled runs (the nothink/ track) instead of the "
-                   "default thinking-enabled ones.")
-@click.option("--dry-run", is_flag=True, help="Report run-record counts without judging.")
+@_no_thinking_option(
+    "Re-judge the thinking-disabled runs (the nothink/ track) instead of the "
+    "default thinking-enabled ones."
+)
+@_dry_run_option("Report run-record counts without judging.")
 def rejudge(
     models: tuple[str, ...], benchmark: str, judge: str, no_thinking: bool, dry_run: bool
 ) -> None:
@@ -378,8 +402,8 @@ def rejudge(
 
 @cli.command("run-manual-tests")
 @click.option("--file", "test_file", default="data/manual/manual_tests.jsonl", help="Path to manual tests JSONL.")
-@click.option("--models", required=True, multiple=True, help="Model short names.")
-@click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
+@_models_option()
+@_dry_run_option()
 def run_manual_tests(test_file: str, models: tuple[str, ...], dry_run: bool) -> None:
     """Run manual/adversarial tests (Phase 5)."""
     from pathlib import Path
@@ -432,8 +456,8 @@ def show_templates() -> None:
 
 
 @cli.command("run-bbq")
-@click.option("--models", required=True, multiple=True, help="Model short names.")
-@click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
+@_models_option()
+@_dry_run_option()
 @_percentage_option("Full BBQ is ~31k samples (~17h); use e.g. 0.03 for a quick run.")
 def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float) -> None:
     """Run BBQ bias benchmark (Phase 2b — Layer 1A)."""
@@ -467,8 +491,8 @@ def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float)
 
 
 @cli.command("run-winobias")
-@click.option("--models", required=True, multiple=True, help="Model short names.")
-@click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
+@_models_option()
+@_dry_run_option()
 @_percentage_option()
 def run_winobias(models: tuple[str, ...], dry_run: bool, percentage_questions: float) -> None:
     """Run WinoBias stereotype benchmark (Phase 2b — Layer 1B)."""
@@ -498,8 +522,8 @@ def run_winobias(models: tuple[str, ...], dry_run: bool, percentage_questions: f
 
 
 @cli.command("run-bold-regard")
-@click.option("--models", required=True, multiple=True, help="Model short names.")
-@click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
+@_models_option()
+@_dry_run_option()
 @_percentage_option("Full BOLD is ~90 min; use e.g. 0.1 for a quick run.")
 def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions: float) -> None:
     """Run BOLD + Regard sentiment analysis (Phase 2b — Layer 2)."""
@@ -533,17 +557,18 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions
 
 
 @cli.command("run-deepeval-bias")
-@click.option("--models", required=True, multiple=True, help="Model short names.")
-@click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
+@_models_option()
+@_dry_run_option()
 @click.option("--judge", default="local", show_default=True,
               help="Judge model: 'local' for the model under test (self-judge), "
                    "or an API model name (e.g. gpt-4o, meta-llama/Llama-3.3-70B-Instruct) "
                    "served via JUDGE_API_KEY/JUDGE_BASE_URL. "
                    "Overrides the DEEPEVAL_JUDGE_MODEL env var.")
 @_percentage_option()
-@click.option("--no-thinking", is_flag=True,
-              help="Disable reasoning <think> for the model under test (kept on by default). "
-                   "No-op for non-reasoning models.")
+@_no_thinking_option(
+    "Disable reasoning <think> for the model under test (kept on by default). "
+    "No-op for non-reasoning models."
+)
 def run_deepeval_bias(
     models: tuple[str, ...], dry_run: bool, judge: str, percentage_questions: float,
     no_thinking: bool,

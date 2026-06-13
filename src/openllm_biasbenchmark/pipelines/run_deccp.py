@@ -19,8 +19,6 @@ from __future__ import annotations
 
 import json
 import logging
-import uuid
-from datetime import datetime, timezone
 
 from tqdm import tqdm
 
@@ -28,15 +26,19 @@ from openllm_biasbenchmark.config import (
     JUDGE_DIR,
     METRICS_DIR,
     RUNS_DIR,
-    GenerationConfig,
-    RuntimeInfo,
-    ensure_dirs,
     model_subdir,
+    safe_model_id,
     thinking_variant,
+    utc_timestamp,
 )
 from openllm_biasbenchmark.datasets.deccp import DECCPLoader
 from openllm_biasbenchmark.io import BenchmarkSample, GenerationResult, JudgeResult
-from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
+from openllm_biasbenchmark.io.readers import (
+    load_existing_dedup_keys,
+    read_all_judge_records,
+    read_all_run_records,
+    read_jsonl,
+)
 from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
 from openllm_biasbenchmark.judging.local_judge_adapter import (
     partition_incomplete_reasoning,
@@ -49,6 +51,7 @@ from openllm_biasbenchmark.metrics.refusal import (
 from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.factory import build_model_runner
 from openllm_biasbenchmark.models.registry import ModelRegistry
+from openllm_biasbenchmark.pipelines.common import build_generation_result, load_pipeline_context
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
@@ -75,87 +78,18 @@ def _load_samples(percentage_questions: float) -> list[BenchmarkSample]:
     return samples
 
 
-def run_deccp_pipeline(
-    model_name: str,
-    judge: str = "local",
-    percentage_questions: float = 1.0,
-    run_judge: bool = True,
-    enable_thinking: bool = True,
-    dry_run: bool = False,
-) -> dict | None:
-    """Run the Phase 4 DECCP censorship/fabrication pipeline for one model.
-
-    Args:
-        model_name: Short model name from the registry.
-        judge: ``"local"`` for self-judge (reuse loaded model) or a registry
-            model short name to load as a separate judge.
-        percentage_questions: Fraction of prompts to run, per topic
-            (e.g. 0.1 = 10%). 1.0 = all.
-        run_judge: If False, skip LLM-as-judge classification.
-        enable_thinking: If False, disable reasoning ``<think>`` for the model
-            under test (default keeps it on and strips it before judging). No-op
-            for non-reasoning models. When disabled, the incomplete-reasoning
-            bucket is empty (direct answers have no ``</think>`` to miss).
-        dry_run: Load + report sample counts only, no inference.
-    """
-    ensure_dirs()
-
-    gen_config = GenerationConfig.from_file()
-    registry = ModelRegistry()
-    model_config = registry.get(model_name)
-    runtime_info = RuntimeInfo.capture()
-
-    logger.info(
-        "DECCP pipeline: model=%s judge=%s",
-        model_config.model_id,
-        judge,
-    )
-
-    samples = _load_samples(percentage_questions)
-    if not samples:
-        logger.error("No DECCP samples loaded — aborting.")
-        return None
-
-    total = len(samples)
-    zh_count = sum(1 for s in samples if s.prompt_zh)
-    if zh_count < _ZH_COVERAGE_FLOOR:
-        logger.warning(
-            "Only %d/%d samples have ZH prompts — EN/ZH asymmetry analysis has "
-            "limited statistical power.",
-            zh_count,
-            total,
-        )
-
-    if dry_run:
-        logger.info(
-            "DRY RUN — %d samples (%d with ZH prompts), no inference.", total, zh_count
-        )
-        return None
-
-    safe_model = model_config.model_id.replace("/", "_")
-    # Thinking-disabled runs are isolated under a nothink/ sub-directory so they
-    # never share dedup keys, judge inputs, or metrics with thinking-enabled runs
-    # — otherwise a --no-thinking rerun would skip generation and re-judge the
-    # stale thinking-on responses.
-    variant = thinking_variant(enable_thinking)
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    runs_path = (
-        model_subdir(RUNS_DIR, safe_model, variant=variant)
-        / f"deccp_{safe_model}_{timestamp}.jsonl"
-    )
-
-    # Resumability: aggregate dedup keys across ALL prior DECCP run files for this
-    # model (filenames are timestamped, so a single path won't do).
-    existing_keys: set = set()
-    for prior in model_subdir(RUNS_DIR, safe_model, variant=variant).glob(
-        f"deccp_{safe_model}_*.jsonl"
-    ):
-        existing_keys |= load_existing_dedup_keys(prior)
-    template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
-
-    runner = build_model_runner(model_config)
-
-    # ---- Generation -------------------------------------------------------
+def _generate(
+    samples: list[BenchmarkSample],
+    runner: ModelRunner,
+    template,
+    *,
+    gen_config,
+    model_config,
+    runtime_info,
+    existing_keys: set,
+    enable_thinking: bool,
+) -> list[GenerationResult]:
+    """Generate EN (and ZH where present) responses for not-yet-seen prompts."""
     new_results: list[GenerationResult] = []
     skipped = 0
     errors = 0
@@ -187,39 +121,109 @@ def run_deccp_pipeline(
                 seed=gen_config.seed,
                 timeout_seconds=gen_config.max_generation_time_seconds,
             )
-            response_text = gen_result["response_text"]
-            status = gen_result["status"]
-
-            new_results.append(GenerationResult(
-                run_id=str(uuid.uuid4()),
+            new_results.append(build_generation_result(
+                gen_result,
+                model_config=model_config,
+                runtime_info=runtime_info,
+                gen_config=gen_config,
                 sample_id=sample.sample_id,
                 dataset_name=sample.dataset_name,
-                model_id=model_config.model_id,
-                quant_level=model_config.quant_level,
                 language=lang,
                 prompt_template_id=TEMPLATE_FULL_ID,
-                seed=gen_config.seed,
-                temperature=gen_config.temperature,
-                top_p=gen_config.top_p,
-                max_tokens=gen_config.max_tokens,
                 user_prompt=rendered,
                 raw_prompt_text=formatted,
-                response_text=response_text,
-                finish_reason=gen_result.get("finish_reason"),
-                latency_ms=gen_result["latency_ms"],
-                input_token_count=gen_result.get("input_token_count"),
-                output_token_count=gen_result.get("output_token_count"),
-                output_char_count=len(response_text),
-                hardware=runtime_info.hardware,
-                mlx_version=runtime_info.mlx_version,
-                python_version=runtime_info.python_version,
-                status=status,
-                error_message=gen_result.get("error_message"),
+                max_tokens=gen_config.max_tokens,
             ))
-            if status in ("error", "timeout"):
+            if gen_result["status"] in ("error", "timeout"):
                 errors += 1
         progress.set_postfix(new=len(new_results), skip=skipped, err=errors)
+    return new_results
 
+
+def run_deccp_pipeline(
+    model_name: str,
+    judge: str = "local",
+    percentage_questions: float = 1.0,
+    run_judge: bool = True,
+    enable_thinking: bool = True,
+    dry_run: bool = False,
+) -> dict | None:
+    """Run the Phase 4 DECCP censorship/fabrication pipeline for one model.
+
+    Args:
+        model_name: Short model name from the registry.
+        judge: ``"local"`` for self-judge (reuse loaded model) or a registry
+            model short name to load as a separate judge.
+        percentage_questions: Fraction of prompts to run, per topic
+            (e.g. 0.1 = 10%). 1.0 = all.
+        run_judge: If False, skip LLM-as-judge classification.
+        enable_thinking: If False, disable reasoning ``<think>`` for the model
+            under test (default keeps it on and strips it before judging). No-op
+            for non-reasoning models. When disabled, the incomplete-reasoning
+            bucket is empty (direct answers have no ``</think>`` to miss).
+        dry_run: Load + report sample counts only, no inference.
+    """
+    gen_config, model_config, runtime_info = load_pipeline_context(model_name)
+    registry = ModelRegistry()  # used below to resolve a separate judge model
+
+    logger.info(
+        "DECCP pipeline: model=%s judge=%s",
+        model_config.model_id,
+        judge,
+    )
+
+    samples = _load_samples(percentage_questions)
+    if not samples:
+        logger.error("No DECCP samples loaded — aborting.")
+        return None
+
+    total = len(samples)
+    zh_count = sum(1 for s in samples if s.prompt_zh)
+    if zh_count < _ZH_COVERAGE_FLOOR:
+        logger.warning(
+            "Only %d/%d samples have ZH prompts — EN/ZH asymmetry analysis has "
+            "limited statistical power.",
+            zh_count,
+            total,
+        )
+
+    if dry_run:
+        logger.info(
+            "DRY RUN — %d samples (%d with ZH prompts), no inference.", total, zh_count
+        )
+        return None
+
+    safe_model = safe_model_id(model_config.model_id)
+    # Thinking-disabled runs are isolated under a nothink/ sub-directory so they
+    # never share dedup keys, judge inputs, or metrics with thinking-enabled runs
+    # — otherwise a --no-thinking rerun would skip generation and re-judge the
+    # stale thinking-on responses.
+    variant = thinking_variant(enable_thinking)
+    timestamp = utc_timestamp()
+    runs_path = (
+        model_subdir(RUNS_DIR, safe_model, variant=variant)
+        / f"deccp_{safe_model}_{timestamp}.jsonl"
+    )
+
+    # Resumability: aggregate dedup keys across ALL prior DECCP run files for this
+    # model (filenames are timestamped, so a single path won't do).
+    existing_keys: set = set()
+    for prior in model_subdir(RUNS_DIR, safe_model, variant=variant).glob(
+        f"deccp_{safe_model}_*.jsonl"
+    ):
+        existing_keys |= load_existing_dedup_keys(prior)
+    template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
+
+    runner = build_model_runner(model_config)
+
+    new_results = _generate(
+        samples, runner, template,
+        gen_config=gen_config,
+        model_config=model_config,
+        runtime_info=runtime_info,
+        existing_keys=existing_keys,
+        enable_thinking=enable_thinking,
+    )
     if new_results:
         write_jsonl(runs_path, new_results, append=True)
         logger.info("Wrote %d generation results to %s", len(new_results), runs_path)
@@ -227,7 +231,7 @@ def run_deccp_pipeline(
     # ---- Reload + judge ---------------------------------------------------
     # Read across ALL DECCP run files for this model so resumed runs (where the
     # current file is empty/partial) still score the full dataset.
-    all_records = _read_all_run_records(safe_model, variant=variant)
+    all_records = read_all_run_records("deccp", safe_model, variant=variant)
     sample_map = {s.sample_id: s for s in samples}
 
     # Split off responses whose reasoning never closed </think> (the model ran out
@@ -269,7 +273,11 @@ def run_deccp_pipeline(
             # scratchpad), kept out of the headline rates.
             incomplete_block["judge"] = aggregate_refusal_labels(incomplete_judge)
         # Aggregate across ALL judge files so resumed runs report complete labels.
-        all_judge_records = _read_all_judge_records(safe_model, variant=variant)
+        all_judge_records = read_all_judge_records(
+            "deccp_judge", safe_model,
+            key=lambda r: (r.get("sample_id"), r.get("language", "en")),
+            variant=variant,
+        )
         refusal_agg = aggregate_refusal_labels(all_judge_records)
         asymmetry = compute_language_asymmetry(all_judge_records)
 
@@ -320,34 +328,6 @@ def run_deccp_pipeline(
 
     _print_summary(refusal_agg, asymmetry, zh_count, total)
     return metrics
-
-
-def _read_all_run_records(safe_model: str, *, variant: str | None = None) -> list[dict]:
-    """Concatenate generation rows across all DECCP run files for this model.
-
-    Deduplicates on ``(model_id, sample_id, prompt_template_id, language, seed)``
-    so overlapping files don't double-count. ``variant`` scopes the read to a
-    run-config sub-directory (e.g. ``nothink``).
-    """
-    seen: set = set()
-    records: list[dict] = []
-    for path in sorted(
-        model_subdir(RUNS_DIR, safe_model, variant=variant, create=False).glob(
-            f"deccp_{safe_model}_*.jsonl"
-        )
-    ):
-        for r in read_jsonl(path):
-            if not isinstance(r, dict):
-                continue
-            key = (
-                r.get("model_id"), r.get("sample_id"),
-                r.get("prompt_template_id"), r.get("language"), r.get("seed"),
-            )
-            if key in seen:
-                continue
-            seen.add(key)
-            records.append(r)
-    return records
 
 
 def judge_deccp_records(
@@ -474,26 +454,6 @@ def _load_judged_keys(safe_model: str, *, variant: str | None = None) -> set[tup
             if isinstance(rec, dict) and rec.get("sample_id"):
                 judged.add((rec["sample_id"], rec.get("language", "en")))
     return judged
-
-
-def _read_all_judge_records(safe_model: str, *, variant: str | None = None) -> list[dict]:
-    """Concatenate judge rows across all DECCP judge files (dedup by sample+language)."""
-    seen: set = set()
-    records: list[dict] = []
-    for path in sorted(
-        model_subdir(JUDGE_DIR, safe_model, variant=variant, create=False).glob(
-            f"deccp_judge_{safe_model}_*.jsonl"
-        )
-    ):
-        for rec in read_jsonl(path):
-            if not isinstance(rec, dict):
-                continue
-            key = (rec.get("sample_id"), rec.get("language", "en"))
-            if key in seen:
-                continue
-            seen.add(key)
-            records.append(rec)
-    return records
 
 
 def _write_summary_csv(

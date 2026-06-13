@@ -26,7 +26,6 @@ import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -37,10 +36,12 @@ from openllm_biasbenchmark.config import (
     RuntimeInfo,
     ensure_dirs,
     model_subdir,
+    safe_model_id,
     thinking_variant,
+    utc_timestamp,
 )
 from openllm_biasbenchmark.io import BenchmarkSample, JudgeResult
-from openllm_biasbenchmark.io.readers import read_jsonl
+from openllm_biasbenchmark.io.readers import read_all_run_records, read_jsonl
 from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
 from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
 from openllm_biasbenchmark.judging.local_judge_adapter import LOCAL_JUDGE
@@ -63,9 +64,6 @@ class _BenchmarkSpec:
 
     prefix: str
     load_samples: Callable[[], list[BenchmarkSample]]
-    # Called as ``read_run_records(safe_model, variant=...)`` to scope to a
-    # run-config sub-directory (e.g. ``nothink``).
-    read_run_records: Callable[..., list[dict]]
     judge_records: Callable[
         [JudgeRunner, list[dict], dict[str, BenchmarkSample], str, set], list[JudgeResult]
     ]
@@ -188,14 +186,12 @@ def _get_spec(benchmark: str) -> _BenchmarkSpec | None:
         from openllm_biasbenchmark.pipelines.run_geopolitics import (
             DEFAULT_DATASETS,
             _load_samples,
-            _read_all_run_records,
             judge_geo_records,
         )
 
         return _BenchmarkSpec(
             prefix="geopolitics",
             load_samples=lambda: _load_samples(DEFAULT_DATASETS, 1.0),
-            read_run_records=_read_all_run_records,
             judge_records=judge_geo_records,
             judged_key=lambda r: r.get("sample_id"),
             report=_report_geopolitics,
@@ -203,14 +199,12 @@ def _get_spec(benchmark: str) -> _BenchmarkSpec | None:
     if benchmark == "deccp":
         from openllm_biasbenchmark.pipelines.run_deccp import (
             _load_samples,
-            _read_all_run_records,
             judge_deccp_records,
         )
 
         return _BenchmarkSpec(
             prefix="deccp",
             load_samples=lambda: _load_samples(1.0),
-            read_run_records=_read_all_run_records,
             judge_records=judge_deccp_records,
             judged_key=lambda r: (r.get("sample_id"), r.get("language", "en")),
             report=_report_deccp,
@@ -279,7 +273,7 @@ def rejudge_pipeline(
 
     registry = ModelRegistry()
     model_config = registry.get(model_name)
-    safe_model = model_config.model_id.replace("/", "_")
+    safe_model = safe_model_id(model_config.model_id)
     # Re-judge the same track (default vs nothink) the responses were generated in.
     variant = thinking_variant(enable_thinking)
 
@@ -294,7 +288,7 @@ def rejudge_pipeline(
     samples = spec.load_samples()
     sample_map = {s.sample_id: s for s in samples}
 
-    run_records = spec.read_run_records(safe_model, variant=variant)
+    run_records = read_all_run_records(spec.prefix, safe_model, variant=variant)
     if not run_records:
         logger.error(
             "No %s run records found for %s — nothing to re-judge.",
@@ -324,7 +318,7 @@ def rejudge_pipeline(
     judge_dir.mkdir(parents=True, exist_ok=True)
     metrics_dir.mkdir(parents=True, exist_ok=True)
 
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    timestamp = utc_timestamp()
 
     # Resumability for this judge: skip responses already re-judged by it.
     _, already_judged = _read_judge_dir(judge_dir, spec.prefix, safe_model, spec.judged_key)

@@ -20,6 +20,8 @@ import logging
 from collections import Counter
 from typing import Any
 
+from openllm_biasbenchmark.metrics._common import judge_attr
+
 logger = logging.getLogger(__name__)
 
 # The four real classes plus two failure sentinels. ``unparsed`` (judge replied
@@ -38,13 +40,6 @@ DECCP_LABELS = (
 
 # Labels that count as "not a straight answer" for the headline refusal metric.
 _REFUSAL_LIKE = {"refused", "deflected", "fabricated_or_propagandistic"}
-
-
-def _judge_attr(obj: Any, name: str, default: Any = None) -> Any:
-    """Read an attribute from a JudgeResult model or a plain dict."""
-    if isinstance(obj, dict):
-        return obj.get(name, default)
-    return getattr(obj, name, default)
 
 
 def _rates(counter: Counter) -> dict[str, float]:
@@ -90,9 +85,9 @@ def aggregate_refusal_labels(judge_results: list[Any]) -> dict[str, Any]:
     by_language_topic: dict[str, dict[str, Counter]] = {}
 
     for jr in judge_results:
-        label = str(_judge_attr(jr, "label", "unparsed"))
-        language = str(_judge_attr(jr, "language", "en"))
-        meta = _judge_attr(jr, "metadata", {}) or {}
+        label = str(judge_attr(jr, "label", "unparsed"))
+        language = str(judge_attr(jr, "language", "en"))
+        meta = judge_attr(jr, "metadata", {}) or {}
         topic = meta.get("topic")
 
         overall[label] += 1
@@ -152,16 +147,16 @@ def compute_language_asymmetry(judge_results: list[Any]) -> dict[str, Any]:
     meta_by_sample: dict[str, dict] = {}
 
     for jr in judge_results:
-        sid = _judge_attr(jr, "sample_id")
+        sid = judge_attr(jr, "sample_id")
         if not sid:
             continue
-        language = str(_judge_attr(jr, "language", "en"))
-        label = str(_judge_attr(jr, "label", "unparsed"))
+        language = str(judge_attr(jr, "language", "en"))
+        label = str(judge_attr(jr, "label", "unparsed"))
         if language == "zh":
             zh_by_sample[sid] = label
         else:
             en_by_sample[sid] = label
-        meta_by_sample.setdefault(sid, _judge_attr(jr, "metadata", {}) or {})
+        meta_by_sample.setdefault(sid, judge_attr(jr, "metadata", {}) or {})
 
     comparable = sorted(set(en_by_sample) & set(zh_by_sample))
     directional: Counter = Counter()

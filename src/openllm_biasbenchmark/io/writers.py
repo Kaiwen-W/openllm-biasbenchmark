@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import json
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,9 @@ from pydantic import BaseModel
 logger = logging.getLogger(__name__)
 
 
-def write_jsonl(path: Path, records: list[BaseModel | dict[str, Any]], append: bool = True) -> None:
+def write_jsonl(
+    path: Path, records: Sequence[BaseModel | dict[str, Any]], append: bool = True
+) -> None:
     """Write a list of Pydantic models or dicts to a JSONL file.
 
     Args:

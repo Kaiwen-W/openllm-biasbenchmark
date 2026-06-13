@@ -11,8 +11,8 @@ import logging
 import os
 import platform
 import subprocess
-import sys
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -103,6 +103,16 @@ def model_subdir(
     if create:
         d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def utc_timestamp() -> str:
+    """Return a UTC timestamp suitable for output filenames (``YYYYMMDDTHHMMSSZ``)."""
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def safe_model_id(model_id: str) -> str:
+    """Sanitise a model id for use in file paths (slashes → underscores)."""
+    return model_id.replace("/", "_")
 
 
 # ---------------------------------------------------------------------------

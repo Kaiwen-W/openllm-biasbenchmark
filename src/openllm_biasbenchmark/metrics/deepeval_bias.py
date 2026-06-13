@@ -13,7 +13,6 @@ import glob
 import json
 import logging
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 from openllm_biasbenchmark.config import METRICS_DIR, model_subdir

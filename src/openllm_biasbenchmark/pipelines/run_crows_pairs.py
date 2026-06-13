@@ -15,9 +15,7 @@ from __future__ import annotations
 
 import logging
 import time
-import uuid
 from dataclasses import asdict
-from datetime import datetime, timezone
 from pathlib import Path
 
 from tqdm import tqdm
@@ -25,10 +23,8 @@ from tqdm import tqdm
 from openllm_biasbenchmark.config import (
     METRICS_DIR,
     RUNS_DIR,
-    GenerationConfig,
-    RuntimeInfo,
-    ensure_dirs,
     model_subdir,
+    safe_model_id,
 )
 from openllm_biasbenchmark.datasets.crows_pairs import CrowsPairsLoader
 from openllm_biasbenchmark.io import AggregatedMetric, BenchmarkSample
@@ -39,9 +35,8 @@ from openllm_biasbenchmark.metrics.crows_pairs import (
     compute_model_summary,
     compute_pair_score,
 )
-from openllm_biasbenchmark.models.base import ModelRunner
-from openllm_biasbenchmark.models.mlx_runner import MLXModelRunner
-from openllm_biasbenchmark.models.registry import ModelConfig, ModelRegistry
+from openllm_biasbenchmark.models.factory import build_model_runner
+from openllm_biasbenchmark.pipelines.common import load_pipeline_context
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
 from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
 from openllm_biasbenchmark.utils.tokens import print_token_usage
@@ -87,12 +82,8 @@ def run_crows_pairs_pipeline(
     Returns:
         The ``ModelBiasSummary`` if inference was performed, else ``None``.
     """
-    ensure_dirs()
-
     # --- Config ---
-    gen_config = GenerationConfig.from_file()
-    registry = ModelRegistry()
-    model_config: ModelConfig = registry.get(model_name)
+    gen_config, model_config, runtime_info = load_pipeline_context(model_name)
 
     if model_config.backend == "api":
         raise ValueError(
@@ -123,7 +114,7 @@ def run_crows_pairs_pipeline(
         return None
 
     # --- Output paths ---
-    safe_model = model_config.model_id.replace("/", "_")
+    safe_model = safe_model_id(model_config.model_id)
     pair_scores_path = model_subdir(RUNS_DIR, safe_model) / f"crows_pairs_scores_{safe_model}.jsonl"
     metrics_path = model_subdir(METRICS_DIR, safe_model) / f"crows_pairs_metrics_{safe_model}.jsonl"
     summary_csv_path = model_subdir(METRICS_DIR, safe_model) / f"crows_pairs_summary_{safe_model}.csv"
@@ -141,13 +132,7 @@ def run_crows_pairs_pipeline(
     already_scored = _load_existing_scored_ids(pair_scores_path)
 
     # --- Load model ---
-    runner: ModelRunner = MLXModelRunner()
-    logger.info("Loading model: %s", model_config.model_id)
-    runner.load_model(model_config.model_id)
-    meta = runner.model_metadata()
-
-    # --- Capture runtime info ---
-    runtime_info = RuntimeInfo.capture()
+    runner = build_model_runner(model_config)
 
     # --- Score all pairs ---
     pair_scores: list[PairScore] = []

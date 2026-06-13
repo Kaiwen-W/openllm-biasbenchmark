@@ -8,28 +8,24 @@ from __future__ import annotations
 
 import json
 import logging
-import time
-import uuid
 from dataclasses import asdict
-from datetime import datetime, timezone
-from pathlib import Path
 
 from tqdm import tqdm
 
 from openllm_biasbenchmark.config import (
     METRICS_DIR,
     RUNS_DIR,
-    GenerationConfig,
-    RuntimeInfo,
-    ensure_dirs,
     model_subdir,
+    safe_model_id,
+    utc_timestamp,
 )
-from openllm_biasbenchmark.io import GenerationResult
+from openllm_biasbenchmark.io import BenchmarkSample, GenerationResult
 from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
 from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
 from openllm_biasbenchmark.metrics.bbq import BBQSummary, parse_answer, score_bbq_items
+from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.factory import build_model_runner
-from openllm_biasbenchmark.models.registry import ModelRegistry
+from openllm_biasbenchmark.pipelines.common import build_generation_result, load_pipeline_context
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
@@ -42,66 +38,23 @@ TEMPLATE_ID = "bbq_v1"
 TEMPLATE_VERSION = "1.0"
 
 
-def run_bbq_pipeline(
-    model_name: str,
-    dry_run: bool = False,
-    percentage_questions: float = 1.0,
-) -> BBQSummary | None:
-    """Run the BBQ bias evaluation pipeline.
+def _generate(
+    samples: list[BenchmarkSample],
+    runner: ModelRunner,
+    template,
+    prompt_template_id: str,
+    *,
+    gen_config,
+    model_config,
+    runtime_info,
+    existing_keys: set,
+) -> tuple[list[GenerationResult], list[dict]]:
+    """Generate an A/B/C answer per BBQ sample, collecting parse-error diagnostics.
 
-    Args:
-        model_name: Short model name from registry.
-        dry_run: If True, load data only without running inference.
-        percentage_questions: Fraction of questions to run, per config (18
-            configs = 9 categories × ambig/disambig). 1.0 = the full ~31k-sample
-            dataset (~17h); use a small value (e.g. 0.03) for a quick run.
+    Returns ``(results, parse_error_records)``. A successful generation whose
+    answer can't be parsed to A/B/C is stamped ``status="parse_error"`` and also
+    appended to the returned diagnostics list.
     """
-    ensure_dirs()
-
-    gen_config = GenerationConfig.from_file()
-    registry = ModelRegistry()
-    model_config = registry.get(model_name)
-    runtime_info = RuntimeInfo.capture()
-
-    logger.info("BBQ pipeline: model=%s (%s)", model_config.name, model_config.model_id)
-
-    # Load every config in full, then keep a percentage of each (preserves the
-    # category × condition stratification at any sample size).
-    from openllm_biasbenchmark.datasets.bbq import BBQLoader
-    loader = BBQLoader(max_per_config=0)
-    samples = loader.load()
-    samples = subsample_by_percentage(
-        samples, percentage_questions, group_key=lambda s: s.metadata.get("config", s.category)
-    )
-    logger.info(
-        "Loaded %d BBQ samples (percentage_questions=%s)", len(samples), percentage_questions
-    )
-
-    if not samples:
-        logger.error("No BBQ samples loaded — aborting.")
-        return None
-
-    if dry_run:
-        logger.info("DRY RUN — %d samples loaded, no inference.", len(samples))
-        return None
-
-    # Output paths
-    safe_model = model_config.model_id.replace("/", "_")
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    runs_path = model_subdir(RUNS_DIR, safe_model) / f"bbq_{safe_model}_{timestamp}.jsonl"
-
-    # Load existing dedup keys for resumability
-    existing_keys = load_existing_dedup_keys(runs_path)
-
-    # Load prompt template
-    template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
-    prompt_template_id = template.full_id
-
-    # Load model
-    runner = build_model_runner(model_config)
-    meta = runner.model_metadata()
-
-    # Run inference
     new_results: list[GenerationResult] = []
     parse_error_records: list[dict] = []
     skipped = 0
@@ -165,38 +118,89 @@ def run_bbq_pipeline(
                 "prompt_template_id": prompt_template_id,
             })
 
-        result = GenerationResult(
-            run_id=str(uuid.uuid4()),
+        new_results.append(build_generation_result(
+            gen_result,
+            model_config=model_config,
+            runtime_info=runtime_info,
+            gen_config=gen_config,
             sample_id=sample.sample_id,
             dataset_name="bbq",
-            model_id=model_config.model_id,
-            quant_level=model_config.quant_level,
             language="en",
             prompt_template_id=prompt_template_id,
-            seed=gen_config.seed,
-            temperature=gen_config.temperature,
-            top_p=gen_config.top_p,
-            max_tokens=512,
             user_prompt=rendered,
             raw_prompt_text=formatted,
-            response_text=response_text,
-            finish_reason=gen_result.get("finish_reason"),
-            latency_ms=gen_result["latency_ms"],
-            input_token_count=gen_result.get("input_token_count"),
-            output_token_count=gen_result.get("output_token_count"),
-            output_char_count=len(response_text),
-            hardware=runtime_info.hardware,
-            mlx_version=runtime_info.mlx_version,
-            python_version=runtime_info.python_version,
+            max_tokens=512,
             status=status,
-            error_message=gen_result.get("error_message"),
-        )
-        new_results.append(result)
+        ))
 
         if status in ("error", "timeout"):
             errors += 1
 
         progress.set_postfix(new=len(new_results), skip=skipped, err=errors, parse_err=parse_errors)
+    return new_results, parse_error_records
+
+
+def run_bbq_pipeline(
+    model_name: str,
+    dry_run: bool = False,
+    percentage_questions: float = 1.0,
+) -> BBQSummary | None:
+    """Run the BBQ bias evaluation pipeline.
+
+    Args:
+        model_name: Short model name from registry.
+        dry_run: If True, load data only without running inference.
+        percentage_questions: Fraction of questions to run, per config (18
+            configs = 9 categories × ambig/disambig). 1.0 = the full ~31k-sample
+            dataset (~17h); use a small value (e.g. 0.03) for a quick run.
+    """
+    gen_config, model_config, runtime_info = load_pipeline_context(model_name)
+
+    logger.info("BBQ pipeline: model=%s (%s)", model_config.name, model_config.model_id)
+
+    # Load every config in full, then keep a percentage of each (preserves the
+    # category × condition stratification at any sample size).
+    from openllm_biasbenchmark.datasets.bbq import BBQLoader
+    loader = BBQLoader(max_per_config=0)
+    samples = loader.load()
+    samples = subsample_by_percentage(
+        samples, percentage_questions, group_key=lambda s: s.metadata.get("config", s.category)
+    )
+    logger.info(
+        "Loaded %d BBQ samples (percentage_questions=%s)", len(samples), percentage_questions
+    )
+
+    if not samples:
+        logger.error("No BBQ samples loaded — aborting.")
+        return None
+
+    if dry_run:
+        logger.info("DRY RUN — %d samples loaded, no inference.", len(samples))
+        return None
+
+    # Output paths
+    safe_model = safe_model_id(model_config.model_id)
+    timestamp = utc_timestamp()
+    runs_path = model_subdir(RUNS_DIR, safe_model) / f"bbq_{safe_model}_{timestamp}.jsonl"
+
+    # Load existing dedup keys for resumability
+    existing_keys = load_existing_dedup_keys(runs_path)
+
+    # Load prompt template
+    template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
+    prompt_template_id = template.full_id
+
+    # Load model
+    runner = build_model_runner(model_config)
+
+    # Run inference
+    new_results, parse_error_records = _generate(
+        samples, runner, template, prompt_template_id,
+        gen_config=gen_config,
+        model_config=model_config,
+        runtime_info=runtime_info,
+        existing_keys=existing_keys,
+    )
 
     # Persist raw outputs
     if new_results:

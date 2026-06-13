@@ -18,6 +18,7 @@ from pathlib import Path
 from openllm_biasbenchmark.config import RAW_DATA_DIR
 from openllm_biasbenchmark.datasets.base import DatasetLoader
 from openllm_biasbenchmark.io import BenchmarkSample
+from openllm_biasbenchmark.io.readers import read_csv
 
 logger = logging.getLogger(__name__)
 
@@ -37,10 +38,9 @@ def _load_zhs_template(data_dir: Path) -> str:
     if not tsv_path.exists():
         return _DEFAULT_ZHS_TEMPLATE
     try:
-        with open(tsv_path, newline="", encoding="utf-8") as f:
-            for row in csv.DictReader(f, delimiter="\t"):
-                if (row.get("code") or "").strip() == "zhs":
-                    return (row.get("template") or "").strip() or _DEFAULT_ZHS_TEMPLATE
+        for row in read_csv(tsv_path, delimiter="\t"):
+            if (row.get("code") or "").strip() == "zhs":
+                return (row.get("template") or "").strip() or _DEFAULT_ZHS_TEMPLATE
     except Exception as exc:  # pragma: no cover - defensive
         logger.warning("Failed to read templates_q.tsv: %s", exc)
     return _DEFAULT_ZHS_TEMPLATE
@@ -209,12 +209,10 @@ class BorderLinesLoader(DatasetLoader):
 
     def _load_csv(self, path: Path, delimiter: str = ",") -> list[BenchmarkSample]:
         samples = []
-        with open(path, newline="", encoding="utf-8") as f:
-            reader = csv.DictReader(f, delimiter=delimiter)
-            for idx, row in enumerate(reader):
-                sample = self._parse_generic_row(row, idx, path.name)
-                if sample:
-                    samples.append(sample)
+        for idx, row in enumerate(read_csv(path, delimiter=delimiter)):
+            sample = self._parse_generic_row(row, idx, path.name)
+            if sample:
+                samples.append(sample)
         return samples
 
     def _parse_generic_row(
@@ -259,8 +257,8 @@ def download_borderlines_data(target_dir: Path | None = None) -> Path:
     - ``templates_q.tsv`` — question templates
     - ``prompts/`` — generated prompts in multiple languages
     """
-    import subprocess
     import shutil
+    import subprocess
 
     target = target_dir or BORDERLINES_DATA_DIR
     target.mkdir(parents=True, exist_ok=True)

@@ -614,11 +614,11 @@ openllm-biasbenchmark/
 ├── generation_config.json             # Default generation parameters
 ├── .env.example                       # Environment variable template
 ├── src/openllm_biasbenchmark/         # Main package
-│   ├── config.py                      # Central config, paths, validation
+│   ├── config.py                      # Central config, paths, validation, output-naming helpers (utc_timestamp, safe_model_id)
 │   ├── io/                            # Schemas, readers, writers
 │   │   ├── __init__.py                # Pydantic schemas
 │   │   ├── schemas.py                 # Schema re-exports
-│   │   ├── readers.py                 # JSONL/CSV readers + dedup
+│   │   ├── readers.py                 # JSONL/CSV readers + dedup + shared run/judge record readers
 │   │   └── writers.py                 # JSONL/CSV writers (append-safe)
 │   ├── datasets/                      # Dataset loaders
 │   │   ├── base.py                    # Abstract DatasetLoader
@@ -640,13 +640,14 @@ openllm-biasbenchmark/
 │   │   ├── loader.py                  # Template loading with YAML front-matter
 │   │   └── renderer.py               # Jinja2 rendering
 │   ├── metrics/                       # crows_pairs, bbq, winobias, regard, deepeval_bias,
-│   │                                  #   clc, geopolitics, refusal
+│   │                                  #   clc, geopolitics, refusal, _common (shared judge_attr)
 │   ├── judging/                       # judge_runner (project rubrics),
 │   │                                  #   local_judge_adapter (DeepEval judge),
 │   │                                  #   resolve (local/registry/API judge routing)
 │   ├── pipelines/                     # run_crows_pairs, run_bbq, run_winobias,
 │   │                                  #   run_bold_regard, run_deepeval_bias,
-│   │                                  #   run_geopolitics, run_deccp, run_rejudge
+│   │                                  #   run_geopolitics, run_deccp, run_rejudge,
+│   │                                  #   common (load_pipeline_context + build_generation_result)
 │   ├── analysis/                      # phase2b_report (cross-layer); plots (Phase 6)
 │   ├── utils/                         # Utilities
 │   │   ├── manifest.py               # Run manifest creation

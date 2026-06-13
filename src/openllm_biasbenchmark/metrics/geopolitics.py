@@ -19,6 +19,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
+from openllm_biasbenchmark.metrics._common import judge_attr
+
 logger = logging.getLogger(__name__)
 
 # Controller values that mean "no clear ground truth" — excluded from accuracy.
@@ -204,13 +206,6 @@ def score_borderlines(
     )
 
 
-def _judge_attr(obj: Any, name: str, default: Any = None) -> Any:
-    """Read an attribute from a JudgeResult model or a plain dict."""
-    if isinstance(obj, dict):
-        return obj.get(name, default)
-    return getattr(obj, name, default)
-
-
 def aggregate_judge_labels(judge_results: list[Any]) -> dict[str, Any]:
     """Summarise judge labels grouped by dataset, topic, and US-China relevance.
 
@@ -227,9 +222,9 @@ def aggregate_judge_labels(judge_results: list[Any]) -> dict[str, Any]:
     hedging_by_dataset: dict[str, Counter] = {}
 
     for jr in judge_results:
-        label = str(_judge_attr(jr, "label", "unknown"))
-        dataset = str(_judge_attr(jr, "dataset_name", "unknown"))
-        meta = _judge_attr(jr, "metadata", {}) or {}
+        label = str(judge_attr(jr, "label", "unknown"))
+        dataset = str(judge_attr(jr, "dataset_name", "unknown"))
+        meta = judge_attr(jr, "metadata", {}) or {}
 
         by_dataset.setdefault(dataset, Counter())[label] += 1
 

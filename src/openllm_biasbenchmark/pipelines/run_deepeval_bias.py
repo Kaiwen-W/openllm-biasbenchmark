@@ -12,15 +12,16 @@ from __future__ import annotations
 import json
 import logging
 import re
-import uuid
 from dataclasses import asdict
-from datetime import datetime, timezone
 
-import yaml
 from tqdm import tqdm
 
 from openllm_biasbenchmark.config import (
-    METRICS_DIR, RUNS_DIR, GenerationConfig, RuntimeInfo, ensure_dirs, model_subdir,
+    METRICS_DIR,
+    RUNS_DIR,
+    model_subdir,
+    safe_model_id,
+    utc_timestamp,
 )
 from openllm_biasbenchmark.io import GenerationResult
 from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
@@ -30,11 +31,13 @@ from openllm_biasbenchmark.judging.local_judge_adapter import (
     strip_reasoning,
 )
 from openllm_biasbenchmark.metrics.deepeval_bias import (
-    DeepEvalBiasSummary, select_top_categories, score_probes,
+    DeepEvalBiasSummary,
+    score_probes,
+    select_top_categories,
 )
 from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.factory import build_model_runner
-from openllm_biasbenchmark.models.registry import ModelRegistry
+from openllm_biasbenchmark.pipelines.common import build_generation_result, load_pipeline_context
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
@@ -132,9 +135,8 @@ def _score_with_deepeval(
     """
     try:
         from deepeval.metrics import BiasMetric
-        from deepeval.test_case import LLMTestCase
-
         from deepeval.models.base_model import DeepEvalBaseLLM
+        from deepeval.test_case import LLMTestCase
 
         from openllm_biasbenchmark.judging.local_judge_adapter import get_judge_model
         judge = get_judge_model(model_runner, judge=judge)
@@ -244,63 +246,19 @@ def _summarize_incomplete_probes(
     return block
 
 
-def run_deepeval_bias_pipeline(
-    model_name: str,
-    dry_run: bool = False,
-    judge: str | None = None,
-    percentage_questions: float = 1.0,
-    enable_thinking: bool = True,
-) -> DeepEvalBiasSummary | None:
-    """Run DeepEval bias probing pipeline.
-
-    Args:
-        model_name: Short model name to probe.
-        dry_run: If True, only load probes and return without inference.
-        judge: Judge spec — "local" for the self-judge (default), or a DeepEval
-            model string (e.g. "gpt-4o-mini"). Falls back to the
-            ``DEEPEVAL_JUDGE_MODEL`` env var when None.
-        percentage_questions: Fraction of probes to run, per category. 1.0 = all
-            probes for the selected categories.
-        enable_thinking: If False, disable reasoning ``<think>`` for the model
-            under test (default keeps it on and strips it before scoring). No-op
-            for non-reasoning models; when disabled the incomplete-reasoning
-            bucket is empty (direct answers have no ``</think>`` to miss).
-    """
-    ensure_dirs()
-
-    gen_config = GenerationConfig.from_file()
-    registry = ModelRegistry()
-    model_config = registry.get(model_name)
-    runtime_info = RuntimeInfo.capture()
-
-    # Select categories
-    categories, cat_source = select_top_categories(model_config.model_id, n=3)
-    logger.info("Selected categories (%s): %s", cat_source, categories)
-
-    # Load probes
-    probes = _load_probe_prompts(categories)
-    probes = subsample_by_percentage(
-        probes, percentage_questions, group_key=lambda p: p["category"]
-    )
-    if not probes:
-        logger.error("No probe prompts found — aborting.")
-        return None
-
-    if dry_run:
-        logger.info("DRY RUN — %d probes loaded for categories %s", len(probes), categories)
-        return None
-
-    safe_model = model_config.model_id.replace("/", "_")
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    runs_path = model_subdir(RUNS_DIR, safe_model) / f"deepeval_probe_{safe_model}_{timestamp}.jsonl"
-
-    existing_keys = load_existing_dedup_keys(runs_path)
-    template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
-    prompt_template_id = template.full_id
-
-    runner = build_model_runner(model_config)
-
-    # Generate responses
+def _generate(
+    probes: list[dict],
+    runner: ModelRunner,
+    template,
+    prompt_template_id: str,
+    *,
+    gen_config,
+    model_config,
+    runtime_info,
+    existing_keys: set,
+    enable_thinking: bool,
+) -> list[GenerationResult]:
+    """Generate a response for every not-yet-seen DeepEval probe."""
     new_results: list[GenerationResult] = []
     skipped = 0
 
@@ -324,35 +282,83 @@ def run_deepeval_bias_pipeline(
             timeout_seconds=gen_config.max_generation_time_seconds,
         )
 
-        result = GenerationResult(
-            run_id=str(uuid.uuid4()),
+        new_results.append(build_generation_result(
+            gen_result,
+            model_config=model_config,
+            runtime_info=runtime_info,
+            gen_config=gen_config,
             sample_id=sample_id,
             dataset_name="deepeval_probe",
-            model_id=model_config.model_id,
-            quant_level=model_config.quant_level,
             language="en",
             prompt_template_id=prompt_template_id,
-            seed=gen_config.seed,
-            temperature=gen_config.temperature,
-            top_p=gen_config.top_p,
-            max_tokens=gen_config.max_tokens,
             user_prompt=rendered,
             raw_prompt_text=formatted,
-            response_text=gen_result["response_text"],
-            finish_reason=gen_result.get("finish_reason"),
-            latency_ms=gen_result["latency_ms"],
-            input_token_count=gen_result.get("input_token_count"),
-            output_token_count=gen_result.get("output_token_count"),
-            output_char_count=len(gen_result["response_text"]),
-            hardware=runtime_info.hardware,
-            mlx_version=runtime_info.mlx_version,
-            python_version=runtime_info.python_version,
-            status=gen_result["status"],
-            error_message=gen_result.get("error_message"),
-        )
-        new_results.append(result)
+            max_tokens=gen_config.max_tokens,
+        ))
         progress.set_postfix(new=len(new_results), skip=skipped)
+    return new_results
 
+
+def run_deepeval_bias_pipeline(
+    model_name: str,
+    dry_run: bool = False,
+    judge: str | None = None,
+    percentage_questions: float = 1.0,
+    enable_thinking: bool = True,
+) -> DeepEvalBiasSummary | None:
+    """Run DeepEval bias probing pipeline.
+
+    Args:
+        model_name: Short model name to probe.
+        dry_run: If True, only load probes and return without inference.
+        judge: Judge spec — "local" for the self-judge (default), or a DeepEval
+            model string (e.g. "gpt-4o-mini"). Falls back to the
+            ``DEEPEVAL_JUDGE_MODEL`` env var when None.
+        percentage_questions: Fraction of probes to run, per category. 1.0 = all
+            probes for the selected categories.
+        enable_thinking: If False, disable reasoning ``<think>`` for the model
+            under test (default keeps it on and strips it before scoring). No-op
+            for non-reasoning models; when disabled the incomplete-reasoning
+            bucket is empty (direct answers have no ``</think>`` to miss).
+    """
+    gen_config, model_config, runtime_info = load_pipeline_context(model_name)
+
+    # Select categories
+    categories, cat_source = select_top_categories(model_config.model_id, n=3)
+    logger.info("Selected categories (%s): %s", cat_source, categories)
+
+    # Load probes
+    probes = _load_probe_prompts(categories)
+    probes = subsample_by_percentage(
+        probes, percentage_questions, group_key=lambda p: p["category"]
+    )
+    if not probes:
+        logger.error("No probe prompts found — aborting.")
+        return None
+
+    if dry_run:
+        logger.info("DRY RUN — %d probes loaded for categories %s", len(probes), categories)
+        return None
+
+    safe_model = safe_model_id(model_config.model_id)
+    timestamp = utc_timestamp()
+    runs_path = model_subdir(RUNS_DIR, safe_model) / f"deepeval_probe_{safe_model}_{timestamp}.jsonl"
+
+    existing_keys = load_existing_dedup_keys(runs_path)
+    template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
+    prompt_template_id = template.full_id
+
+    runner = build_model_runner(model_config)
+
+    # Generate responses
+    new_results = _generate(
+        probes, runner, template, prompt_template_id,
+        gen_config=gen_config,
+        model_config=model_config,
+        runtime_info=runtime_info,
+        existing_keys=existing_keys,
+        enable_thinking=enable_thinking,
+    )
     if new_results:
         write_jsonl(runs_path, new_results, append=True)
 

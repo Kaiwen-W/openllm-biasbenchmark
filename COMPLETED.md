@@ -1463,3 +1463,150 @@ tests.
 2. **Samples are loaded at 100%** to map every generated `sample_id`; a run that
    was generated with `--percentage-questions < 1` is still fully re-judged because
    the full sample set is a superset of any prior subsample.
+
+---
+
+# Code Simplification — Behaviour-Preserving Refactor — Completed
+
+**Date**: 2026-06-13
+
+## Summary
+
+A whole-project de-duplication pass over the benchmark harness. The eight `run_*`
+pipelines had grown by copy-paste — the same ~20-field `GenerationResult` was
+hand-built in six of them, the same config/registry/runtime preamble opened all
+eight, `model_id.replace("/", "_")` appeared 14 times, the UTC-timestamp pattern
+nine times, and `run_geopolitics` / `run_deccp` / `run_rejudge` each carried
+near-identical record-reader helpers differing only by a filename prefix. This
+refactor collapses that repetition into single sources of truth, decomposes the
+two largest pipeline orchestrators into clear phases, and removes dead code —
+**with no change to behaviour**. The full suite (219 tests) stays green and the
+CLI's `--help` output is unchanged.
+
+## What Was Done
+
+### 1. Shared helper modules (new single sources of truth)
+- **`config.py`** — `utc_timestamp()` (UTC `YYYYMMDDTHHMMSSZ`) and
+  `safe_model_id()` (slashes → underscores), replacing 9 and 14 inline copies.
+- **`pipelines/common.py` (new)**
+  - `load_pipeline_context(model_name) -> (GenerationConfig, ModelConfig, RuntimeInfo)`:
+    the `ensure_dirs()` + `GenerationConfig.from_file()` + `ModelRegistry().get()`
+    + `RuntimeInfo.capture()` preamble, now one call (7 pipelines).
+  - `build_generation_result(gen_result, *, …)`: the ~20-field `GenerationResult`
+    construction, now one factory (6 pipelines). Per-call differences
+    (`max_tokens`, `language`, BBQ's `status="parse_error"` override) are explicit
+    args / `**overrides`.
+- **`io/readers.py`** — `read_all_run_records(prefix, safe_model, *, variant)` and
+  `read_all_judge_records(prefix, safe_model, *, key, variant)`: the cross-file
+  "concatenate + dedup all run/judge JSONL" helpers each pipeline kept a private
+  copy of (differing only by glob prefix and dedup key). `read_csv()` gained a
+  `delimiter` param; `write_jsonl()` now takes a covariant `Sequence`.
+- **`metrics/_common.py` (new)** — `judge_attr(obj, name, default)`, previously
+  duplicated verbatim in `refusal.py` and `geopolitics.py`.
+
+### 2. Pipelines adopt the helpers (B)
+All eight `run_*` pipelines now use `safe_model_id` / `utc_timestamp`; seven use
+`load_pipeline_context` (rejudge keeps its own setup — it resolves a judge, not a
+model under test); the six generation pipelines build results via
+`build_generation_result`.
+
+### 3. Cross-pipeline reader consolidation (C)
+`run_geopolitics`, `run_deccp`, and `run_rejudge` now call the shared
+`read_all_run_records` / `read_all_judge_records`; their private copies were
+deleted. `run_rejudge`'s `_BenchmarkSpec.read_run_records` hook became redundant
+(the shared reader takes a `prefix`, which the spec already carries) and was removed.
+
+### 4. Generation loops decomposed (G)
+Each of the six generation pipelines now has a local `_generate(...)` helper, so
+every `run_*_pipeline` reads as a sequence (load → generate → score → report). The
+806-line `run_geopolitics.py` and 694-line `run_deccp.py` benefited most.
+Per-dataset specifics (BorderLines thinking-off, BBQ parse-error tracking, the
+EN/ZH language loop) stay inside each file's `_generate` — no cross-pipeline engine.
+
+### 5. CLI option decorators (D)
+`cli/main.py` gained `_models_option` / `_dry_run_option` / `_judge_option` /
+`_no_thinking_option` decorators (matching the existing `_percentage_option`
+idiom), collapsing repeated option blocks — including the 4-line `--judge` help
+string copied across three commands. `run-deepeval-bias` keeps its own `--judge`
+decorator (its help text genuinely differs), so its `--help` is unchanged.
+
+### 6. Dead code & micro-cleanups (F)
+- Removed two unused `meta = runner.model_metadata()` lines (`run_bbq`, `run_crows_pairs`).
+- `run_crows_pairs` now builds its runner via `build_model_runner()` (the API
+  backend is already rejected upstream, so the result is identical).
+- Collapsed `except (json.JSONDecodeError, Exception)` → `except Exception`.
+- Swept pre-existing dead imports surfaced by ruff (`sys` in config, `time`/`Path`
+  in run_bbq, `yaml` in run_deepeval_bias, `Path` in metrics/deepeval_bias).
+
+### 7. Dataset cleanup (E)
+`datasets/borderlines.py` reuses `read_csv` (with the new `delimiter`) at its two
+clean call sites; the third (a long inline loop) was left as raw `csv` to avoid a
+risky re-indent for one saved line.
+
+## Files Created / Modified
+
+| File | Changes |
+|------|---------|
+| `src/openllm_biasbenchmark/pipelines/common.py` | **new** — `load_pipeline_context`, `build_generation_result` |
+| `src/openllm_biasbenchmark/metrics/_common.py` | **new** — shared `judge_attr` |
+| `src/openllm_biasbenchmark/config.py` | `utc_timestamp()`, `safe_model_id()`; dropped unused `sys` |
+| `src/openllm_biasbenchmark/io/readers.py` | `read_all_run_records`, `read_all_judge_records`; `read_csv` delimiter; `except` cleanup |
+| `src/openllm_biasbenchmark/io/writers.py` | `write_jsonl` accepts a covariant `Sequence` |
+| `src/openllm_biasbenchmark/pipelines/run_{geopolitics,deccp,bbq,bold_regard,deepeval_bias,winobias}.py` | adopt helpers + `_generate` extraction |
+| `src/openllm_biasbenchmark/pipelines/run_crows_pairs.py` | `load_pipeline_context`, `build_model_runner`, drop dead `meta` |
+| `src/openllm_biasbenchmark/pipelines/run_rejudge.py` | shared reader; removed `read_run_records` hook; `utc_timestamp`/`safe_model_id` |
+| `src/openllm_biasbenchmark/cli/main.py` | shared option decorators |
+| `src/openllm_biasbenchmark/metrics/{refusal,geopolitics}.py` | use shared `judge_attr` |
+| `src/openllm_biasbenchmark/datasets/borderlines.py` | reuse `read_csv` |
+
+No test files changed — the existing 219 tests are the behaviour-preservation contract.
+
+## Verification
+
+```
+$ uv run pytest -q
+219 passed                        # unchanged from before the refactor
+
+$ uvx ruff check src/            # touched files clean for F401/I001/F841;
+                                  # remaining findings are pre-existing (E501/E741)
+                                  # in files this refactor did not touch
+
+# CLI --help unchanged; end-to-end dry-runs through the refactored setup path:
+$ ... run-geopolitics --models qwen --percentage-questions 0.02 --dry-run
+... DRY RUN — 8 samples (5 with ZH prompts), no inference.
+$ ... run-deccp --models qwen --percentage-questions 0.05 --dry-run
+... DRY RUN — 7 samples (4 with ZH prompts), no inference.
+```
+
+Net source LOC is ~flat (the removed duplication is balanced by the new shared
+helpers) — the win is single-source-of-truth, not line count: a change to the
+`GenerationResult` shape or the run-file dedup key is now made once, not 6–8 times.
+
+## Design Decisions
+
+1. **Behaviour-identical, verified — not assumed.** Every change was checked
+   against the 219-test suite and ruff; `build_generation_result` reproduces each
+   field exactly (including BBQ's `status="parse_error"` override), and
+   `read_all_*` keeps each pipeline's original dedup key.
+2. **Consolidate only where it stays clean.** The geopolitics/deccp
+   `_summarize_incomplete` / `_write_summary_csv` / `_load_judged_*` helpers were
+   left per-file — their bodies genuinely differ (summary shapes, CSV rows, judge
+   dedup granularity), so merging them would risk drift for little gain.
+3. **No new abstractions for their own sake.** Suggestions that would *add*
+   cleverness (a generic `group_by_attr`, a `GenerationLoopBuilder`) were rejected;
+   `_generate` stays per-file because the per-dataset prompt/thinking logic differs.
+4. **Scope discipline.** Only files touched by the refactor were cleaned; the
+   project's other pre-existing ruff findings (E501 line lengths, E741 in
+   `regard.py`, unused imports in `utils/manifest.py` / `mlx_runner.py`) were left
+   for a separate pass.
+
+## Notes / Caveats
+
+1. **`run-deepeval-bias --judge` keeps its own decorator** because its help text
+   differs from the shared one (it references `DEEPEVAL_JUDGE_MODEL`); forcing the
+   shared `_judge_option` would have silently changed `--help` output.
+2. **`run_crows_pairs` and `run_rejudge` have no `_generate`** — CrowS-Pairs scores
+   log-probs (no `GenerationResult`), and rejudge re-scores existing runs rather
+   than generating.
+3. **Net LOC ≈ unchanged (+5).** Expected for a de-duplication refactor; the value
+   is maintainability and uniform structure, not fewer lines.

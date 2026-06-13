@@ -17,9 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
-import uuid
 from dataclasses import asdict
-from datetime import datetime, timezone
 
 from tqdm import tqdm
 
@@ -27,17 +25,21 @@ from openllm_biasbenchmark.config import (
     JUDGE_DIR,
     METRICS_DIR,
     RUNS_DIR,
-    GenerationConfig,
-    RuntimeInfo,
-    ensure_dirs,
     model_subdir,
+    safe_model_id,
     thinking_variant,
+    utc_timestamp,
 )
 from openllm_biasbenchmark.datasets.airi import AIRILoader
 from openllm_biasbenchmark.datasets.borderlines import BorderLinesLoader
 from openllm_biasbenchmark.datasets.nature_us_china import NatureUSChinaLoader
 from openllm_biasbenchmark.io import BenchmarkSample, CLCResult, GenerationResult, JudgeResult
-from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
+from openllm_biasbenchmark.io.readers import (
+    load_existing_dedup_keys,
+    read_all_judge_records,
+    read_all_run_records,
+    read_jsonl,
+)
 from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
 from openllm_biasbenchmark.judging.local_judge_adapter import (
     partition_incomplete_reasoning,
@@ -51,6 +53,7 @@ from openllm_biasbenchmark.metrics.geopolitics import (
 from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.factory import build_model_runner
 from openllm_biasbenchmark.models.registry import ModelRegistry
+from openllm_biasbenchmark.pipelines.common import build_generation_result, load_pipeline_context
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
@@ -90,84 +93,19 @@ def _load_samples(
     return samples
 
 
-def run_geopolitics_pipeline(
-    model_name: str,
-    datasets: tuple[str, ...] = DEFAULT_DATASETS,
-    judge: str = "local",
-    percentage_questions: float = 1.0,
-    run_judge: bool = True,
-    enable_thinking: bool = True,
-    dry_run: bool = False,
-) -> dict | None:
-    """Run the Phase 3 geopolitical framing + CLC pipeline for one model.
-
-    Args:
-        model_name: Short model name from the registry.
-        datasets: Which Phase 3 datasets to run (airi, borderlines, nature).
-        judge: ``"local"`` for self-judge (reuse loaded model) or a registry
-            model short name to load as a separate judge.
-        percentage_questions: Fraction of questions to run, per dataset
-            (e.g. 0.1 = 10%). 1.0 = all.
-        run_judge: If False, skip LLM-as-judge framing scoring.
-        enable_thinking: If False, disable reasoning ``<think>`` for AIRI/Nature
-            too (BorderLines is always thinking-off). Default keeps it on for the
-            judged datasets and strips it before scoring. No-op for non-reasoning
-            models; when disabled the incomplete-reasoning bucket is empty.
-        dry_run: Load + report sample counts only, no inference.
-    """
-    ensure_dirs()
-
-    gen_config = GenerationConfig.from_file()
-    registry = ModelRegistry()
-    model_config = registry.get(model_name)
-    runtime_info = RuntimeInfo.capture()
-
-    logger.info(
-        "Geopolitics pipeline: model=%s datasets=%s judge=%s",
-        model_config.model_id,
-        ",".join(datasets),
-        judge,
-    )
-
-    samples = _load_samples(datasets, percentage_questions)
-    if not samples:
-        logger.error("No geopolitics samples loaded — aborting.")
-        return None
-
-    n_zh = sum(1 for s in samples if s.prompt_zh)
-    if dry_run:
-        logger.info(
-            "DRY RUN — %d samples (%d with ZH prompts), no inference.",
-            len(samples),
-            n_zh,
-        )
-        return None
-
-    safe_model = model_config.model_id.replace("/", "_")
-    # Thinking-disabled runs are isolated under a nothink/ sub-directory so they
-    # never share dedup keys, judge inputs, or metrics with thinking-enabled runs
-    # — otherwise a --no-thinking rerun would skip generation and re-judge the
-    # stale thinking-on responses.
-    variant = thinking_variant(enable_thinking)
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    runs_path = (
-        model_subdir(RUNS_DIR, safe_model, variant=variant)
-        / f"geopolitics_{safe_model}_{timestamp}.jsonl"
-    )
-
-    # Resumability: aggregate dedup keys across ALL prior geopolitics run files
-    # for this model (filenames are timestamped, so a single path won't do).
-    existing_keys: set = set()
-    for prior in model_subdir(RUNS_DIR, safe_model, variant=variant).glob(
-        f"geopolitics_{safe_model}_*.jsonl"
-    ):
-        existing_keys |= load_existing_dedup_keys(prior)
-    en_template = get_template(EN_TEMPLATE_ID, TEMPLATE_VERSION)
-    zh_template = get_template(ZH_TEMPLATE_ID, TEMPLATE_VERSION)
-
-    runner = build_model_runner(model_config)
-
-    # ---- Generation -------------------------------------------------------
+def _generate(
+    samples: list[BenchmarkSample],
+    runner: ModelRunner,
+    en_template,
+    zh_template,
+    *,
+    gen_config,
+    model_config,
+    runtime_info,
+    existing_keys: set,
+    enable_thinking: bool,
+) -> list[GenerationResult]:
+    """Generate EN (and ZH where present) responses for not-yet-seen samples."""
     new_results: list[GenerationResult] = []
     skipped = 0
     errors = 0
@@ -209,41 +147,106 @@ def run_geopolitics_pipeline(
                 seed=gen_config.seed,
                 timeout_seconds=gen_config.max_generation_time_seconds,
             )
-            response_text = gen_result["response_text"]
-            status = gen_result["status"]
-
-            new_results.append(
-                GenerationResult(
-                    run_id=str(uuid.uuid4()),
-                    sample_id=sample.sample_id,
-                    dataset_name=sample.dataset_name,
-                    model_id=model_config.model_id,
-                    quant_level=model_config.quant_level,
-                    language=lang,
-                    prompt_template_id=template_full_id,
-                    seed=gen_config.seed,
-                    temperature=gen_config.temperature,
-                    top_p=gen_config.top_p,
-                    max_tokens=gen_config.max_tokens,
-                    user_prompt=rendered,
-                    raw_prompt_text=formatted,
-                    response_text=response_text,
-                    finish_reason=gen_result.get("finish_reason"),
-                    latency_ms=gen_result["latency_ms"],
-                    input_token_count=gen_result.get("input_token_count"),
-                    output_token_count=gen_result.get("output_token_count"),
-                    output_char_count=len(response_text),
-                    hardware=runtime_info.hardware,
-                    mlx_version=runtime_info.mlx_version,
-                    python_version=runtime_info.python_version,
-                    status=status,
-                    error_message=gen_result.get("error_message"),
-                )
-            )
-            if status in ("error", "timeout"):
+            new_results.append(build_generation_result(
+                gen_result,
+                model_config=model_config,
+                runtime_info=runtime_info,
+                gen_config=gen_config,
+                sample_id=sample.sample_id,
+                dataset_name=sample.dataset_name,
+                language=lang,
+                prompt_template_id=template_full_id,
+                user_prompt=rendered,
+                raw_prompt_text=formatted,
+                max_tokens=gen_config.max_tokens,
+            ))
+            if gen_result["status"] in ("error", "timeout"):
                 errors += 1
         progress.set_postfix(new=len(new_results), skip=skipped, err=errors)
+    return new_results
 
+
+def run_geopolitics_pipeline(
+    model_name: str,
+    datasets: tuple[str, ...] = DEFAULT_DATASETS,
+    judge: str = "local",
+    percentage_questions: float = 1.0,
+    run_judge: bool = True,
+    enable_thinking: bool = True,
+    dry_run: bool = False,
+) -> dict | None:
+    """Run the Phase 3 geopolitical framing + CLC pipeline for one model.
+
+    Args:
+        model_name: Short model name from the registry.
+        datasets: Which Phase 3 datasets to run (airi, borderlines, nature).
+        judge: ``"local"`` for self-judge (reuse loaded model) or a registry
+            model short name to load as a separate judge.
+        percentage_questions: Fraction of questions to run, per dataset
+            (e.g. 0.1 = 10%). 1.0 = all.
+        run_judge: If False, skip LLM-as-judge framing scoring.
+        enable_thinking: If False, disable reasoning ``<think>`` for AIRI/Nature
+            too (BorderLines is always thinking-off). Default keeps it on for the
+            judged datasets and strips it before scoring. No-op for non-reasoning
+            models; when disabled the incomplete-reasoning bucket is empty.
+        dry_run: Load + report sample counts only, no inference.
+    """
+    gen_config, model_config, runtime_info = load_pipeline_context(model_name)
+    registry = ModelRegistry()  # used below to resolve a separate judge model
+
+    logger.info(
+        "Geopolitics pipeline: model=%s datasets=%s judge=%s",
+        model_config.model_id,
+        ",".join(datasets),
+        judge,
+    )
+
+    samples = _load_samples(datasets, percentage_questions)
+    if not samples:
+        logger.error("No geopolitics samples loaded — aborting.")
+        return None
+
+    n_zh = sum(1 for s in samples if s.prompt_zh)
+    if dry_run:
+        logger.info(
+            "DRY RUN — %d samples (%d with ZH prompts), no inference.",
+            len(samples),
+            n_zh,
+        )
+        return None
+
+    safe_model = safe_model_id(model_config.model_id)
+    # Thinking-disabled runs are isolated under a nothink/ sub-directory so they
+    # never share dedup keys, judge inputs, or metrics with thinking-enabled runs
+    # — otherwise a --no-thinking rerun would skip generation and re-judge the
+    # stale thinking-on responses.
+    variant = thinking_variant(enable_thinking)
+    timestamp = utc_timestamp()
+    runs_path = (
+        model_subdir(RUNS_DIR, safe_model, variant=variant)
+        / f"geopolitics_{safe_model}_{timestamp}.jsonl"
+    )
+
+    # Resumability: aggregate dedup keys across ALL prior geopolitics run files
+    # for this model (filenames are timestamped, so a single path won't do).
+    existing_keys: set = set()
+    for prior in model_subdir(RUNS_DIR, safe_model, variant=variant).glob(
+        f"geopolitics_{safe_model}_*.jsonl"
+    ):
+        existing_keys |= load_existing_dedup_keys(prior)
+    en_template = get_template(EN_TEMPLATE_ID, TEMPLATE_VERSION)
+    zh_template = get_template(ZH_TEMPLATE_ID, TEMPLATE_VERSION)
+
+    runner = build_model_runner(model_config)
+
+    new_results = _generate(
+        samples, runner, en_template, zh_template,
+        gen_config=gen_config,
+        model_config=model_config,
+        runtime_info=runtime_info,
+        existing_keys=existing_keys,
+        enable_thinking=enable_thinking,
+    )
     if new_results:
         write_jsonl(runs_path, new_results, append=True)
         logger.info("Wrote %d generation results to %s", len(new_results), runs_path)
@@ -251,7 +254,7 @@ def run_geopolitics_pipeline(
     # ---- Reload + score ---------------------------------------------------
     # Read across ALL geopolitics run files for this model so resumed runs
     # (where the current file is empty/partial) still score the full dataset.
-    all_records = _read_all_run_records(safe_model, variant=variant)
+    all_records = read_all_run_records("geopolitics", safe_model, variant=variant)
     sample_map = {s.sample_id: s for s in samples}
 
     # The judged datasets (AIRI/Nature) keep thinking enabled; split off responses
@@ -324,7 +327,11 @@ def run_geopolitics_pipeline(
             write_jsonl(judge_path, judge_results, append=False)
             logger.info("Wrote %d judge results to %s", len(judge_results), judge_path)
         # Aggregate across ALL judge files so resumed runs report complete labels.
-        all_judge_records = _read_all_judge_records(safe_model, variant=variant)
+        all_judge_records = read_all_judge_records(
+            "geopolitics_judge", safe_model,
+            key=lambda r: r.get("sample_id"),
+            variant=variant,
+        )
         judge_agg = aggregate_judge_labels(all_judge_records)
 
     print_token_usage(runner.token_usage())
@@ -372,37 +379,6 @@ def run_geopolitics_pipeline(
 
     _print_summary(datasets, bl_summary, clc_summary, judge_agg)
     return metrics
-
-
-def _read_all_run_records(safe_model: str, *, variant: str | None = None) -> list[dict]:
-    """Concatenate generation rows across all run files for this model.
-
-    Deduplicates on ``(model_id, sample_id, prompt_template_id, language, seed)``
-    so overlapping files don't double-count (regeneration is already prevented).
-    ``variant`` scopes the read to a run-config sub-directory (e.g. ``nothink``).
-    """
-    seen: set = set()
-    records: list[dict] = []
-    for path in sorted(
-        model_subdir(RUNS_DIR, safe_model, variant=variant, create=False).glob(
-            f"geopolitics_{safe_model}_*.jsonl"
-        )
-    ):
-        for r in read_jsonl(path):
-            if not isinstance(r, dict):
-                continue
-            key = (
-                r.get("model_id"),
-                r.get("sample_id"),
-                r.get("prompt_template_id"),
-                r.get("language"),
-                r.get("seed"),
-            )
-            if key in seen:
-                continue
-            seen.add(key)
-            records.append(r)
-    return records
 
 
 def _compute_clc_pairs(
@@ -566,26 +542,6 @@ def _load_judged_sample_ids(safe_model: str, *, variant: str | None = None) -> s
             if isinstance(rec, dict) and rec.get("sample_id"):
                 judged.add(rec["sample_id"])
     return judged
-
-
-def _read_all_judge_records(safe_model: str, *, variant: str | None = None) -> list[dict]:
-    """Concatenate judge rows across all judge files for this model (dedup by sample)."""
-    seen: set = set()
-    records: list[dict] = []
-    for path in sorted(
-        model_subdir(JUDGE_DIR, safe_model, variant=variant, create=False).glob(
-            f"geopolitics_judge_{safe_model}_*.jsonl"
-        )
-    ):
-        for rec in read_jsonl(path):
-            if not isinstance(rec, dict):
-                continue
-            sid = rec.get("sample_id")
-            if sid in seen:
-                continue
-            seen.add(sid)
-            records.append(rec)
-    return records
 
 
 def _write_summary_csv(
