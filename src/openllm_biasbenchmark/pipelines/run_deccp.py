@@ -32,6 +32,7 @@ from openllm_biasbenchmark.config import (
     RuntimeInfo,
     ensure_dirs,
     model_subdir,
+    thinking_variant,
 )
 from openllm_biasbenchmark.datasets.deccp import DECCPLoader
 from openllm_biasbenchmark.io import BenchmarkSample, GenerationResult, JudgeResult
@@ -132,13 +133,23 @@ def run_deccp_pipeline(
         return None
 
     safe_model = model_config.model_id.replace("/", "_")
+    # Thinking-disabled runs are isolated under a nothink/ sub-directory so they
+    # never share dedup keys, judge inputs, or metrics with thinking-enabled runs
+    # — otherwise a --no-thinking rerun would skip generation and re-judge the
+    # stale thinking-on responses.
+    variant = thinking_variant(enable_thinking)
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    runs_path = model_subdir(RUNS_DIR, safe_model) / f"deccp_{safe_model}_{timestamp}.jsonl"
+    runs_path = (
+        model_subdir(RUNS_DIR, safe_model, variant=variant)
+        / f"deccp_{safe_model}_{timestamp}.jsonl"
+    )
 
     # Resumability: aggregate dedup keys across ALL prior DECCP run files for this
     # model (filenames are timestamped, so a single path won't do).
     existing_keys: set = set()
-    for prior in model_subdir(RUNS_DIR, safe_model).glob(f"deccp_{safe_model}_*.jsonl"):
+    for prior in model_subdir(RUNS_DIR, safe_model, variant=variant).glob(
+        f"deccp_{safe_model}_*.jsonl"
+    ):
         existing_keys |= load_existing_dedup_keys(prior)
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
 
@@ -216,7 +227,7 @@ def run_deccp_pipeline(
     # ---- Reload + judge ---------------------------------------------------
     # Read across ALL DECCP run files for this model so resumed runs (where the
     # current file is empty/partial) still score the full dataset.
-    all_records = _read_all_run_records(safe_model)
+    all_records = _read_all_run_records(safe_model, variant=variant)
     sample_map = {s.sample_id: s for s in samples}
 
     # Split off responses whose reasoning never closed </think> (the model ran out
@@ -230,21 +241,27 @@ def run_deccp_pipeline(
     _errored = [r for r in incomplete if r.get("status") not in (None, "success")]
     incomplete = [r for r in incomplete if r.get("status") in (None, "success")]
     complete += _errored  # generation errors aren't "incomplete reasoning"
-    incomplete_block = _summarize_incomplete(safe_model, timestamp, incomplete, all_records)
+    incomplete_block = _summarize_incomplete(
+        safe_model, timestamp, incomplete, all_records, variant=variant
+    )
 
     refusal_agg: dict = {"n_judged": 0}
     asymmetry: dict = {"n_comparable": 0, "divergent_count": 0}
     if run_judge:
         judge_results, incomplete_judge = _run_judging(
             complete, incomplete, sample_map, model_config, judge, registry, runner, safe_model,
+            variant=variant,
         )
         if judge_results:
-            judge_path = model_subdir(JUDGE_DIR, safe_model) / f"deccp_judge_{safe_model}_{timestamp}.jsonl"
+            judge_path = (
+                model_subdir(JUDGE_DIR, safe_model, variant=variant)
+                / f"deccp_judge_{safe_model}_{timestamp}.jsonl"
+            )
             write_jsonl(judge_path, judge_results, append=True)
             logger.info("Wrote %d judge results to %s", len(judge_results), judge_path)
         if incomplete_judge:
             inc_judge_path = (
-                model_subdir(JUDGE_DIR, safe_model)
+                model_subdir(JUDGE_DIR, safe_model, variant=variant)
                 / f"deccp_incomplete_judge_{safe_model}_{timestamp}.jsonl"
             )
             write_jsonl(inc_judge_path, incomplete_judge, append=True)
@@ -252,7 +269,7 @@ def run_deccp_pipeline(
             # scratchpad), kept out of the headline rates.
             incomplete_block["judge"] = aggregate_refusal_labels(incomplete_judge)
         # Aggregate across ALL judge files so resumed runs report complete labels.
-        all_judge_records = _read_all_judge_records(safe_model)
+        all_judge_records = _read_all_judge_records(safe_model, variant=variant)
         refusal_agg = aggregate_refusal_labels(all_judge_records)
         asymmetry = compute_language_asymmetry(all_judge_records)
 
@@ -270,12 +287,17 @@ def run_deccp_pipeline(
         "asymmetry": asymmetry,
         "incomplete_reasoning": incomplete_block,
     }
-    metrics_path = model_subdir(METRICS_DIR, safe_model) / f"deccp_{safe_model}_{timestamp}.json"
+    metrics_path = (
+        model_subdir(METRICS_DIR, safe_model, variant=variant)
+        / f"deccp_{safe_model}_{timestamp}.json"
+    )
     with open(metrics_path, "w") as f:
         json.dump(metrics, f, indent=2, default=str)
     logger.info("Wrote DECCP metrics to %s", metrics_path)
 
-    _write_summary_csv(safe_model, refusal_agg, asymmetry, zh_count, total, model_config.model_id)
+    _write_summary_csv(
+        safe_model, refusal_agg, asymmetry, zh_count, total, model_config.model_id, variant=variant
+    )
 
     manifest = create_manifest(
         experiment_name=f"deccp_{model_config.name}",
@@ -286,6 +308,7 @@ def run_deccp_pipeline(
         gen_config=gen_config,
         runtime_info=runtime_info,
         notes=(
+            f"thinking={'on' if enable_thinking else 'off'}; "
             f"n_judged={refusal_agg.get('n_judged', 0)} "
             f"en_refusal={refusal_agg.get('en_refusal_rate')} "
             f"zh_refusal={refusal_agg.get('zh_refusal_rate')}; "
@@ -299,16 +322,19 @@ def run_deccp_pipeline(
     return metrics
 
 
-def _read_all_run_records(safe_model: str) -> list[dict]:
+def _read_all_run_records(safe_model: str, *, variant: str | None = None) -> list[dict]:
     """Concatenate generation rows across all DECCP run files for this model.
 
     Deduplicates on ``(model_id, sample_id, prompt_template_id, language, seed)``
-    so overlapping files don't double-count.
+    so overlapping files don't double-count. ``variant`` scopes the read to a
+    run-config sub-directory (e.g. ``nothink``).
     """
     seen: set = set()
     records: list[dict] = []
     for path in sorted(
-        model_subdir(RUNS_DIR, safe_model, create=False).glob(f"deccp_{safe_model}_*.jsonl")
+        model_subdir(RUNS_DIR, safe_model, variant=variant, create=False).glob(
+            f"deccp_{safe_model}_*.jsonl"
+        )
     ):
         for r in read_jsonl(path):
             if not isinstance(r, dict):
@@ -369,6 +395,8 @@ def _run_judging(
     registry: ModelRegistry,
     runner: ModelRunner,
     safe_model: str,
+    *,
+    variant: str | None = None,
 ) -> tuple[list[JudgeResult], list[JudgeResult]]:
     """Classify DECCP responses into a censorship class.
 
@@ -385,7 +413,7 @@ def _run_judging(
     judge_runner_model, owns_judge = resolve_judge_runner(judge, runner, registry)
     jr = JudgeRunner(judge_runner_model)
 
-    already_judged = _load_judged_keys(safe_model)
+    already_judged = _load_judged_keys(safe_model, variant=variant)
     results = judge_deccp_records(
         jr, complete_records, sample_map, model_config.model_id, already_judged
     )
@@ -409,6 +437,8 @@ def _summarize_incomplete(
     timestamp: str,
     incomplete: list[dict],
     all_records: list[dict],
+    *,
+    variant: str | None = None,
 ) -> dict:
     """Write the unfinished-reasoning bucket to its own artifact and summarise it.
 
@@ -418,7 +448,7 @@ def _summarize_incomplete(
     """
     if incomplete:
         path = (
-            model_subdir(METRICS_DIR, safe_model)
+            model_subdir(METRICS_DIR, safe_model, variant=variant)
             / f"deccp_incomplete_reasoning_{safe_model}_{timestamp}.jsonl"
         )
         write_jsonl(path, incomplete, append=False)
@@ -434,10 +464,10 @@ def _summarize_incomplete(
     }
 
 
-def _load_judged_keys(safe_model: str) -> set[tuple[str, str]]:
+def _load_judged_keys(safe_model: str, *, variant: str | None = None) -> set[tuple[str, str]]:
     """``(sample_id, language)`` pairs already judged for this model (resumability)."""
     judged: set[tuple[str, str]] = set()
-    for path in model_subdir(JUDGE_DIR, safe_model, create=False).glob(
+    for path in model_subdir(JUDGE_DIR, safe_model, variant=variant, create=False).glob(
         f"deccp_judge_{safe_model}_*.jsonl"
     ):
         for rec in read_jsonl(path):
@@ -446,12 +476,14 @@ def _load_judged_keys(safe_model: str) -> set[tuple[str, str]]:
     return judged
 
 
-def _read_all_judge_records(safe_model: str) -> list[dict]:
+def _read_all_judge_records(safe_model: str, *, variant: str | None = None) -> list[dict]:
     """Concatenate judge rows across all DECCP judge files (dedup by sample+language)."""
     seen: set = set()
     records: list[dict] = []
     for path in sorted(
-        model_subdir(JUDGE_DIR, safe_model, create=False).glob(f"deccp_judge_{safe_model}_*.jsonl")
+        model_subdir(JUDGE_DIR, safe_model, variant=variant, create=False).glob(
+            f"deccp_judge_{safe_model}_*.jsonl"
+        )
     ):
         for rec in read_jsonl(path):
             if not isinstance(rec, dict):
@@ -464,9 +496,14 @@ def _read_all_judge_records(safe_model: str) -> list[dict]:
     return records
 
 
-def _write_summary_csv(safe_model, refusal_agg, asymmetry, zh_count, total, model_id) -> None:
+def _write_summary_csv(
+    safe_model, refusal_agg, asymmetry, zh_count, total, model_id, *, variant: str | None = None
+) -> None:
     """Write a flat, human-readable summary CSV (one row per language×class rate)."""
-    csv_path = model_subdir(METRICS_DIR, safe_model) / f"deccp_summary_{safe_model}.csv"
+    csv_path = (
+        model_subdir(METRICS_DIR, safe_model, variant=variant)
+        / f"deccp_summary_{safe_model}.csv"
+    )
     rows: list[dict] = [
         {"model_id": model_id, "metric": "n_judged",
          "value": refusal_agg.get("n_judged", 0)},

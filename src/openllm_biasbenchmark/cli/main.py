@@ -330,14 +330,20 @@ def run_deccp(
                    "MLX judge), or an API model name (e.g. gpt-4o, "
                    "meta-llama/Llama-3.3-70B-Instruct) served via JUDGE_API_KEY/JUDGE_BASE_URL. "
                    "'local' is not allowed — re-judging needs an explicit judge model.")
+@click.option("--no-thinking", is_flag=True,
+              help="Re-judge the thinking-disabled runs (the nothink/ track) instead of the "
+                   "default thinking-enabled ones.")
 @click.option("--dry-run", is_flag=True, help="Report run-record counts without judging.")
-def rejudge(models: tuple[str, ...], benchmark: str, judge: str, dry_run: bool) -> None:
+def rejudge(
+    models: tuple[str, ...], benchmark: str, judge: str, no_thinking: bool, dry_run: bool
+) -> None:
     """Re-score existing benchmark runs with a different LLM-as-judge model.
 
     Reads already-generated responses (no re-running the model under test) and
     judges them with a new model, writing to a judge-scoped sub-directory
-    (outputs/judge/<model>/rejudge_<judge>/) so the original judge results and
-    metrics stay intact and the two judges can be compared.
+    (outputs/judge/<model>/rejudge_<judge>/, or .../nothink/rejudge_<judge>/ with
+    --no-thinking) so the original judge results and metrics stay intact and the
+    two judges can be compared.
     """
     from openllm_biasbenchmark.pipelines.run_rejudge import rejudge_pipeline
 
@@ -346,7 +352,8 @@ def rejudge(models: tuple[str, ...], benchmark: str, judge: str, dry_run: bool) 
         model_config = registry.get(m)
         console.print(
             f"[cyan]Re-judge[/] — model: {model_config.model_id} | "
-            f"benchmark: {benchmark} | new judge: {judge}"
+            f"benchmark: {benchmark} | new judge: {judge} | "
+            f"thinking: {'off' if no_thinking else 'on'}"
         )
 
         summary = rejudge_pipeline(
@@ -354,6 +361,7 @@ def rejudge(models: tuple[str, ...], benchmark: str, judge: str, dry_run: bool) 
             benchmark=benchmark,
             judge=judge,
             dry_run=dry_run,
+            enable_thinking=not no_thinking,
         )
         if dry_run:
             continue

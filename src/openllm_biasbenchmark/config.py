@@ -62,7 +62,25 @@ def ensure_dirs() -> None:
         d.mkdir(parents=True, exist_ok=True)
 
 
-def model_subdir(base: Path, safe_model: str, *, create: bool = True) -> Path:
+# Sub-directory that isolates thinking-disabled runs from the default
+# (thinking-enabled) ones, so the two configurations never share dedup keys,
+# judge inputs, or metrics. See ``thinking_variant``.
+NO_THINKING_VARIANT = "nothink"
+
+
+def thinking_variant(enable_thinking: bool) -> str | None:
+    """Map a run's thinking setting to its output ``variant`` sub-directory.
+
+    Thinking-disabled runs live under a ``nothink/`` sub-directory; the default
+    (thinking-enabled) runs use the plain per-model directory, so existing
+    artifacts and their paths are unchanged.
+    """
+    return None if enable_thinking else NO_THINKING_VARIANT
+
+
+def model_subdir(
+    base: Path, safe_model: str, *, variant: str | None = None, create: bool = True
+) -> Path:
     """Return the per-model subdirectory under a base output dir.
 
     Output files are grouped by model — e.g. ``outputs/runs/<safe_model>/…`` and
@@ -70,11 +88,18 @@ def model_subdir(base: Path, safe_model: str, *, create: bool = True) -> Path:
     together. ``safe_model`` is the sanitised model id (slashes replaced by
     underscores). Filenames within the subdirectory are unchanged.
 
+    ``variant`` nests the artifacts one level deeper (e.g. ``…/<safe_model>/
+    nothink/…``) so a run configuration that must not share files with the
+    default — like thinking-disabled runs — stays isolated. ``None`` (the
+    default) uses the plain per-model directory.
+
     By default the directory is created. Pass ``create=False`` for pure-read
     callers (e.g. globbing for prior files) so they don't leave empty
     directories behind for models that have never been written.
     """
     d = base / safe_model
+    if variant:
+        d = d / variant
     if create:
         d.mkdir(parents=True, exist_ok=True)
     return d

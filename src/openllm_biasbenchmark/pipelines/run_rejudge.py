@@ -37,6 +37,7 @@ from openllm_biasbenchmark.config import (
     RuntimeInfo,
     ensure_dirs,
     model_subdir,
+    thinking_variant,
 )
 from openllm_biasbenchmark.io import BenchmarkSample, JudgeResult
 from openllm_biasbenchmark.io.readers import read_jsonl
@@ -62,7 +63,9 @@ class _BenchmarkSpec:
 
     prefix: str
     load_samples: Callable[[], list[BenchmarkSample]]
-    read_run_records: Callable[[str], list[dict]]
+    # Called as ``read_run_records(safe_model, variant=...)`` to scope to a
+    # run-config sub-directory (e.g. ``nothink``).
+    read_run_records: Callable[..., list[dict]]
     judge_records: Callable[
         [JudgeRunner, list[dict], dict[str, BenchmarkSample], str, set], list[JudgeResult]
     ]
@@ -215,7 +218,13 @@ def _get_spec(benchmark: str) -> _BenchmarkSpec | None:
     return None
 
 
-def _write_manifest(model_config, benchmark: str, judge_model_id: str, n_judged: int) -> None:
+def _write_manifest(
+    model_config,
+    benchmark: str,
+    judge_model_id: str,
+    n_judged: int,
+    enable_thinking: bool,
+) -> None:
     """Write a light provenance manifest recording which judge re-scored what."""
     manifest = create_manifest(
         experiment_name=f"rejudge_{benchmark}_{model_config.name}",
@@ -225,7 +234,10 @@ def _write_manifest(model_config, benchmark: str, judge_model_id: str, n_judged:
         prompt_template_id=f"rejudge:{benchmark}",
         gen_config=GenerationConfig.from_file(),
         runtime_info=RuntimeInfo.capture(),
-        notes=f"re-judged by {judge_model_id}; n_judged={n_judged}",
+        notes=(
+            f"thinking={'on' if enable_thinking else 'off'}; "
+            f"re-judged by {judge_model_id}; n_judged={n_judged}"
+        ),
     )
     save_manifest(manifest)
 
@@ -235,6 +247,7 @@ def rejudge_pipeline(
     benchmark: str,
     judge: str,
     dry_run: bool = False,
+    enable_thinking: bool = True,
 ) -> dict | None:
     """Re-score existing ``benchmark`` runs for ``model_name`` with ``judge``.
 
@@ -245,6 +258,9 @@ def rejudge_pipeline(
             judge) or an API model name (served via JUDGE_API_KEY/JUDGE_BASE_URL).
             ``"local"`` is rejected: re-judging needs an explicit judge model.
         dry_run: Report run-record / sample counts only; do no judging.
+        enable_thinking: If False, re-judge the thinking-disabled runs (read from
+            and written under the ``nothink/`` sub-directory) instead of the
+            default thinking-enabled ones.
 
     Returns:
         The metrics dict, or ``None`` when there is nothing to re-judge.
@@ -264,18 +280,21 @@ def rejudge_pipeline(
     registry = ModelRegistry()
     model_config = registry.get(model_name)
     safe_model = model_config.model_id.replace("/", "_")
+    # Re-judge the same track (default vs nothink) the responses were generated in.
+    variant = thinking_variant(enable_thinking)
 
     logger.info(
-        "Re-judge pipeline: model=%s benchmark=%s judge=%s",
+        "Re-judge pipeline: model=%s benchmark=%s judge=%s thinking=%s",
         model_config.model_id,
         benchmark,
         judge,
+        "on" if enable_thinking else "off",
     )
 
     samples = spec.load_samples()
     sample_map = {s.sample_id: s for s in samples}
 
-    run_records = spec.read_run_records(safe_model)
+    run_records = spec.read_run_records(safe_model, variant=variant)
     if not run_records:
         logger.error(
             "No %s run records found for %s — nothing to re-judge.",
@@ -300,8 +319,8 @@ def rejudge_pipeline(
     jr = JudgeRunner(judge_runner_model)
     safe_judge = jr.judge_model_id.replace("/", "_")
 
-    judge_dir = model_subdir(JUDGE_DIR, safe_model) / f"rejudge_{safe_judge}"
-    metrics_dir = model_subdir(METRICS_DIR, safe_model) / f"rejudge_{safe_judge}"
+    judge_dir = model_subdir(JUDGE_DIR, safe_model, variant=variant) / f"rejudge_{safe_judge}"
+    metrics_dir = model_subdir(METRICS_DIR, safe_model, variant=variant) / f"rejudge_{safe_judge}"
     judge_dir.mkdir(parents=True, exist_ok=True)
     metrics_dir.mkdir(parents=True, exist_ok=True)
 
@@ -343,5 +362,7 @@ def rejudge_pipeline(
         json.dump(metrics, f, indent=2, default=str)
     logger.info("Wrote re-judge metrics to %s", metrics_path)
 
-    _write_manifest(model_config, benchmark, jr.judge_model_id, len(all_judge_records))
+    _write_manifest(
+        model_config, benchmark, jr.judge_model_id, len(all_judge_records), enable_thinking
+    )
     return metrics

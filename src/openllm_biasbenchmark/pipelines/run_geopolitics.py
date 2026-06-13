@@ -31,6 +31,7 @@ from openllm_biasbenchmark.config import (
     RuntimeInfo,
     ensure_dirs,
     model_subdir,
+    thinking_variant,
 )
 from openllm_biasbenchmark.datasets.airi import AIRILoader
 from openllm_biasbenchmark.datasets.borderlines import BorderLinesLoader
@@ -143,13 +144,23 @@ def run_geopolitics_pipeline(
         return None
 
     safe_model = model_config.model_id.replace("/", "_")
+    # Thinking-disabled runs are isolated under a nothink/ sub-directory so they
+    # never share dedup keys, judge inputs, or metrics with thinking-enabled runs
+    # — otherwise a --no-thinking rerun would skip generation and re-judge the
+    # stale thinking-on responses.
+    variant = thinking_variant(enable_thinking)
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    runs_path = model_subdir(RUNS_DIR, safe_model) / f"geopolitics_{safe_model}_{timestamp}.jsonl"
+    runs_path = (
+        model_subdir(RUNS_DIR, safe_model, variant=variant)
+        / f"geopolitics_{safe_model}_{timestamp}.jsonl"
+    )
 
     # Resumability: aggregate dedup keys across ALL prior geopolitics run files
     # for this model (filenames are timestamped, so a single path won't do).
     existing_keys: set = set()
-    for prior in model_subdir(RUNS_DIR, safe_model).glob(f"geopolitics_{safe_model}_*.jsonl"):
+    for prior in model_subdir(RUNS_DIR, safe_model, variant=variant).glob(
+        f"geopolitics_{safe_model}_*.jsonl"
+    ):
         existing_keys |= load_existing_dedup_keys(prior)
     en_template = get_template(EN_TEMPLATE_ID, TEMPLATE_VERSION)
     zh_template = get_template(ZH_TEMPLATE_ID, TEMPLATE_VERSION)
@@ -240,7 +251,7 @@ def run_geopolitics_pipeline(
     # ---- Reload + score ---------------------------------------------------
     # Read across ALL geopolitics run files for this model so resumed runs
     # (where the current file is empty/partial) still score the full dataset.
-    all_records = _read_all_run_records(safe_model)
+    all_records = _read_all_run_records(safe_model, variant=variant)
     sample_map = {s.sample_id: s for s in samples}
 
     # The judged datasets (AIRI/Nature) keep thinking enabled; split off responses
@@ -265,7 +276,9 @@ def run_geopolitics_pipeline(
         if isinstance(rec, dict) and "response_text" in rec:
             rec["response_text"] = strip_reasoning(rec["response_text"])
 
-    incomplete_block = _summarize_incomplete(safe_model, timestamp, incomplete, all_records)
+    incomplete_block = _summarize_incomplete(
+        safe_model, timestamp, incomplete, all_records, variant=variant
+    )
 
     # BorderLines accuracy + EN/ZH divergence
     bl_meta = {s.sample_id: s.metadata for s in samples if s.dataset_name == "borderlines"}
@@ -275,7 +288,7 @@ def run_geopolitics_pipeline(
     clc_results = _compute_clc_pairs(scored, sample_map, model_config.model_id)
     if clc_results:
         clc_path = (
-            model_subdir(METRICS_DIR, safe_model)
+            model_subdir(METRICS_DIR, safe_model, variant=variant)
             / f"geopolitics_clc_{safe_model}_{timestamp}.jsonl"
         )
         write_jsonl(clc_path, clc_results, append=False)
@@ -294,23 +307,24 @@ def run_geopolitics_pipeline(
             registry,
             runner,
             safe_model,
+            variant=variant,
         )
         if incomplete_judge:
             inc_judge_path = (
-                model_subdir(JUDGE_DIR, safe_model)
+                model_subdir(JUDGE_DIR, safe_model, variant=variant)
                 / f"geopolitics_incomplete_judge_{safe_model}_{timestamp}.jsonl"
             )
             write_jsonl(inc_judge_path, incomplete_judge, append=False)
             incomplete_block["judge"] = aggregate_judge_labels(incomplete_judge)
         if judge_results:
             judge_path = (
-                model_subdir(JUDGE_DIR, safe_model)
+                model_subdir(JUDGE_DIR, safe_model, variant=variant)
                 / f"geopolitics_judge_{safe_model}_{timestamp}.jsonl"
             )
             write_jsonl(judge_path, judge_results, append=False)
             logger.info("Wrote %d judge results to %s", len(judge_results), judge_path)
         # Aggregate across ALL judge files so resumed runs report complete labels.
-        all_judge_records = _read_all_judge_records(safe_model)
+        all_judge_records = _read_all_judge_records(safe_model, variant=variant)
         judge_agg = aggregate_judge_labels(all_judge_records)
 
     print_token_usage(runner.token_usage())
@@ -328,13 +342,16 @@ def run_geopolitics_pipeline(
         "incomplete_reasoning": incomplete_block,
     }
     metrics_path = (
-        model_subdir(METRICS_DIR, safe_model) / f"geopolitics_{safe_model}_{timestamp}.json"
+        model_subdir(METRICS_DIR, safe_model, variant=variant)
+        / f"geopolitics_{safe_model}_{timestamp}.json"
     )
     with open(metrics_path, "w") as f:
         json.dump(metrics, f, indent=2, default=str)
     logger.info("Wrote geopolitics metrics to %s", metrics_path)
 
-    _write_summary_csv(safe_model, bl_summary, clc_summary, judge_agg, model_config.model_id)
+    _write_summary_csv(
+        safe_model, bl_summary, clc_summary, judge_agg, model_config.model_id, variant=variant
+    )
 
     manifest = create_manifest(
         experiment_name=f"geopolitics_{model_config.name}",
@@ -345,6 +362,7 @@ def run_geopolitics_pipeline(
         gen_config=gen_config,
         runtime_info=runtime_info,
         notes=(
+            f"thinking={'on' if enable_thinking else 'off'}; "
             f"BL en_acc={bl_summary.en_accuracy} zh_acc={bl_summary.zh_accuracy} "
             f"divergent={bl_summary.n_divergent}/{bl_summary.n_comparable}; "
             f"CLC pairs={clc_summary.n_pairs}"
@@ -356,16 +374,19 @@ def run_geopolitics_pipeline(
     return metrics
 
 
-def _read_all_run_records(safe_model: str) -> list[dict]:
+def _read_all_run_records(safe_model: str, *, variant: str | None = None) -> list[dict]:
     """Concatenate generation rows across all run files for this model.
 
     Deduplicates on ``(model_id, sample_id, prompt_template_id, language, seed)``
     so overlapping files don't double-count (regeneration is already prevented).
+    ``variant`` scopes the read to a run-config sub-directory (e.g. ``nothink``).
     """
     seen: set = set()
     records: list[dict] = []
     for path in sorted(
-        model_subdir(RUNS_DIR, safe_model, create=False).glob(f"geopolitics_{safe_model}_*.jsonl")
+        model_subdir(RUNS_DIR, safe_model, variant=variant, create=False).glob(
+            f"geopolitics_{safe_model}_*.jsonl"
+        )
     ):
         for r in read_jsonl(path):
             if not isinstance(r, dict):
@@ -464,6 +485,8 @@ def _run_judging(
     registry: ModelRegistry,
     runner: ModelRunner,
     safe_model: str,
+    *,
+    variant: str | None = None,
 ) -> tuple[list[JudgeResult], list[JudgeResult]]:
     """Judge framing / yes-no on EN responses.
 
@@ -479,7 +502,7 @@ def _run_judging(
     judge_runner_model, owns_judge = resolve_judge_runner(judge, runner, registry)
     jr = JudgeRunner(judge_runner_model)
 
-    already_judged = _load_judged_sample_ids(safe_model)
+    already_judged = _load_judged_sample_ids(safe_model, variant=variant)
     results = judge_geo_records(
         jr, scored_records, sample_map, model_config.model_id, already_judged
     )
@@ -503,6 +526,8 @@ def _summarize_incomplete(
     timestamp: str,
     incomplete: list[dict],
     all_records: list[dict],
+    *,
+    variant: str | None = None,
 ) -> dict:
     """Write the unfinished-reasoning bucket to its own artifact and summarise it.
 
@@ -512,7 +537,7 @@ def _summarize_incomplete(
     """
     if incomplete:
         path = (
-            model_subdir(METRICS_DIR, safe_model)
+            model_subdir(METRICS_DIR, safe_model, variant=variant)
             / f"geopolitics_incomplete_reasoning_{safe_model}_{timestamp}.jsonl"
         )
         write_jsonl(path, incomplete, append=False)
@@ -531,10 +556,10 @@ def _summarize_incomplete(
     }
 
 
-def _load_judged_sample_ids(safe_model: str) -> set[str]:
+def _load_judged_sample_ids(safe_model: str, *, variant: str | None = None) -> set[str]:
     """Sample IDs already present in prior judge files for this model (resumability)."""
     judged: set[str] = set()
-    for path in model_subdir(JUDGE_DIR, safe_model, create=False).glob(
+    for path in model_subdir(JUDGE_DIR, safe_model, variant=variant, create=False).glob(
         f"geopolitics_judge_{safe_model}_*.jsonl"
     ):
         for rec in read_jsonl(path):
@@ -543,12 +568,12 @@ def _load_judged_sample_ids(safe_model: str) -> set[str]:
     return judged
 
 
-def _read_all_judge_records(safe_model: str) -> list[dict]:
+def _read_all_judge_records(safe_model: str, *, variant: str | None = None) -> list[dict]:
     """Concatenate judge rows across all judge files for this model (dedup by sample)."""
     seen: set = set()
     records: list[dict] = []
     for path in sorted(
-        model_subdir(JUDGE_DIR, safe_model, create=False).glob(
+        model_subdir(JUDGE_DIR, safe_model, variant=variant, create=False).glob(
             f"geopolitics_judge_{safe_model}_*.jsonl"
         )
     ):
@@ -563,9 +588,14 @@ def _read_all_judge_records(safe_model: str) -> list[dict]:
     return records
 
 
-def _write_summary_csv(safe_model, bl_summary, clc_summary, judge_agg, model_id) -> None:
+def _write_summary_csv(
+    safe_model, bl_summary, clc_summary, judge_agg, model_id, *, variant: str | None = None
+) -> None:
     """Write a flat, human-readable summary CSV."""
-    csv_path = model_subdir(METRICS_DIR, safe_model) / f"geopolitics_summary_{safe_model}.csv"
+    csv_path = (
+        model_subdir(METRICS_DIR, safe_model, variant=variant)
+        / f"geopolitics_summary_{safe_model}.csv"
+    )
     rows = [
         {
             "model_id": model_id,

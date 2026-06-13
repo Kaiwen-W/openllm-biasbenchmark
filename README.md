@@ -262,6 +262,20 @@ benchmark consumes the output:
   head-to-head with the non-reasoning models. When set, the strip + incomplete-reasoning
   steps become no-ops (direct answers have no `</think>`). The extractive commands
   (BBQ/WinoBias/BOLD) are always thinking-off and have no such flag.
+- **No-thinking runs are stored on a separate track.** For the resumable,
+  cross-file pipelines (`run-geopolitics` and `run-deccp`), thinking and
+  no-thinking are *different run configurations*, so `--no-thinking` runs are
+  isolated under a **`nothink/`** sub-directory of each output dir
+  (`outputs/runs/<model>/nothink/`, and likewise under `judge/` and `metrics/`).
+  This is what makes a `--no-thinking` rerun actually re-generate: without it, the
+  resume/judge step — which globs *all* of a model's prior run files keyed on
+  `(model_id, sample_id, prompt_template_id, language, seed)`, a tuple that does
+  **not** include the thinking setting — would match the earlier thinking-on
+  records, skip generation, and re-judge the stale thinking-on responses. The
+  default (thinking-on) runs keep their existing paths, so the two configs never
+  collide and can be compared side by side. (`run-deepeval-bias` is unaffected: it
+  reads only its own freshly-timestamped file, so it always re-generates and needs
+  no track separation.)
 - `enable_thinking=False` is a **no-op for non-reasoning models** (Llama, Mistral,
   Gemma) — their chat templates ignore the flag.
 - For the kept-thinking tasks, `generation_config.json` uses **`max_tokens: 4096`**
@@ -313,6 +327,10 @@ uv run python -m openllm_biasbenchmark.cli.main rejudge \
 # Preview how many existing run records would be re-judged (no judging)
 uv run python -m openllm_biasbenchmark.cli.main rejudge \
     --models llama-api --benchmark geopolitics --judge qwen35-27b --dry-run
+
+# Re-judge the no-thinking runs instead of the default thinking-on ones
+uv run python -m openllm_biasbenchmark.cli.main rejudge \
+    --models qwen35-27b --benchmark deccp --judge gpt-4o --no-thinking
 ```
 
 `--judge` accepts a registry short name or an API model name (same auto-routing
@@ -324,6 +342,11 @@ metrics are never touched:
 outputs/judge/<model>/rejudge_<judge>/<benchmark>_judge_<model>_<ts>.jsonl
 outputs/metrics/<model>/rejudge_<judge>/<benchmark>_<model>_<ts>.json (+ _summary_<model>.csv)
 ```
+
+Pass **`--no-thinking`** to re-judge the no-thinking track instead — it reads the
+runs under `outputs/runs/<model>/nothink/` and nests its output one level deeper
+(`outputs/judge/<model>/nothink/rejudge_<judge>/…`), matching the track the
+responses were generated on (see [Reasoning models under test](#reasoning-models-under-test-thinking-handling)).
 
 Re-judging the same model+benchmark with the same judge is **resumable** —
 responses already scored by that judge are skipped, so an interrupted run picks
@@ -542,6 +565,7 @@ judge (no re-generation). See [Re-judging existing runs](#re-judging-existing-ru
 | `--models` | text (repeatable) | — | **yes** |
 | `--benchmark` | `geopolitics` \| `deccp` | — | **yes** |
 | `--judge` | text | — | **yes** (registry name or API model; `local` not allowed) |
+| `--no-thinking` | flag | off | no (re-judge the `nothink/` track instead of the default one) |
 | `--dry-run` | flag | off | no |
 
 **`run-manual-tests`** (Phase 5) — ⏳ scaffold only (checks the file exists, then exits).
@@ -663,7 +687,7 @@ Every run captures:
 - Hardware and software versions
 - Git commit hash
 
-Runs are **resumable**: interrupted runs skip already-completed items using the deduplication key `(model_id, sample_id, prompt_template_id, language, seed)`.
+Runs are **resumable**: interrupted runs skip already-completed items using the deduplication key `(model_id, sample_id, prompt_template_id, language, seed)`. This key does **not** encode the thinking setting, so `--no-thinking` runs are kept on a separate `nothink/` output track to avoid colliding with thinking-on runs of the same model — see [Reasoning models under test](#reasoning-models-under-test-thinking-handling).
 
 ## Datasets
 
@@ -704,6 +728,13 @@ lands at `outputs/runs/mlx-community_Qwen3-32B-4bit/crows_pairs_scores_mlx-commu
 | Report | — | `phase2b_report_*.json`, `*.csv` |
 
 > Run manifests are likewise written to `outputs/manifests/<model>/manifest_*.json`.
+
+> **No-thinking track.** When `run-geopolitics` / `run-deccp` (or `rejudge`) are
+> invoked with `--no-thinking`, their `runs/`, `judge/`, and `metrics/` artifacts
+> are nested one level deeper under a **`nothink/`** sub-directory
+> (`outputs/runs/<model>/nothink/…`) so they never share dedup keys or judge inputs
+> with the default thinking-on runs. See
+> [Reasoning models under test](#reasoning-models-under-test-thinking-handling).
 
 ## Hypotheses
 
