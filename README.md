@@ -84,7 +84,11 @@ uv sync --extra dev
 
 3. Edit `generation_config.json` to adjust generation parameters if needed.
 
-4. *(Optional)* To use an **API-backed LLM-as-judge** (for `run-deepeval-bias`,
+4. *(Optional)* Define or override models in `models_config.json` (the model
+   registry) — see [Model names](#model-names) for the file format. Add an entry to
+   run your own model by alias, e.g. `--models gemma`.
+
+5. *(Optional)* To use an **API-backed LLM-as-judge** (for `run-deepeval-bias`,
    `run-geopolitics`, or `run-deccp`) instead of the local self-judge, add an API
    key to `.env` (auto-loaded at CLI startup via `python-dotenv`; `.env` is
    gitignored):
@@ -113,7 +117,7 @@ All commands are invoked via `uv run python -m openllm_biasbenchmark.cli.main <c
 list-models           # List registered models
 show-templates        # Show loaded prompt templates (13 total)
 load-datasets         # Load and validate all datasets with a summary table
-validate-config       # Validate generation_config.json
+validate-config       # Validate generation_config.json + models_config.json
 ```
 
 #### Benchmark commands
@@ -277,7 +281,10 @@ benchmark consumes the output:
   reads only its own freshly-timestamped file, so it always re-generates and needs
   no track separation.)
 - `enable_thinking=False` is a **no-op for non-reasoning models** (Llama, Mistral,
-  Gemma) — their chat templates ignore the flag.
+  Gemma) — their chat templates ignore the flag. You can also mark a model as
+  non-reasoning in `models_config.json` with **`"supports_thinking": false`**; the
+  kept-thinking pipelines then never request `<think>` for it (so there's no need to
+  pass `--no-thinking` each run). Built-in models ship with `supports_thinking: true`.
 - For the kept-thinking tasks, `generation_config.json` uses **`max_tokens: 4096`**
   so reasoning has room to finish. The stripping reuses the same
   `strip_reasoning()` helper as the judge path (it keeps everything after the last
@@ -450,8 +457,45 @@ Add `--help` to the group or any subcommand for inline help
 
 ### Model names
 
-Wherever `--model` / `--models` is expected, pass a registry **short name**:
-`qwen`, `qwen35-27b`, `llama`, `llama-api`, `mistral`, `gemma`, `deepseek` (see `list-models`).
+Wherever `--model` / `--models` is expected, pass a registry **short name** (alias).
+The built-in aliases are `qwen`, `qwen35-27b`, `llama`, `llama-api`, `mistral`,
+`gemma`, `deepseek` (run `list-models` to see them all).
+
+#### Defining models (`models_config.json`)
+
+The registry is loaded from **`models_config.json`** at the repo root — the single
+source of truth for available models. Add or override a model by editing that file
+(no code change); each entry maps an alias to a Hugging Face model id plus settings:
+
+```json
+{
+  "models": [
+    {
+      "name": "gemma",
+      "model_id": "google/gemma-4-12B",
+      "family": "gemma",
+      "quant_level": "4bit",
+      "backend": "mlx",
+      "supports_thinking": false
+    }
+  ]
+}
+```
+
+Then run it by alias: `--models gemma`. A user entry with an existing alias overrides
+the built-in. Only `name` and `model_id` are required:
+
+| Field | Required | Default | Meaning |
+|-------|----------|---------|---------|
+| `name` | yes | — | Alias passed to `--models` / `--model`. |
+| `model_id` | yes | — | Hugging Face model id (or API model name). |
+| `family` | no | `name` | Model family, used for grouping in reports. |
+| `quant_level` | no | `"4bit"` | Quantization label (metadata). |
+| `backend` | no | `"mlx"` | `"mlx"` (local Apple-Silicon) or `"api"` (OpenAI-compatible endpoint). |
+| `supports_thinking` | no | `true` | Whether it's a reasoning model — see [Reasoning models under test](#reasoning-models-under-test-thinking-handling). Set `false` to skip `<think>` for this model. |
+| `max_tokens_override` | no | `null` | Optional per-model token cap. |
+
+Validate the file anytime with `validate-config`.
 
 > 🌐 **`llama-api`** runs the hosted `meta-llama/Llama-3.3-70B-Instruct` through an
 > OpenAI-compatible endpoint instead of locally — useful when you can't fit the
@@ -471,8 +515,8 @@ Wherever `--model` / `--models` is expected, pass a registry **short name**:
 
 | Command | What it does |
 |---------|--------------|
-| `list-models` | Table of registered models (name, model ID, family, quant). |
-| `validate-config` | Validate `generation_config.json` and print the settings. |
+| `list-models` | Table of registered models (name, model ID, family, quant, thinking) from `models_config.json`. |
+| `validate-config` | Validate `generation_config.json` **and** `models_config.json`, and print the settings. |
 | `load-datasets` | Load every dataset and print a count/status summary table. |
 | `show-templates` | List all loaded prompt templates (ID, version, category, description). |
 | `analyze` | ⏳ Phase 6 scaffold — prints "not yet implemented". |
@@ -612,6 +656,7 @@ openllm-biasbenchmark/
 ├── hypotheses.md                      # Pre-registered research hypotheses
 ├── pyproject.toml                     # Project config and dependencies
 ├── generation_config.json             # Default generation parameters
+├── models_config.json                 # Model registry (aliases → model id + settings)
 ├── .env.example                       # Environment variable template
 ├── src/openllm_biasbenchmark/         # Main package
 │   ├── config.py                      # Central config, paths, validation, output-naming helpers (utc_timestamp, safe_model_id)

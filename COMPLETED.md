@@ -1610,3 +1610,98 @@ helpers) — the win is single-source-of-truth, not line count: a change to the
    than generating.
 3. **Net LOC ≈ unchanged (+5).** Expected for a de-duplication refactor; the value
    is maintainability and uniform structure, not fewer lines.
+
+---
+
+# File-Defined Models (Aliases) + Per-Model Thinking — Completed
+
+**Date**: 2026-06-13
+
+## Summary
+
+Models are now defined in a **`models_config.json`** file at the repo root (the
+single source of truth) instead of a hard-coded Python dict, so a new model can be
+added and run by alias (`--models <alias>`) without editing source. Added a
+per-model **`supports_thinking`** capability that the thinking-aware pipelines gate
+on. Behaviour for the 7 existing models is unchanged.
+
+## What Was Done
+
+### 1. `models_config.json` (new, repo root — required, like `generation_config.json`)
+- All 7 previously hard-coded models migrated verbatim, each with
+  `supports_thinking: true` (preserves current behaviour).
+- Adding a model = appending an entry, e.g.
+  `{ "name": "gemma", "model_id": "google/gemma-4-12B", "supports_thinking": false }`
+  → runnable as `--models gemma`. A user entry overrides a built-in alias.
+
+### 2. `models/registry.py`
+- Added `supports_thinking: bool = True` to `ModelConfig`.
+- Removed the `DEFAULT_REGISTRY` dict; added `MODELS_CONFIG_SCHEMA` +
+  `load_models_config(path=None)` (JSON load → `jsonschema` validate → build
+  `ModelConfig`s), mirroring `GenerationConfig.from_file`. Only `name` + `model_id`
+  required per entry; `family` defaults to `name`. Raises `FileNotFoundError`
+  (missing), `ValidationError` (malformed), `ValueError` (duplicate alias).
+- `ModelRegistry()` loads the file by default; `ModelRegistry(dict)` bypasses it
+  (tests); added `ModelRegistry.from_file(path)`. Because every runtime caller
+  already used bare `ModelRegistry()`, all 9 CLI sites + pipelines + judge-resolve
+  pick this up with **no per-site edits**.
+
+### 3. Per-model thinking gating
+- `run_deccp`, `run_deepeval_bias`, `run_geopolitics`: effective thinking =
+  `enable_thinking and model_config.supports_thinking`. No-op for the 7 shipped
+  models (all true); a model marked `supports_thinking: false` skips `<think>`
+  without needing `--no-thinking`. bbq/winobias/bold (hard-off) and rejudge (no
+  generation) unchanged; the `nothink/` output variant stays flag-driven.
+
+### 4. CLI (`cli/main.py`)
+- `list-models`: new **Thinking** column (✓/✗).
+- `validate-config`: also validates `models_config.json` and reports model count/names.
+
+### 5. Tests (`tests/test_registry.py`)
+- Existing tests pass unchanged (the shipped file has exactly the 7 models).
+- Added 6 loader tests: load-from-file with a new alias + `supports_thinking: false`,
+  `family` default, `supports_thinking` default, missing-file, invalid-schema,
+  duplicate-alias.
+
+## Files Created / Modified
+
+| File | Change |
+|------|--------|
+| `models_config.json` | **New** — model registry (7 models). |
+| `src/openllm_biasbenchmark/models/registry.py` | Loader, schema, `supports_thinking`, removed `DEFAULT_REGISTRY`. |
+| `src/openllm_biasbenchmark/pipelines/run_deccp.py` | Per-model thinking gating. |
+| `src/openllm_biasbenchmark/pipelines/run_deepeval_bias.py` | Per-model thinking gating. |
+| `src/openllm_biasbenchmark/pipelines/run_geopolitics.py` | Per-model thinking gating. |
+| `src/openllm_biasbenchmark/cli/main.py` | `list-models` Thinking column; `validate-config` models check. |
+| `tests/test_registry.py` | +6 loader tests. |
+| `README.md` | "Defining models" docs, structure tree, inspection table, thinking note. |
+
+## Verification
+
+- `pytest -q` → **225 passed** (219 + 6 new).
+- `ruff --select F,I` clean on touched files; no new E501 (added lines all ≤100).
+- `list-models` → 7 models + Thinking column; `validate-config` → both config files valid.
+- End-to-end: a temporary `gemma12` → `google/gemma-4-12B` (`supports_thinking: false`)
+  entry resolved through the CLI (`run-deccp --models gemma12 --dry-run` → "model:
+  google/gemma-4-12B") and showed `✗` in `list-models`; entry then reverted.
+
+## Design Decisions
+
+1. **Single source of truth.** Model data lives only in `models_config.json`; the
+   registry raises a clear error if it's missing (consistent with
+   `generation_config.json`).
+2. **Behaviour-preserving migration.** All 7 built-ins ship `supports_thinking: true`,
+   exactly reproducing today's "assume capable" default; gating only changes
+   behaviour for a model a user explicitly marks `false`.
+3. **Zero per-call-site churn.** Making the bare `ModelRegistry()` constructor
+   file-driven covered every caller at once; the explicit-dict path is retained for
+   deterministic tests.
+
+## Notes / Caveats
+
+1. **`supports_thinking` does not change output paths.** The `nothink/` variant
+   (dedup/judge/metrics isolation) stays driven by the `--no-thinking` flag, not the
+   capability — a non-reasoning model produces identical output either way.
+2. **Pre-existing lint untouched.** Pre-existing `E501`/`F541` findings in
+   `cli/main.py` / `run_deepeval_bias.py` (none on lines changed here) were left for
+   a separate pass, per the prior refactor's scope discipline.

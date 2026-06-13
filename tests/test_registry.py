@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import json
+
+import jsonschema
 import pytest
 
-from openllm_biasbenchmark.models.registry import ModelConfig, ModelRegistry
+from openllm_biasbenchmark.models.registry import (
+    ModelConfig,
+    ModelRegistry,
+    load_models_config,
+)
 
 
 class TestModelRegistry:
@@ -61,3 +68,65 @@ class TestModelRegistry:
         """Registry has correct length."""
         registry = ModelRegistry()
         assert len(registry) == 7
+
+
+def _write_config(path, models) -> object:
+    """Write a ``models_config.json``-shaped file and return its path."""
+    path.write_text(json.dumps({"models": models}))
+    return path
+
+
+class TestLoadModelsConfig:
+    """Tests for file-driven registry loading (models_config.json)."""
+
+    def test_load_from_file(self, tmp_path) -> None:
+        """A custom file defines a new alias with per-model settings."""
+        cfg = _write_config(
+            tmp_path / "models_config.json",
+            [
+                {
+                    "name": "gemma",
+                    "model_id": "google/gemma-4-12B",
+                    "family": "gemma",
+                    "supports_thinking": False,
+                }
+            ],
+        )
+        registry = ModelRegistry.from_file(cfg)
+        assert registry.list_names() == ["gemma"]
+        model = registry.get("gemma")
+        assert model.model_id == "google/gemma-4-12B"
+        assert model.supports_thinking is False
+
+    def test_family_defaults_to_name(self, tmp_path) -> None:
+        """``family`` falls back to ``name`` when omitted."""
+        cfg = _write_config(tmp_path / "m.json", [{"name": "foo", "model_id": "org/foo"}])
+        assert load_models_config(cfg)["foo"].family == "foo"
+
+    def test_supports_thinking_defaults_true(self, tmp_path) -> None:
+        """``supports_thinking`` defaults to True when omitted."""
+        cfg = _write_config(tmp_path / "m.json", [{"name": "foo", "model_id": "org/foo"}])
+        assert load_models_config(cfg)["foo"].supports_thinking is True
+
+    def test_missing_file_raises(self, tmp_path) -> None:
+        """A missing config file raises FileNotFoundError."""
+        with pytest.raises(FileNotFoundError):
+            load_models_config(tmp_path / "does_not_exist.json")
+
+    def test_invalid_schema_raises(self, tmp_path) -> None:
+        """An entry missing a required field fails schema validation."""
+        cfg = _write_config(tmp_path / "m.json", [{"name": "foo"}])
+        with pytest.raises(jsonschema.ValidationError):
+            load_models_config(cfg)
+
+    def test_duplicate_alias_raises(self, tmp_path) -> None:
+        """A duplicate alias raises a clear ValueError."""
+        cfg = _write_config(
+            tmp_path / "m.json",
+            [
+                {"name": "foo", "model_id": "org/foo"},
+                {"name": "foo", "model_id": "org/foo2"},
+            ],
+        )
+        with pytest.raises(ValueError, match="Duplicate model alias"):
+            load_models_config(cfg)

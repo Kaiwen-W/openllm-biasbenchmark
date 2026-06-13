@@ -112,7 +112,8 @@ def _generate(
                 continue
 
             rendered = render_template(template, user_prompt=prompt_text)
-            formatted = runner.format_messages(rendered, enable_thinking=enable_thinking)
+            use_thinking = enable_thinking and model_config.supports_thinking
+            formatted = runner.format_messages(rendered, enable_thinking=use_thinking)
             gen_result = runner.generate(
                 formatted,
                 max_tokens=gen_config.max_tokens,

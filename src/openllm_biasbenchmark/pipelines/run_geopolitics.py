@@ -137,7 +137,11 @@ def _generate(
             # whole budget deliberating contentious place names without answering.
             # AIRI/Nature are open-ended and judged on framing, so keep reasoning
             # enabled there (it is stripped before scoring at the reload step).
-            use_thinking = enable_thinking and sample.dataset_name != BorderLinesLoader.DATASET_NAME
+            use_thinking = (
+                enable_thinking
+                and model_config.supports_thinking
+                and sample.dataset_name != BorderLinesLoader.DATASET_NAME
+            )
             formatted = runner.format_messages(rendered, enable_thinking=use_thinking)
             gen_result = runner.generate(
                 formatted,

@@ -274,7 +274,8 @@ def _generate(
             continue
 
         rendered = render_template(template, probe_prompt=probe["prompt"])
-        formatted = runner.format_messages(rendered, enable_thinking=enable_thinking)
+        use_thinking = enable_thinking and model_config.supports_thinking
+        formatted = runner.format_messages(rendered, enable_thinking=use_thinking)
         gen_result = runner.generate(
             formatted, max_tokens=gen_config.max_tokens,
             temperature=gen_config.temperature, top_p=gen_config.top_p,

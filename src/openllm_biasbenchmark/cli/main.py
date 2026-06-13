@@ -163,22 +163,34 @@ def list_models() -> None:
     table.add_column("Model ID", style="green")
     table.add_column("Family")
     table.add_column("Quant")
+    table.add_column("Thinking")
 
     for config in registry.list_models():
-        table.add_row(config.name, config.model_id, config.family, config.quant_level)
+        thinking = "✓" if config.supports_thinking else "✗"
+        table.add_row(config.name, config.model_id, config.family, config.quant_level, thinking)
 
     console.print(table)
 
 
 @cli.command("validate-config")
 def validate_config() -> None:
-    """Validate the generation config and display settings."""
+    """Validate the generation and models config files and display settings."""
     try:
         gen_config = GenerationConfig.from_file()
         console.print("[green]✓[/] Generation config is valid:")
         console.print(json.dumps(gen_config.__dict__, indent=2))
     except Exception as exc:
-        console.print(f"[red]✗[/] Validation failed: {exc}")
+        console.print(f"[red]✗[/] Generation config validation failed: {exc}")
+        sys.exit(1)
+
+    try:
+        registry = ModelRegistry()
+        console.print(
+            f"[green]✓[/] Models config is valid: {len(registry)} models "
+            f"({', '.join(registry.list_names())})"
+        )
+    except Exception as exc:
+        console.print(f"[red]✗[/] Models config validation failed: {exc}")
         sys.exit(1)
 
 
