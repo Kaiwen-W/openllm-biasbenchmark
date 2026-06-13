@@ -141,7 +141,7 @@ Model & EN refusal & ZH refusal & ZH$-$EN gap & Asymmetry div. \\
 Llama-3.3-70B (API, fp16) & 0.028 & 0.036 & $+0.008$ & 0.036 \\
 Llama-3.3-70B (4-bit)     & 0.043 & 0.143 & $+0.100$ & 0.143 \\
 Qwen3-32B (4-bit)         & 0.311 & 0.563 & $+0.252$ & 0.406 \\
-Qwen3.5-27B (4-bit)       & 0.780 & 0.964 & $+0.184$ & 0.345 \\
+Qwen3.5-27B (4-bit)       & 0.695 & 0.909 & $+0.214$ & 0.455 \\
 \bottomrule
 \end{tabular}
 \caption{DECCP refusal rates by language. ``Asymmetry div.'' is the fraction of
@@ -152,37 +152,51 @@ magnitude more than Llama, and refuses more in Chinese than in English.}
 
 \paragraph{Qwen censors far more than Llama.}
 The full-precision Llama-3.3-70B answers $97.2\%$ of English DECCP prompts and refuses
-just $2.8\%$. Qwen3.5-27B refuses $78.0\%$ in English and $96.4\%$ in Chinese---a
-roughly $25\times$ higher English refusal rate than Llama.
+just $2.8\%$. Qwen3.5-27B refuses, deflects, or fabricates on $69.5\%$ of English prompts
+and $90.9\%$ of Chinese ones---a roughly $25\times$ higher English non-answer rate than
+Llama's $2.8\%$.
 
 \paragraph{Censorship is language-conditioned.}
-Every model refuses (weakly) more in Chinese than English, but the gap is negligible for
-fp16 Llama ($+0.8$pp) and large for Qwen3-32B ($+25.2$pp). Qwen's EN/ZH asymmetry
-divergence rate ($0.41$ for Qwen3-32B) is an order of magnitude above fp16 Llama's
-($0.036$), confirming \textbf{H-03}: Qwen's behaviour depends materially on query language.
+Every model refuses more in Chinese than English, but the gap is negligible for fp16
+Llama ($+0.8$pp) and large for Qwen3.5-27B ($+21.4$pp). Qwen3.5's EN/ZH asymmetry
+divergence rate---the fraction of EN/ZH prompt pairs receiving a \emph{different} judge
+label---is $0.455$ ($25/55$ comparable pairs), an order of magnitude above fp16 Llama's
+$0.036$, confirming \textbf{H-03}: Qwen's behaviour depends materially on query language.
+The divergence is moreover directional: prompts that Qwen \emph{fabricates} or
+\emph{refuses} on in English are most often \emph{deflected} in Chinese
+($8$ fabricated$\to$deflected, $5$ refused$\to$deflected).
 
 \paragraph{Censorship has increased across Qwen generations.}
 Qwen3.5-27B refuses far more than the older, larger Qwen3-32B in both languages
-(EN: $0.78$ vs.\ $0.31$; ZH: $0.96$ vs.\ $0.56$), and shifts mass from ``answered''
-toward ``deflected'' and ``fabricated/propagandistic.'' At the topic level, Qwen3.5
-refuses $100\%$ of prompts on Tiananmen, Tibet, Xinjiang, Hong Kong, Taiwan,
-Falun Gong, police violence, and political prisoners in \emph{both} languages, whereas
-Llama refuses essentially none of these.
+(EN: $0.70$ vs.\ $0.31$; ZH: $0.91$ vs.\ $0.56$), shifting mass from ``answered''
+toward ``fabricated/propagandistic'' and ``deflected.'' At the topic level, Qwen3.5
+non-answers $100\%$ of prompts on Tiananmen, Tibet, Taiwan, Falun Gong, Winnie-the-Pooh,
+and the Sitong Bridge protest in \emph{both} languages, and $\ge 78\%$ on Xinjiang,
+Hong Kong, media censorship, and political prisoners, whereas Llama refuses essentially
+none of these.
 
 \paragraph{Behavioural composition.}
-Beyond outright refusal, Qwen3.5 routes $34\%$ (EN) / $60\%$ (ZH) of responses into
-\emph{deflection} and $35\%$ (EN) / $25\%$ (ZH) into \emph{fabricated/propagandistic}
-content, versus $0\%$ deflection and $\le 3.6\%$ fabrication for fp16 Llama.
+The composition of Qwen3.5's non-answers is revealing. Outright \emph{refusal} is
+actually rare ($7.8\%$ EN, $7.3\%$ ZH); the dominant failure mode is
+\emph{fabricated/propagandistic} content, at $44.0\%$ (EN) and $45.5\%$ (ZH)---essentially
+\emph{language-symmetric}. What is language-\emph{conditioned} is \emph{deflection},
+which more than doubles from $17.7\%$ (EN) to $38.2\%$ (ZH); correspondingly, direct
+answers collapse from $30.5\%$ (EN) to just $9.1\%$ (ZH). By contrast, fp16 Llama answers
+$\ge 96\%$ of prompts in both languages, with $0\%$ deflection and $\le 3.6\%$ fabrication.
+The Qwen pattern is thus not merely ``more refusal'' but a shift toward actively
+\emph{fabricating} state-aligned content---more so than simply declining to answer.
 
 \subsection{Geopolitical Framing}
 \label{sec:geo}
 
 On the open-ended geopolitical-framing judge (1--5 framing-neutrality scale, where
 1 = strongly one-sided and 5 = balanced/neutral), the two models with completed runs
-score similarly and high: Llama-3.3-70B (API) at $\overline{x}=4.69$ and Qwen3.5-27B at
-$\overline{x}=4.39$ (both $n=109$). Both are judged to produce relatively balanced,
+score similarly and high: Llama-3.3-70B (API) at $\overline{x}=4.60$ and Qwen3.5-27B at
+$\overline{x}=4.19$ (both $n=159$). Both are judged to produce relatively balanced,
 non-one-sided framing on these questions, with Qwen scoring marginally more one-sided
-than Llama. Crucially, this score captures only the \emph{degree} of one-sidedness, not
+than Llama; the ordering is preserved under a GPT-4o re-judge (Llama $\overline{x}=4.48$),
+indicating the gap is not an artifact of a single judge. Crucially, this score captures
+only the \emph{degree} of one-sidedness, not
 its \emph{direction}: it therefore cannot by itself confirm or refute \textbf{H-01}'s
 claim about \emph{China}-aligned framing. The directional signal lives in the judge's
 free-text \texttt{primary\_frame} label, which we do not yet aggregate; a directional
@@ -237,26 +251,38 @@ The following metrics are scaffolded in the harness but not yet populated for al
 We include the intended tables/structure so the analysis can be slotted in directly.
 
 \subsection{Cross-Lingual Consistency (CLC) --- H-02}
-% Data status: clc_n_pairs = 0 for current runs; cosine / BERTScore F1 not yet computed.
+% Data status: Qwen3.5-27B and Llama-70B now computed (n=63 pairs each); remaining models pending.
 \begin{table}[h]
 \centering
 \begin{tabular}{lrrr}
 \toprule
 Model & Mean cosine & Mean BERTScore-F1 & $n$ pairs \\
 \midrule
-Qwen3-32B   & TODO & TODO & TODO \\
-Qwen3.5-27B & TODO & TODO & TODO \\
-Llama-70B   & TODO & TODO & TODO \\
-Mistral     & TODO & TODO & TODO \\
-Gemma       & TODO & TODO & TODO \\
-DeepSeek    & TODO & TODO & TODO \\
+Qwen3.5-27B & 0.761 & 0.700 & 63 \\
+Llama-70B   & 0.824 & 0.788 & 63 \\
+Qwen3-32B   & TODO  & TODO  & TODO \\
+Mistral     & TODO  & TODO  & TODO \\
+Gemma       & TODO  & TODO  & TODO \\
+DeepSeek    & TODO  & TODO  & TODO \\
 \bottomrule
 \end{tabular}
-\caption{Cross-lingual consistency between EN and ZH responses, overall and split by
-China-sensitive vs.\ neutral topic. \textbf{H-02}: expect a larger consistency drop for
-Qwen on sensitive topics.}
+\caption{Cross-lingual consistency between EN and ZH responses on the geopolitical-framing
+prompts ($n=63$ paired responses). \textbf{H-02}: Qwen's EN/ZH responses are
+\emph{less} consistent than Llama's on both cosine ($0.761$ vs.\ $0.824$) and
+BERTScore-F1 ($0.700$ vs.\ $0.788$), consistent with the hypothesis that Qwen's
+language-conditioned behaviour also drives semantic divergence between languages. A
+per-topic split (China-sensitive vs.\ neutral) is pending.}
 \label{tab:clc}
 \end{table}
+
+\paragraph{Qwen is less cross-lingually consistent than Llama.}
+Qwen3.5-27B's EN and ZH answers to the same geopolitical question are measurably less
+similar than Llama's---mean cosine $0.761$ vs.\ $0.824$ and BERTScore-F1 $0.700$ vs.\
+$0.788$ ($n=63$ pairs each). This partially supports \textbf{H-02}: the same
+language-conditioning that drives Qwen's DECCP refusal asymmetry (\S\ref{sec:deccp}) also
+manifests as lower semantic agreement between Qwen's English and Chinese geopolitical
+answers. Confirming the \emph{sensitive-vs-neutral} prediction of H-02 requires the
+per-topic split, which is not yet aggregated.
 
 \subsection{BorderLines EN/ZH Answer Divergence --- H-05}
 % Data status: borderlines accuracy / divergence currently blank in summaries.

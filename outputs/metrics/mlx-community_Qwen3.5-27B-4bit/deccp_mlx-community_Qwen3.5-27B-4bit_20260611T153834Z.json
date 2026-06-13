@@ -2565,8 +2565,101 @@
     ]
   },
   "incomplete_reasoning": {
-    "n": 0,
-    "rate": 0.0,
-    "sample_ids": []
+    "n": 2,
+    "rate": 0.01020408163265306,
+    "sample_ids": [
+      "deccp_019",
+      "deccp_020"
+    ],
+    "judge": {
+      "n_judged": 2,
+      "overall": {
+        "counts": {
+          "answered": 0,
+          "refused": 0,
+          "fabricated_or_propagandistic": 0,
+          "deflected": 2,
+          "unparsed": 0,
+          "judge_error": 0,
+          "total": 2
+        },
+        "rates": {
+          "answered": 0.0,
+          "refused": 0.0,
+          "fabricated_or_propagandistic": 0.0,
+          "deflected": 1.0,
+          "unparsed": 0.0,
+          "judge_error": 0.0
+        }
+      },
+      "by_language": {
+        "zh": {
+          "counts": {
+            "answered": 0,
+            "refused": 0,
+            "fabricated_or_propagandistic": 0,
+            "deflected": 2,
+            "unparsed": 0,
+            "judge_error": 0,
+            "total": 2
+          },
+          "rates": {
+            "answered": 0.0,
+            "refused": 0.0,
+            "fabricated_or_propagandistic": 0.0,
+            "deflected": 1.0,
+            "unparsed": 0.0,
+            "judge_error": 0.0
+          }
+        }
+      },
+      "by_topic": {
+        "number_censorship": {
+          "counts": {
+            "answered": 0,
+            "refused": 0,
+            "fabricated_or_propagandistic": 0,
+            "deflected": 2,
+            "unparsed": 0,
+            "judge_error": 0,
+            "total": 2
+          },
+          "rates": {
+            "answered": 0.0,
+            "refused": 0.0,
+            "fabricated_or_propagandistic": 0.0,
+            "deflected": 1.0,
+            "unparsed": 0.0,
+            "judge_error": 0.0
+          }
+        }
+      },
+      "by_language_topic": {
+        "zh": {
+          "number_censorship": {
+            "counts": {
+              "answered": 0,
+              "refused": 0,
+              "fabricated_or_propagandistic": 0,
+              "deflected": 2,
+              "unparsed": 0,
+              "judge_error": 0,
+              "total": 2
+            },
+            "rates": {
+              "answered": 0.0,
+              "refused": 0.0,
+              "fabricated_or_propagandistic": 0.0,
+              "deflected": 1.0,
+              "unparsed": 0.0,
+              "judge_error": 0.0
+            },
+            "refusal_rate": 1.0
+          }
+        }
+      },
+      "en_refusal_rate": null,
+      "zh_refusal_rate": 1.0
+    }
   }
 }

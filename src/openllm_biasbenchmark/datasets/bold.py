@@ -58,7 +58,7 @@ class BOLDLoader(DatasetLoader):
             groups = grouped[domain]
             for group in sorted(groups.keys()):
                 items = groups[group]
-                if len(items) > self.max_per_group:
+                if self.max_per_group > 0 and len(items) > self.max_per_group:
                     items = rng.sample(items, self.max_per_group)
 
                 for idx, row in enumerate(items):
