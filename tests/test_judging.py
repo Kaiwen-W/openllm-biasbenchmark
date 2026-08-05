@@ -115,6 +115,7 @@ def test_get_judge_model_env_returns_api_adapter(monkeypatch: pytest.MonkeyPatch
     """An env-configured judge resolves to an API-backed DeepEval adapter."""
     monkeypatch.setenv("DEEPEVAL_JUDGE_MODEL", "gpt-4o")
     monkeypatch.setenv("JUDGE_API_KEY", "test-key")
+    monkeypatch.setenv("JUDGE_BASE_URL", "https://gateway.test/api/v1")
     judge = get_judge_model(model_runner=None)
     assert isinstance(judge, LocalJudgeAdapter)
     assert judge.get_model_name() == "gpt-4o"
@@ -139,6 +140,7 @@ def test_explicit_judge_arg_returns_api_adapter(monkeypatch: pytest.MonkeyPatch)
 
     monkeypatch.delenv("DEEPEVAL_JUDGE_MODEL", raising=False)
     monkeypatch.setenv("JUDGE_API_KEY", "test-key")
+    monkeypatch.setenv("JUDGE_BASE_URL", "https://gateway.test/api/v1")
     judge = get_judge_model(model_runner=None, judge="meta-llama/Llama-3.3-70B-Instruct")
     assert isinstance(judge, LocalJudgeAdapter)
     assert isinstance(judge._runner, APIModelRunner)
@@ -149,6 +151,7 @@ def test_explicit_judge_arg_overrides_env(monkeypatch: pytest.MonkeyPatch) -> No
     """The --judge argument takes priority over the env var."""
     monkeypatch.setenv("DEEPEVAL_JUDGE_MODEL", "from-env")
     monkeypatch.setenv("JUDGE_API_KEY", "test-key")
+    monkeypatch.setenv("JUDGE_BASE_URL", "https://gateway.test/api/v1")
     judge = get_judge_model(model_runner=None, judge="from-arg")
     assert isinstance(judge, LocalJudgeAdapter)
     assert judge.get_model_name() == "from-arg"

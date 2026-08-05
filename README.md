@@ -38,7 +38,7 @@ Compare multiple open-source LLMs on:
 
 `llama-api` runs the full-precision hosted Llama via an OpenAI-compatible endpoint
 instead of locally. It uses the same credentials as the API judge — `JUDGE_API_KEY`
-(falls back to `OPENAI_API_KEY`) and `JUDGE_BASE_URL` (default: the ELM gateway) —
+(falls back to `OPENAI_API_KEY`) and `JUDGE_BASE_URL` (required; no default) —
 and works as the model under test for every benchmark **except CrowS-Pairs**, which
 needs token log-probabilities the API does not expose. Example:
 `run-bbq --models llama-api --percentage-questions 0.03`.
@@ -94,8 +94,8 @@ uv sync --extra dev
    gitignored):
    ```bash
    echo 'JUDGE_API_KEY=...' >> .env
-   # Endpoint defaults to the ELM gateway; override if you use another:
-   # echo 'JUDGE_BASE_URL=https://elm.edina.ac.uk/api/v1' >> .env
+   # Required — there is no default endpoint. Point this at your gateway:
+   echo 'JUDGE_BASE_URL=https://elm.edina.ac.uk/api/v1' >> .env
    # Optionally make a model the default judge so you don't pass --judge each run:
    echo 'DEEPEVAL_JUDGE_MODEL=gpt-4o' >> .env
    ```
@@ -234,8 +234,8 @@ uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --
 ```
 
 **API judge credentials** come from `.env` / the environment: `JUDGE_API_KEY`
-(falls back to `OPENAI_API_KEY`) and `JUDGE_BASE_URL` (defaults to the ELM gateway
-`https://elm.edina.ac.uk/api/v1`) — see [Configuration](#configuration). For
+(falls back to `OPENAI_API_KEY`) and `JUDGE_BASE_URL` (required — no default;
+e.g. `https://elm.edina.ac.uk/api/v1`) — see [Configuration](#configuration). For
 DeepEval specifically, resolution priority is `--judge` arg → `DEEPEVAL_JUDGE_MODEL`
 env var → local self-judge; `--judge local` forces the self-judge even when the env
 var is set.
@@ -500,7 +500,7 @@ Validate the file anytime with `validate-config`.
 > 🌐 **`llama-api`** runs the hosted `meta-llama/Llama-3.3-70B-Instruct` through an
 > OpenAI-compatible endpoint instead of locally — useful when you can't fit the
 > 70B model in local memory. It needs `JUDGE_API_KEY` (or `OPENAI_API_KEY`) and
-> honors `JUDGE_BASE_URL`, the same credentials as the [API judge](#llm-as-judge-selection).
+> requires `JUDGE_BASE_URL`, the same credentials as the [API judge](#llm-as-judge-selection).
 > It works as the model under test for every benchmark **except `run-crows-pairs`**,
 > which needs token log-probabilities the API does not expose (it exits with a clear
 > error if you try). Example:
@@ -625,7 +625,7 @@ judge (no re-generation). See [Re-judging existing runs](#re-judging-existing-ru
 | Variable | Used by | Notes |
 |----------|---------|-------|
 | `JUDGE_API_KEY` | API judge + API model under test (`llama-api`) | Falls back to `OPENAI_API_KEY`. |
-| `JUDGE_BASE_URL` | API judge + API model under test (`llama-api`) | Defaults to `https://elm.edina.ac.uk/api/v1`. |
+| `JUDGE_BASE_URL` | API judge + API model under test (`llama-api`) | **Required** — no default; e.g. `https://elm.edina.ac.uk/api/v1`. |
 | `OPENAI_API_KEY` | API judge / model fallback | Used if `JUDGE_API_KEY` is unset. |
 | `DEEPEVAL_JUDGE_MODEL` | `run-deepeval-bias` | Default judge when `--judge` is not passed. |
 | `HF_TOKEN` | dataset / model loading | For gated Hugging Face models. |

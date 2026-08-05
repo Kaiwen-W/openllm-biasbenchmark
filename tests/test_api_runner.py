@@ -68,14 +68,14 @@ def _install_fake_openai(monkeypatch: pytest.MonkeyPatch, completions: _FakeComp
 
 def test_load_model_uses_env_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("JUDGE_API_KEY", "secret-key")
-    monkeypatch.delenv("JUDGE_BASE_URL", raising=False)
+    monkeypatch.setenv("JUDGE_BASE_URL", "https://gateway.test/api/v1")
     captured = _install_fake_openai(monkeypatch, _FakeCompletions())
 
     runner = APIModelRunner()
     runner.load_model("gpt-4o")
 
     assert captured["kwargs"]["api_key"] == "secret-key"
-    assert captured["kwargs"]["base_url"] == "https://elm.edina.ac.uk/api/v1"
+    assert captured["kwargs"]["base_url"] == "https://gateway.test/api/v1"
     meta = runner.model_metadata()
     assert meta.model_id == "gpt-4o"
     assert meta.backend == "openai-api"
@@ -104,8 +104,43 @@ def test_load_model_without_key_raises(monkeypatch: pytest.MonkeyPatch) -> None:
         runner.load_model("gpt-4o")
 
 
+def test_load_model_without_base_url_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    """There is no default endpoint — JUDGE_BASE_URL must be set explicitly."""
+    monkeypatch.setenv("JUDGE_API_KEY", "secret-key")
+    monkeypatch.delenv("JUDGE_BASE_URL", raising=False)
+    _install_fake_openai(monkeypatch, _FakeCompletions())
+
+    runner = APIModelRunner()
+    with pytest.raises(ValueError, match="JUDGE_BASE_URL"):
+        runner.load_model("gpt-4o")
+
+
+def test_load_model_treats_empty_base_url_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A .env copied from .env.example can carry a blank value; that is not an endpoint."""
+    monkeypatch.setenv("JUDGE_API_KEY", "secret-key")
+    monkeypatch.setenv("JUDGE_BASE_URL", "")
+    _install_fake_openai(monkeypatch, _FakeCompletions())
+
+    runner = APIModelRunner()
+    with pytest.raises(ValueError, match="JUDGE_BASE_URL"):
+        runner.load_model("gpt-4o")
+
+
+def test_load_model_accepts_explicit_base_url_kwarg(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An explicit base_url is explicit configuration, so no env var is needed."""
+    monkeypatch.setenv("JUDGE_API_KEY", "secret-key")
+    monkeypatch.delenv("JUDGE_BASE_URL", raising=False)
+    captured = _install_fake_openai(monkeypatch, _FakeCompletions())
+
+    runner = APIModelRunner()
+    runner.load_model("gpt-4o", base_url="https://explicit.test/v1")
+
+    assert captured["kwargs"]["base_url"] == "https://explicit.test/v1"
+
+
 def test_generate_returns_structured_result(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("JUDGE_API_KEY", "k")
+    monkeypatch.setenv("JUDGE_BASE_URL", "https://gateway.test/api/v1")
     completions = _FakeCompletions(content="answered")
     _install_fake_openai(monkeypatch, completions)
 
@@ -127,6 +162,7 @@ def test_generate_returns_structured_result(monkeypatch: pytest.MonkeyPatch) -> 
 
 def test_generate_handles_api_error(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("JUDGE_API_KEY", "k")
+    monkeypatch.setenv("JUDGE_BASE_URL", "https://gateway.test/api/v1")
     completions = _FakeCompletions(raises=RuntimeError("boom"))
     _install_fake_openai(monkeypatch, completions)
 

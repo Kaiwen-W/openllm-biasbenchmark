@@ -12,8 +12,8 @@ See **COMPLETED.md → API-Backed LLM-as-Judge + Per-Run Token Usage**.
 ```bash
 cp .env.example .env            # if you haven't already
 echo 'JUDGE_API_KEY=...'      >> .env   # falls back to OPENAI_API_KEY if unset
-# Endpoint defaults to the ELM gateway; override only if needed:
-# echo 'JUDGE_BASE_URL=https://elm.edina.ac.uk/api/v1' >> .env
+# Required — no default endpoint; point this at your gateway:
+echo 'JUDGE_BASE_URL=https://elm.edina.ac.uk/api/v1' >> .env
 ```
 
 ### 2. Pick a judge with `--judge` (auto-detected)

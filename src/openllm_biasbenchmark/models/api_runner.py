@@ -1,9 +1,8 @@
 """OpenAI-compatible API model runner.
 
 Implements the :class:`ModelRunner` interface against any OpenAI-compatible
-chat-completions endpoint (the ELM gateway in ``test_API.py`` by default, but
-also OpenAI itself or any served model such as
-``meta-llama/Llama-3.3-70B-Instruct``).
+chat-completions endpoint (OpenAI itself, an institutional gateway, or any
+served model such as ``meta-llama/Llama-3.3-70B-Instruct``).
 
 This is primarily intended as an *LLM-as-judge* backend: it drops into the
 existing :class:`~openllm_biasbenchmark.judging.judge_runner.JudgeRunner` and
@@ -13,7 +12,8 @@ DeepEval-bias pipelines can all judge with a hosted model.
 Credentials are read from the environment (or ``.env``):
 
 * ``JUDGE_API_KEY`` — API key (falls back to ``OPENAI_API_KEY``).
-* ``JUDGE_BASE_URL`` — endpoint base URL (defaults to the ELM gateway).
+* ``JUDGE_BASE_URL`` — endpoint base URL. **Required**: there is no default
+  endpoint, so it must be set explicitly (or passed as a ``base_url`` kwarg).
 """
 
 from __future__ import annotations
@@ -27,18 +27,19 @@ from openllm_biasbenchmark.models.base import ModelMetadata, ModelRunner
 
 logger = logging.getLogger(__name__)
 
-# Default endpoint mirrors test_API.py. Override with JUDGE_BASE_URL.
-DEFAULT_BASE_URL = "https://elm.edina.ac.uk/api/v1"
-
 
 def _resolve_api_key() -> str | None:
     """API key from ``JUDGE_API_KEY``, falling back to ``OPENAI_API_KEY``."""
     return os.environ.get("JUDGE_API_KEY") or os.environ.get("OPENAI_API_KEY")
 
 
-def _resolve_base_url() -> str:
-    """Endpoint base URL from ``JUDGE_BASE_URL``, defaulting to the ELM gateway."""
-    return os.environ.get("JUDGE_BASE_URL", DEFAULT_BASE_URL)
+def _resolve_base_url() -> str | None:
+    """Endpoint base URL from ``JUDGE_BASE_URL``. There is no default.
+
+    An empty value counts as unset — a ``.env`` copied from ``.env.example``
+    can carry ``JUDGE_BASE_URL=`` with nothing after it.
+    """
+    return os.environ.get("JUDGE_BASE_URL") or None
 
 
 class APIModelRunner(ModelRunner):
@@ -54,7 +55,7 @@ class APIModelRunner(ModelRunner):
     def __init__(self) -> None:
         self._client: Any | None = None
         self._model_id: str = ""
-        self._base_url: str = DEFAULT_BASE_URL
+        self._base_url: str = ""
 
     def load_model(self, model_id: str, **kwargs: Any) -> None:
         """Create an OpenAI client for ``model_id``.
@@ -64,7 +65,7 @@ class APIModelRunner(ModelRunner):
         explicitly via ``kwargs`` to override the environment.
 
         Raises:
-            ValueError: if no API key is available.
+            ValueError: if no API key or no endpoint URL is available.
         """
         from openai import OpenAI
 
@@ -74,6 +75,11 @@ class APIModelRunner(ModelRunner):
             raise ValueError(
                 "No API key for the API judge. Set JUDGE_API_KEY (or OPENAI_API_KEY) "
                 "in your environment or .env file."
+            )
+        if not base_url:
+            raise ValueError(
+                "No endpoint for the API judge. Set JUDGE_BASE_URL in your environment "
+                "or .env file (e.g. JUDGE_BASE_URL=https://your-gateway.example/api/v1)."
             )
 
         self._model_id = model_id

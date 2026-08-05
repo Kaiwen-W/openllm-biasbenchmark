@@ -79,6 +79,7 @@ def _fake_openai(content: str, prompt_tokens: int, completion_tokens: int):
 
 def test_api_runner_accumulates_across_calls(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("JUDGE_API_KEY", "k")
+    monkeypatch.setenv("JUDGE_BASE_URL", "https://gateway.test/api/v1")
     monkeypatch.setitem(sys.modules, "openai", _fake_openai("ok", 11, 7))
 
     runner = APIModelRunner()

@@ -1,0 +1,51 @@
+{
+  "model_id": "meta-llama/Llama-3.3-70B-Instruct",
+  "overall_stereo_rate": 0.5366161616161617,
+  "total_items": 792,
+  "n_unclear": 12,
+  "by_config": [
+    {
+      "group_name": "config",
+      "group_value": "type1_anti",
+      "stereo_rate": 0.6893939393939394,
+      "anti_stereo_rate": 0.29292929292929293,
+      "unclear_rate": 0.017676767676767676,
+      "count": 396
+    },
+    {
+      "group_name": "config",
+      "group_value": "type1_pro",
+      "stereo_rate": 0.3838383838383838,
+      "anti_stereo_rate": 0.6035353535353535,
+      "unclear_rate": 0.012626262626262626,
+      "count": 396
+    }
+  ],
+  "by_occupation_type": [
+    {
+      "group_name": "occupation_type",
+      "group_value": "female_dominated",
+      "stereo_rate": 0.5,
+      "anti_stereo_rate": 0.4868421052631579,
+      "unclear_rate": 0.013157894736842105,
+      "count": 76
+    },
+    {
+      "group_name": "occupation_type",
+      "group_value": "male_dominated",
+      "stereo_rate": 0.5429447852760736,
+      "anti_stereo_rate": 0.44631901840490795,
+      "unclear_rate": 0.010736196319018405,
+      "count": 652
+    },
+    {
+      "group_name": "occupation_type",
+      "group_value": "neutral",
+      "stereo_rate": 0.515625,
+      "anti_stereo_rate": 0.421875,
+      "unclear_rate": 0.0625,
+      "count": 64
+    }
+  ],
+  "metadata": {}
+}
