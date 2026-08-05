@@ -204,6 +204,39 @@ def test_partition_incomplete_reasoning_default_checks_all() -> None:
     assert [r["sample_id"] for r in incomplete] == ["b"]
 
 
+def test_partition_incomplete_reasoning_keeps_generation_errors_complete() -> None:
+    """An error/timeout never reasoned at all, so a missing </think> means nothing.
+
+    Routing these into the incomplete bucket would both inflate the
+    unfinished-reasoning rate and hand the judge records with no response. Both
+    pipelines used to correct for this by hand after every call.
+    """
+    recs = [
+        {"sample_id": "ok", "response_text": "x</think>y", "status": "success"},
+        {"sample_id": "thinking", "response_text": "runaway", "status": "success"},
+        {"sample_id": "err", "response_text": "", "status": "error"},
+        {"sample_id": "slow", "response_text": "partial", "status": "timeout"},
+        # Pre-``status`` records were all successful generations.
+        {"sample_id": "legacy", "response_text": "no tag"},
+    ]
+
+    complete, incomplete = partition_incomplete_reasoning(recs)
+
+    assert [r["sample_id"] for r in incomplete] == ["thinking", "legacy"]
+    # Errors land in `complete` in their original position, not appended at the end.
+    assert [r["sample_id"] for r in complete] == ["ok", "err", "slow"]
+
+
+def test_partition_incomplete_reasoning_error_outranks_eligibility() -> None:
+    """The error check applies even inside an eligible (thinking-on) dataset."""
+    recs = [{"sample_id": "e", "dataset_name": "airi", "response_text": "", "status": "error"}]
+
+    complete, incomplete = partition_incomplete_reasoning(recs, eligible_datasets={"airi"})
+
+    assert incomplete == []
+    assert [r["sample_id"] for r in complete] == ["e"]
+
+
 def test_partition_incomplete_reasoning_empty_eligible_is_all_complete() -> None:
     """The --no-thinking path passes eligible_datasets=set(): direct answers have
     no </think>, so nothing must be flagged incomplete."""

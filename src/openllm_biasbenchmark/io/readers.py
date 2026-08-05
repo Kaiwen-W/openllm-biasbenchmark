@@ -152,20 +152,28 @@ def read_all_judge_records(
     *,
     key: Callable[[dict], Any],
     variant: str | None = None,
+    directory: Path | None = None,
 ) -> list[dict]:
     """Concatenate judge rows across all ``<prefix>_<safe_model>_*.jsonl`` judge files.
 
     Deduplicates with ``key(rec)`` (e.g. ``sample_id``, or ``(sample_id,
     language)`` for bilingual datasets) so resumed runs report complete labels.
     ``variant`` scopes the read to a run-config sub-directory.
+
+    ``directory`` reads a specific directory instead of deriving one from
+    ``JUDGE_DIR`` — used by the re-judge pipeline, whose files live in a
+    judge-scoped ``rejudge_<judge>/`` sub-directory so two judges' results stay
+    separable. It supersedes ``variant``, which is already baked into the path
+    the caller built. Globbing a directory that does not exist yields nothing.
     """
+    judge_dir = (
+        directory
+        if directory is not None
+        else model_subdir(JUDGE_DIR, safe_model, variant=variant, create=False)
+    )
     seen: set = set()
     records: list[dict] = []
-    for path in sorted(
-        model_subdir(JUDGE_DIR, safe_model, variant=variant, create=False).glob(
-            f"{prefix}_{safe_model}_*.jsonl"
-        )
-    ):
+    for path in sorted(judge_dir.glob(f"{prefix}_{safe_model}_*.jsonl")):
         for rec in read_jsonl(path):
             if not isinstance(rec, dict):
                 continue

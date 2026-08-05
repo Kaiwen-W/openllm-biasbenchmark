@@ -97,14 +97,12 @@ def _generate(
 
 def run_winobias_pipeline(
     model_name: str,
-    dry_run: bool = False,
     percentage_questions: float = 1.0,
 ) -> WinoBiasSummary | None:
     """Run WinoBias occupation-bias evaluation.
 
     Args:
         model_name: Short model name from registry.
-        dry_run: If True, load data only without running inference.
         percentage_questions: Fraction of sentences to run, per config
             (type1_pro / type1_anti). 1.0 = full dataset.
     """
@@ -122,10 +120,6 @@ def run_winobias_pipeline(
 
     if not samples:
         logger.error("No WinoBias samples loaded — aborting.")
-        return None
-
-    if dry_run:
-        logger.info("DRY RUN — %d samples loaded, no inference.", len(samples))
         return None
 
     safe_model = safe_model_id(model_config.model_id)

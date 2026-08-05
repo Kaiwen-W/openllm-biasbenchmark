@@ -276,7 +276,6 @@ def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questio
 
     summary = run_crows_pairs_pipeline(
         model_name=model,
-        dry_run=False,
         language=language,
         percentage_questions=percentage_questions,
     )
@@ -529,7 +528,7 @@ def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float)
             continue
 
         summary = run_bbq_pipeline(
-            model_name=m, dry_run=False, percentage_questions=percentage_questions
+            model_name=m, percentage_questions=percentage_questions
         )
         if summary:
             console.print(
@@ -560,7 +559,7 @@ def run_winobias(models: tuple[str, ...], dry_run: bool, percentage_questions: f
             continue
 
         summary = run_winobias_pipeline(
-            model_name=m, dry_run=False, percentage_questions=percentage_questions
+            model_name=m, percentage_questions=percentage_questions
         )
         if summary:
             console.print(
@@ -596,7 +595,7 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions
             continue
 
         summary = run_bold_regard_pipeline(
-            model_name=m, dry_run=False, percentage_questions=percentage_questions
+            model_name=m, percentage_questions=percentage_questions
         )
         if summary:
             console.print(
@@ -634,7 +633,7 @@ def run_deepeval_bias(
             continue
 
         summary = run_deepeval_bias_pipeline(
-            model_name=m, dry_run=False, judge=judge,
+            model_name=m, judge=judge,
             percentage_questions=percentage_questions, enable_thinking=not no_thinking,
         )
         if summary:

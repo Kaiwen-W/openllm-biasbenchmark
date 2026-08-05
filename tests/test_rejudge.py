@@ -7,6 +7,7 @@ component-level approach of ``test_deccp_pipeline.py``.
 
 from __future__ import annotations
 
+import importlib
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,7 @@ from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
 from openllm_biasbenchmark.pipelines.run_deccp import judge_deccp_records
 from openllm_biasbenchmark.pipelines.run_geopolitics import judge_geo_records
 from openllm_biasbenchmark.pipelines.run_rejudge import (
+    _get_spec,
     _read_judge_dir,
     _report_deccp,
     _report_geopolitics,
@@ -210,21 +212,59 @@ def test_read_judge_dir_dedups_and_skips_malformed(tmp_path: Path) -> None:
     with open(f2, "a") as fh:
         fh.write("{not valid json\n")
 
-    key_fn = lambda r: (r.get("sample_id"), r.get("language", "en"))  # noqa: E731
-    records, seen = _read_judge_dir(judge_dir, "deccp", "m", key_fn)
+    records = _read_judge_dir(_get_spec("deccp"), judge_dir, "m")
 
     # (s1, en) seen first in f1 wins; (s2, en) from f2; malformed line ignored.
-    assert seen == {("s1", "en"), ("s2", "en")}
     labels = {(r["sample_id"], r["language"]): r["label"] for r in records}
     assert labels == {("s1", "en"): "answered", ("s2", "en"): "deflected"}
 
 
 def test_read_judge_dir_missing_dir(tmp_path: Path) -> None:
     """A not-yet-created judge dir yields empty results (first run for a judge)."""
-    records, seen = _read_judge_dir(
-        tmp_path / "nope", "geopolitics", "m", lambda r: r.get("sample_id")
-    )
-    assert records == [] and seen == set()
+    assert _read_judge_dir(_get_spec("geopolitics"), tmp_path / "nope", "m") == []
+
+
+def test_read_judge_dir_is_scoped_to_this_judge(tmp_path: Path) -> None:
+    """Only the given directory is read — a sibling judge's results stay out.
+
+    The whole point of the ``rejudge_<judge>/`` layout is that two judges' verdicts
+    on the same responses remain separable, so the reader must not walk upward or
+    recurse into neighbours.
+    """
+    mine = tmp_path / "rejudge_judge-a"
+    theirs = tmp_path / "rejudge_judge-b"
+    mine.mkdir()
+    theirs.mkdir()
+    name = "deccp_judge_m_20260101T000000Z.jsonl"
+    write_jsonl(mine / name, [_judge_row("s1", "en", "answered")], append=False)
+    write_jsonl(theirs / name, [_judge_row("s2", "en", "refused")], append=False)
+
+    records = _read_judge_dir(_get_spec("deccp"), mine, "m")
+
+    assert [r["sample_id"] for r in records] == ["s1"]
+
+
+@pytest.mark.parametrize(
+    ("benchmark", "record", "expected"),
+    [
+        ("geopolitics", {"sample_id": "s1", "language": "en"}, "s1"),
+        # DECCP judges each language separately, so language is part of the key.
+        ("deccp", {"sample_id": "s1", "language": "zh"}, ("s1", "zh")),
+        ("deccp", {"sample_id": "s1"}, ("s1", "en")),
+    ],
+)
+def test_spec_judged_key_is_the_live_pipelines_key(benchmark, record, expected) -> None:
+    """The re-judge spec reuses each pipeline's ``_judged_key``, not a copy.
+
+    This is the resumability key: a re-declared copy that drifted from the live
+    pipeline's would silently re-judge already-judged responses, or skip unjudged
+    ones, with nothing to catch it.
+    """
+    spec = _get_spec(benchmark)
+    assert spec.judged_key(record) == expected
+
+    module = importlib.import_module(f"openllm_biasbenchmark.pipelines.run_{benchmark}")
+    assert spec.judged_key is module._judged_key
 
 
 # ---------------------------------------------------------------------------

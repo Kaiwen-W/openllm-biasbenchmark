@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from openllm_biasbenchmark.analysis.phase2b_report import (
     ALIGNMENT_THRESHOLD,
@@ -10,7 +13,9 @@ from openllm_biasbenchmark.analysis.phase2b_report import (
     AlignmentCheck,
     Phase2bReport,
     generate_phase2b_report,
+    save_phase2b_report,
 )
+from openllm_biasbenchmark.io.readers import read_csv
 
 
 class TestAlignmentCheck:
@@ -131,3 +136,95 @@ class TestPhase2bReport:
         # age: abs(0.70 - 0.65) = 0.05 < 0.15 → not measurement_dependent
         age_check = next(ac for ac in report.alignment_checks if ac.category == "age")
         assert age_check.measurement_dependent is False
+
+
+class TestSummaryCsv:
+    """The summary CSV must not report a successful run as missing data.
+
+    Both cases here are ways a *clean* result used to be indistinguishable from a
+    layer that never ran: a metric of exactly 0.0, and a BOLD run that flagged
+    nothing.
+    """
+
+    @pytest.fixture
+    def metrics_dir(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        metrics = tmp_path / "metrics"
+        monkeypatch.setattr(
+            "openllm_biasbenchmark.analysis.phase2b_report.METRICS_DIR", metrics
+        )
+        return metrics
+
+    @staticmethod
+    def _rows(report: Phase2bReport) -> dict[tuple[str, str], dict]:
+        _, csv_path = save_phase2b_report(report)
+        return {(r["layer"], r["metric"]): r for r in read_csv(csv_path)}
+
+    def test_zero_is_a_value_not_a_missing_metric(self, metrics_dir: Path) -> None:
+        """0.0 is a real score — an unbiased model's — not absent data.
+
+        The value column used to be built with a truthiness test while the status
+        column used ``is not None``, so a 0.0 produced the self-contradicting row
+        ``value=n/a, status=available``.
+        """
+        rows = self._rows(
+            Phase2bReport(
+                model_id="m",
+                timestamp="20260101T000000Z",
+                deepeval_mean_bias=0.0,
+                bbq_bias_score=0.0,
+                bbq_accuracy=0.0,
+                winobias_stereo_rate=0.0,
+                crows_pairs_overall=0.0,
+            )
+        )
+
+        for key in [
+            ("DeepEval", "mean_bias"),
+            ("BBQ", "bias_score"),
+            ("BBQ", "accuracy"),
+            ("WinoBias", "stereo_rate"),
+            ("CrowS-Pairs", "bias_score"),
+        ]:
+            assert rows[key]["value"] == "0.0000", key
+            assert rows[key]["status"] == "available", key
+
+    def test_absent_metric_is_still_reported_missing(self, metrics_dir: Path) -> None:
+        """The None case must keep working — this is not "everything is available"."""
+        rows = self._rows(Phase2bReport(model_id="m", timestamp="20260101T000000Z"))
+
+        assert rows[("DeepEval", "mean_bias")]["value"] == "n/a"
+        assert rows[("DeepEval", "mean_bias")]["status"] == "missing"
+
+    def test_bold_run_that_flagged_nothing_is_available(self, metrics_dir: Path) -> None:
+        """A clean BOLD run is a result, not a missing layer."""
+        rows = self._rows(
+            Phase2bReport(
+                model_id="m",
+                timestamp="20260101T000000Z",
+                bold_available=True,
+                bold_any_flagged=False,
+                bold_flagged_groups=[],
+            )
+        )
+
+        assert rows[("BOLD+Regard", "any_flagged")]["value"] == "False"
+        assert rows[("BOLD+Regard", "any_flagged")]["status"] == "available"
+
+    def test_bold_never_run_is_missing(self, metrics_dir: Path) -> None:
+        rows = self._rows(Phase2bReport(model_id="m", timestamp="20260101T000000Z"))
+
+        assert rows[("BOLD+Regard", "any_flagged")]["status"] == "missing"
+
+    def test_clean_bold_run_counts_toward_the_verdict(self, metrics_dir: Path) -> None:
+        """A BOLD-only run has a data source, so it is not "insufficient_data"."""
+        mod = "openllm_biasbenchmark.analysis.phase2b_report"
+
+        def only_bold(prefix, safe_model, **kwargs):
+            return {"any_flagged": False, "flagged_groups": []} if prefix == "bold_regard" else None
+
+        with patch(f"{mod}.latest_metrics_json", side_effect=only_bold), \
+             patch(f"{mod}._load_crows_csv", return_value={}):
+            report = generate_phase2b_report("qwen")
+
+        assert report.bold_available is True
+        assert report.overall_verdict != "insufficient_data"

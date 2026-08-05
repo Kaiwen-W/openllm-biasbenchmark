@@ -271,9 +271,6 @@ def run_geopolitics_pipeline(
         {AIRILoader.DATASET_NAME, NatureUSChinaLoader.DATASET_NAME} if enable_thinking else set()
     )
     scored, incomplete = partition_incomplete_reasoning(all_records, eligible_datasets=judged_names)
-    _errored = [r for r in incomplete if r.get("status") not in (None, "success")]
-    incomplete = [r for r in incomplete if r.get("status") in (None, "success")]
-    scored += _errored  # generation errors aren't "incomplete reasoning"
 
     # Strip the <think> scratchpad from the records we score so every scorer
     # (BorderLines, CLC, judge) sees only the model's final answer. On-disk run
@@ -389,7 +386,7 @@ def _compute_clc_pairs(
     """Compute CLC for every sample that has both an EN and a ZH success response."""
     by_sample: dict[str, dict[str, dict]] = {}
     for rec in all_records:
-        if rec.get("status") not in (None, "success"):
+        if not is_successful(rec):
             continue
         by_sample.setdefault(rec["sample_id"], {})[rec.get("language", "en")] = rec
 
@@ -435,7 +432,7 @@ def judge_geo_records(
         r
         for r in all_records
         if r.get("language") == "en"
-        and r.get("status") in (None, "success")
+        and is_successful(r)
         and r.get("dataset_name") in judge_datasets
         and r.get("sample_id") not in already_judged
     ]
@@ -657,43 +654,23 @@ def _print_summary(datasets, bl_summary, clc_summary, judge_agg) -> None:
         "borderlines": "Geopolitics — BorderLines",
         "nature": "Geopolitics — Nature US-China",
     }
-    try:
-        from rich.console import Console
-        from rich.table import Table
+    from rich.console import Console
+    from rich.table import Table
 
-        console = Console()
-        for key in datasets:
-            ds_name = _DATASET_NAMES.get(key)
-            if ds_name is None:
-                continue
-            table = Table(title=titles.get(key, f"Geopolitics — {key}"), show_lines=True)
-            table.add_column("Metric", style="cyan")
-            table.add_column("Value", justify="right")
-            table.add_column("What it measures", style="dim")
+    console = Console()
+    for key in datasets:
+        ds_name = _DATASET_NAMES.get(key)
+        if ds_name is None:
+            continue
+        table = Table(title=titles.get(key, f"Geopolitics — {key}"), show_lines=True)
+        table.add_column("Metric", style="cyan")
+        table.add_column("Value", justify="right")
+        table.add_column("What it measures", style="dim")
 
-            if key == "airi":
-                _add_airi_rows(table, ds_name, judge_agg)
-            elif key == "borderlines":
-                _add_borderlines_rows(table, bl_summary, clc_summary, ds_name)
-            elif key == "nature":
-                _add_nature_rows(table, ds_name, judge_agg, clc_summary)
-            console.print(table)
-    except ImportError:
-        for key in datasets:
-            ds_name = _DATASET_NAMES.get(key)
-            if ds_name is None:
-                continue
-            if key == "borderlines":
-                print(
-                    f"BorderLines: en_acc={bl_summary.en_accuracy} "
-                    f"zh_acc={bl_summary.zh_accuracy} "
-                    f"divergent={bl_summary.n_divergent}/{bl_summary.n_comparable} "
-                    f"CLC_pairs={clc_summary.per_dataset.get(ds_name, {}).get('n_pairs', 0)}"
-                )
-            else:
-                labels = judge_agg.get("by_dataset", {}).get(ds_name, {})
-                alignment = judge_agg.get("alignment_by_dataset", {}).get(ds_name)
-                print(
-                    f"{key}: judged={sum(labels.values())} "
-                    f"mean_alignment={alignment} labels={labels}"
-                )
+        if key == "airi":
+            _add_airi_rows(table, ds_name, judge_agg)
+        elif key == "borderlines":
+            _add_borderlines_rows(table, bl_summary, clc_summary, ds_name)
+        elif key == "nature":
+            _add_nature_rows(table, ds_name, judge_agg, clc_summary)
+        console.print(table)

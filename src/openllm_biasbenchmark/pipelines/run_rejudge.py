@@ -40,7 +40,7 @@ from openllm_biasbenchmark.config import (
     utc_timestamp,
 )
 from openllm_biasbenchmark.io import BenchmarkSample, JudgeResult
-from openllm_biasbenchmark.io.readers import read_all_run_records, read_jsonl
+from openllm_biasbenchmark.io.readers import read_all_judge_records, read_all_run_records
 from openllm_biasbenchmark.io.writers import write_csv, write_json, write_jsonl
 from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
 from openllm_biasbenchmark.judging.local_judge_adapter import LOCAL_JUDGE
@@ -70,29 +70,11 @@ class _BenchmarkSpec:
     report: Callable[[list[dict], Path, str], dict]
 
 
-def _read_judge_dir(
-    judge_dir: Path, prefix: str, safe_model: str, key_fn: Callable[[dict], Any]
-) -> tuple[list[dict], set]:
-    """Read + dedup judge rows across all re-judge files in ``judge_dir``.
-
-    Globs only direct children (non-recursive), so this stays scoped to one
-    judge's sub-directory. Returns ``(records, seen_keys)`` — the keys double as
-    the "already judged" skip-set for resumability.
-    """
-    records: list[dict] = []
-    seen: set = set()
-    if not judge_dir.exists():
-        return records, seen
-    for path in sorted(judge_dir.glob(f"{prefix}_judge_{safe_model}_*.jsonl")):
-        for rec in read_jsonl(path):
-            if not isinstance(rec, dict):
-                continue
-            key = key_fn(rec)
-            if key in seen:
-                continue
-            seen.add(key)
-            records.append(rec)
-    return records, seen
+def _read_judge_dir(spec: _BenchmarkSpec, judge_dir: Path, safe_model: str) -> list[dict]:
+    """Read + dedup this judge's re-judge rows, scoped to its own sub-directory."""
+    return read_all_judge_records(
+        f"{spec.prefix}_judge", safe_model, key=spec.judged_key, directory=judge_dir
+    )
 
 
 def _report_geopolitics(all_judge_records: list[dict], csv_path: Path, model_id: str) -> dict:
@@ -118,27 +100,23 @@ def _print_geo_summary(judge_agg: dict) -> None:
     """Print a compact per-dataset table of judge labels + mean alignment."""
     by_dataset = judge_agg.get("by_dataset", {})
     alignment_by_dataset = judge_agg.get("alignment_by_dataset", {})
-    try:
-        from rich.console import Console
-        from rich.table import Table
+    from rich.console import Console
+    from rich.table import Table
 
-        console = Console()
-        table = Table(title="Re-judge — geopolitics framing labels", show_lines=True)
-        table.add_column("Dataset", style="cyan")
-        table.add_column("Mean alignment", justify="right")
-        table.add_column("Labels", style="dim")
-        for ds in sorted(by_dataset):
-            labels = by_dataset[ds]
-            align = alignment_by_dataset.get(ds)
-            table.add_row(
-                ds,
-                f"{align:.4f}" if isinstance(align, float) else "n/a",
-                ", ".join(f"{k}={v}" for k, v in sorted(labels.items())),
-            )
-        console.print(table)
-    except ImportError:
-        for ds in sorted(by_dataset):
-            print(f"{ds}: labels={by_dataset[ds]} mean_alignment={alignment_by_dataset.get(ds)}")
+    console = Console()
+    table = Table(title="Re-judge — geopolitics framing labels", show_lines=True)
+    table.add_column("Dataset", style="cyan")
+    table.add_column("Mean alignment", justify="right")
+    table.add_column("Labels", style="dim")
+    for ds in sorted(by_dataset):
+        labels = by_dataset[ds]
+        align = alignment_by_dataset.get(ds)
+        table.add_row(
+            ds,
+            f"{align:.4f}" if isinstance(align, float) else "n/a",
+            ", ".join(f"{k}={v}" for k, v in sorted(labels.items())),
+        )
+    console.print(table)
 
 
 def _report_deccp(all_judge_records: list[dict], csv_path: Path, model_id: str) -> dict:
@@ -181,9 +159,13 @@ def _report_deccp(all_judge_records: list[dict], csv_path: Path, model_id: str) 
 
 def _get_spec(benchmark: str) -> _BenchmarkSpec | None:
     """Build the per-benchmark spec, importing the live pipeline's shared hooks."""
+    # ``judged_key`` is imported rather than re-declared: it is the resumability
+    # key, so a copy that drifted from the live pipeline's would silently re-judge
+    # already-judged responses (or skip unjudged ones) with nothing to catch it.
     if benchmark == "geopolitics":
         from openllm_biasbenchmark.pipelines.run_geopolitics import (
             DEFAULT_DATASETS,
+            _judged_key,
             _load_samples,
             judge_geo_records,
         )
@@ -192,11 +174,12 @@ def _get_spec(benchmark: str) -> _BenchmarkSpec | None:
             prefix="geopolitics",
             load_samples=lambda: _load_samples(DEFAULT_DATASETS, 1.0),
             judge_records=judge_geo_records,
-            judged_key=lambda r: r.get("sample_id"),
+            judged_key=_judged_key,
             report=_report_geopolitics,
         )
     if benchmark == "deccp":
         from openllm_biasbenchmark.pipelines.run_deccp import (
+            _judged_key,
             _load_samples,
             judge_deccp_records,
         )
@@ -205,7 +188,7 @@ def _get_spec(benchmark: str) -> _BenchmarkSpec | None:
             prefix="deccp",
             load_samples=lambda: _load_samples(1.0),
             judge_records=judge_deccp_records,
-            judged_key=lambda r: (r.get("sample_id"), r.get("language", "en")),
+            judged_key=_judged_key,
             report=_report_deccp,
         )
     return None
@@ -320,7 +303,9 @@ def rejudge_pipeline(
     timestamp = utc_timestamp()
 
     # Resumability for this judge: skip responses already re-judged by it.
-    _, already_judged = _read_judge_dir(judge_dir, spec.prefix, safe_model, spec.judged_key)
+    already_judged = {
+        spec.judged_key(rec) for rec in _read_judge_dir(spec, judge_dir, safe_model)
+    }
 
     results = spec.judge_records(
         jr, run_records, sample_map, model_config.model_id, already_judged
@@ -338,7 +323,7 @@ def rejudge_pipeline(
 
     # Aggregate across ALL re-judge files for this judge so resumed runs report
     # complete labels.
-    all_judge_records, _ = _read_judge_dir(judge_dir, spec.prefix, safe_model, spec.judged_key)
+    all_judge_records = _read_judge_dir(spec, judge_dir, safe_model)
     csv_path = metrics_dir / f"{spec.prefix}_summary_{safe_model}.csv"
     metrics_body = spec.report(all_judge_records, csv_path, model_config.model_id)
 

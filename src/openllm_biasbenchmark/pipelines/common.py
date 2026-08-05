@@ -20,7 +20,7 @@ from openllm_biasbenchmark.config import (
     ensure_dirs,
     model_subdir,
 )
-from openllm_biasbenchmark.io import GenerationResult, JudgeResult
+from openllm_biasbenchmark.io import GenerationResult, JudgeResult, is_successful
 from openllm_biasbenchmark.io.readers import load_existing_dedup_keys
 from openllm_biasbenchmark.io.writers import write_jsonl
 from openllm_biasbenchmark.models.base import ModelRunner
@@ -206,6 +206,13 @@ def summarize_incomplete(
     }
 
 
-def is_successful(record: dict) -> bool:
-    """True when a generation record completed (older records omit ``status``)."""
-    return record.get("status") in (None, "success")
+# Re-exported so the ``run_*`` pipelines keep importing their record predicates
+# from one place; the definition lives in ``io`` beside the ``status`` field.
+__all__ = [
+    "build_generation_result",
+    "is_successful",
+    "load_all_dedup_keys",
+    "load_pipeline_context",
+    "run_judging",
+    "summarize_incomplete",
+]

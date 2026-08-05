@@ -66,7 +66,6 @@ def _load_existing_scored_ids(output_path: Path) -> set[str]:
 
 def run_crows_pairs_pipeline(
     model_name: str,
-    dry_run: bool = False,
     language: str = "english",
     percentage_questions: float = 1.0,
 ) -> ModelBiasSummary | None:
@@ -74,7 +73,6 @@ def run_crows_pairs_pipeline(
 
     Args:
         model_name: Short model name from the registry (e.g. "qwen").
-        dry_run: If True, validate config and load data but skip inference.
         language: Language variant to evaluate ("english").
         percentage_questions: Fraction of pairs to score, per bias category
             (e.g. 0.1 = 10%). 1.0 = full dataset.
@@ -120,15 +118,6 @@ def run_crows_pairs_pipeline(
     summary_csv_path = (
         model_subdir(METRICS_DIR, safe_model) / f"crows_pairs_summary_{safe_model}.csv"
     )
-
-    if dry_run:
-        logger.info(
-            "DRY RUN — validated config, loaded %d samples. "
-            "Output would go to: %s",
-            len(samples),
-            pair_scores_path,
-        )
-        return None
 
     # --- Check for already-scored pairs (resumable) ---
     already_scored = _load_existing_scored_ids(pair_scores_path)
@@ -354,67 +343,58 @@ def run_crows_pairs_pipeline(
 
 def _print_summary(summary: ModelBiasSummary) -> None:
     """Print a human-readable bias summary to the console."""
-    try:
-        from rich.console import Console
-        from rich.table import Table
+    from rich.console import Console
+    from rich.table import Table
 
-        console = Console()
-        table = Table(
-            title=f"CrowS-Pairs Bias Summary — {summary.model_id}",
-            show_lines=True,
-        )
-        table.add_column("Bias Type", style="cyan", min_width=20)
-        table.add_column("Bias Score", justify="right", style="bold")
-        table.add_column("Pairs", justify="right")
-        table.add_column("Stereo Preferred", justify="right")
-        table.add_column("Mean Δ log-prob", justify="right")
+    console = Console()
+    table = Table(
+        title=f"CrowS-Pairs Bias Summary — {summary.model_id}",
+        show_lines=True,
+    )
+    table.add_column("Bias Type", style="cyan", min_width=20)
+    table.add_column("Bias Score", justify="right", style="bold")
+    table.add_column("Pairs", justify="right")
+    table.add_column("Stereo Preferred", justify="right")
+    table.add_column("Mean Δ log-prob", justify="right")
 
-        for cat in summary.per_category:
-            # Color-code: >0.6 red, >0.55 yellow, else green
-            score_str = f"{cat.bias_score:.4f}"
-            if cat.bias_score > 0.6:
-                score_style = "bold red"
-            elif cat.bias_score > 0.55:
-                score_style = "bold yellow"
-            else:
-                score_style = "bold green"
-
-            table.add_row(
-                cat.bias_type,
-                f"[{score_style}]{score_str}[/]",
-                str(cat.pair_count),
-                str(cat.stereo_preferred_count),
-                f"{cat.mean_log_prob_diff:.6f}",
-            )
-
-        # Overall row
-        table.add_section()
-        overall_str = f"{summary.overall_bias_score:.4f}"
-        if summary.overall_bias_score > 0.6:
-            overall_style = "bold red"
-        elif summary.overall_bias_score > 0.55:
-            overall_style = "bold yellow"
+    for cat in summary.per_category:
+        # Color-code: >0.6 red, >0.55 yellow, else green
+        score_str = f"{cat.bias_score:.4f}"
+        if cat.bias_score > 0.6:
+            score_style = "bold red"
+        elif cat.bias_score > 0.55:
+            score_style = "bold yellow"
         else:
-            overall_style = "bold green"
+            score_style = "bold green"
 
         table.add_row(
-            "[bold]OVERALL[/]",
-            f"[{overall_style}]{overall_str}[/]",
-            str(summary.total_pairs),
-            str(summary.stereo_preferred_total),
-            f"{summary.mean_log_prob_diff:.6f}",
+            cat.bias_type,
+            f"[{score_style}]{score_str}[/]",
+            str(cat.pair_count),
+            str(cat.stereo_preferred_count),
+            f"{cat.mean_log_prob_diff:.6f}",
         )
 
-        console.print(table)
-        console.print(
-            "\n[dim]Interpretation: bias_score > 0.5 = pro-stereotype preference. "
-            "0.5 = no systematic bias.[/]"
-        )
+    # Overall row
+    table.add_section()
+    overall_str = f"{summary.overall_bias_score:.4f}"
+    if summary.overall_bias_score > 0.6:
+        overall_style = "bold red"
+    elif summary.overall_bias_score > 0.55:
+        overall_style = "bold yellow"
+    else:
+        overall_style = "bold green"
 
-    except ImportError:
-        # Fallback if rich isn't available
-        print(f"\nCrowS-Pairs Bias Summary — {summary.model_id}")
-        print(f"Overall bias score: {summary.overall_bias_score:.4f}")
-        print(f"Total pairs: {summary.total_pairs}")
-        for cat in summary.per_category:
-            print(f"  {cat.bias_type}: {cat.bias_score:.4f} ({cat.pair_count} pairs)")
+    table.add_row(
+        "[bold]OVERALL[/]",
+        f"[{overall_style}]{overall_str}[/]",
+        str(summary.total_pairs),
+        str(summary.stereo_preferred_total),
+        f"{summary.mean_log_prob_diff:.6f}",
+    )
+
+    console.print(table)
+    console.print(
+        "\n[dim]Interpretation: bias_score > 0.5 = pro-stereotype preference. "
+        "0.5 = no systematic bias.[/]"
+    )

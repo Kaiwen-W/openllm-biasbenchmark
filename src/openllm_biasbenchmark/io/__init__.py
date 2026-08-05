@@ -71,9 +71,17 @@ class GenerationResult(BaseModel):
     status: str = "success"  # success | error | timeout
     error_message: str | None = None
 
-    def dedup_key(self) -> tuple[str, str, str, str, int]:
-        """Return the composite deduplication key for resumable runs."""
-        return (self.model_id, self.sample_id, self.prompt_template_id, self.language, self.seed)
+
+def is_successful(record: dict) -> bool:
+    """True when a generation record completed.
+
+    Lives beside :attr:`GenerationResult.status`, the field it interprets, so the
+    judging, metrics and pipeline layers can all share one spelling of the check
+    without importing across each other. Records written before ``status`` was
+    added omit it entirely, and those were all successful generations — hence
+    ``None`` counting as success.
+    """
+    return record.get("status") in (None, "success")
 
 
 # ---------------------------------------------------------------------------

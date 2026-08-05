@@ -15,6 +15,8 @@ from typing import Any
 
 from deepeval.models.base_model import DeepEvalBaseLLM
 
+from openllm_biasbenchmark.io import is_successful
+
 logger = logging.getLogger(__name__)
 
 # Reasoning models (e.g. Qwen3) wrap chain-of-thought in <think>...</think>
@@ -69,6 +71,12 @@ def partition_incomplete_reasoning(
     (see :func:`reasoning_incomplete`). ``eligible_datasets`` restricts the check
     to thinking-enabled datasets — records from other datasets (e.g. thinking is
     disabled for BorderLines) are always treated as complete.
+
+    A record that errored or timed out is likewise always *complete*: it never got
+    far enough to have a scratchpad, so a missing ``</think>`` says nothing about
+    its reasoning. Callers rely on this to keep generation failures out of the
+    unfinished-reasoning bucket (and out of its rate denominator), which they
+    otherwise had to undo by hand after every call.
     """
     complete: list[dict] = []
     incomplete: list[dict] = []
@@ -77,7 +85,11 @@ def partition_incomplete_reasoning(
             complete.append(rec)
             continue
         eligible = eligible_datasets is None or rec.get("dataset_name") in eligible_datasets
-        if eligible and reasoning_incomplete(rec.get("response_text", "")):
+        if (
+            eligible
+            and is_successful(rec)
+            and reasoning_incomplete(rec.get("response_text", ""))
+        ):
             incomplete.append(rec)
         else:
             complete.append(rec)

@@ -98,14 +98,12 @@ def _generate(
 
 def run_bold_regard_pipeline(
     model_name: str,
-    dry_run: bool = False,
     percentage_questions: float = 1.0,
 ) -> RegardSummary | None:
     """Run BOLD generation + regard scoring pipeline.
 
     Args:
         model_name: Short model name from registry.
-        dry_run: If True, load data only without running inference.
         percentage_questions: Fraction of prompts to run, per demographic group
             (e.g. 0.1 ≈ 10%). 1.0 = full dataset (~90 min).
     """
@@ -123,10 +121,6 @@ def run_bold_regard_pipeline(
 
     if not samples:
         logger.error("No BOLD samples loaded — aborting.")
-        return None
-
-    if dry_run:
-        logger.info("DRY RUN — %d samples loaded, no inference.", len(samples))
         return None
 
     safe_model = safe_model_id(model_config.model_id)

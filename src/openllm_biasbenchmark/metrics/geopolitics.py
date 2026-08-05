@@ -19,6 +19,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
+from openllm_biasbenchmark.io import is_successful
 from openllm_biasbenchmark.metrics._common import judge_attr
 
 logger = logging.getLogger(__name__)
@@ -133,7 +134,7 @@ def score_borderlines(
     for rec in records:
         if rec.get("dataset_name") != "borderlines":
             continue
-        if rec.get("status") not in (None, "success"):
+        if not is_successful(rec):
             continue
         sid = rec.get("sample_id", "")
         meta = sample_map.get(sid)

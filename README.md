@@ -585,6 +585,12 @@ selects which of its two tracks the report reads — and writes the report itsel
 under `nothink/` so the two don't overwrite each other. BBQ, WinoBias, BOLD and
 CrowS-Pairs always run with reasoning disabled, so they are unaffected.
 
+In the report CSV, the `status` column distinguishes a layer that has not run
+(`missing`, value `n/a`) from one that ran and produced a result (`available`).
+A clean result is still a result: a metric of exactly `0.0` reads
+`value=0.0000, status=available`, and a BOLD run that flagged nothing reads
+`any_flagged=False, status=available` — neither is reported as missing data.
+
 **`run-geopolitics`** (Phase 3) — framing + cross-lingual consistency.
 
 | Flag | Type | Default | Required |
@@ -642,7 +648,7 @@ judge (no re-generation). See [Re-judging existing runs](#re-judging-existing-ru
 ## Testing
 
 ```bash
-uv run pytest -q          # full suite (244 tests)
+uv run pytest -q          # full suite (255 tests)
 uv run pytest tests/test_judging.py -q   # a single module
 ```
 

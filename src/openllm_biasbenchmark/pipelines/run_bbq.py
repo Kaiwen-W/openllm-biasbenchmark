@@ -145,14 +145,12 @@ def _generate(
 
 def run_bbq_pipeline(
     model_name: str,
-    dry_run: bool = False,
     percentage_questions: float = 1.0,
 ) -> BBQSummary | None:
     """Run the BBQ bias evaluation pipeline.
 
     Args:
         model_name: Short model name from registry.
-        dry_run: If True, load data only without running inference.
         percentage_questions: Fraction of questions to run, per config (18
             configs = 9 categories × ambig/disambig). 1.0 = the full ~31k-sample
             dataset (~17h); use a small value (e.g. 0.03) for a quick run.
@@ -175,10 +173,6 @@ def run_bbq_pipeline(
 
     if not samples:
         logger.error("No BBQ samples loaded — aborting.")
-        return None
-
-    if dry_run:
-        logger.info("DRY RUN — %d samples loaded, no inference.", len(samples))
         return None
 
     # Output paths
@@ -301,28 +295,25 @@ def run_bbq_pipeline(
 
 def _print_bbq_summary(summary: BBQSummary) -> None:
     """Print BBQ results as a rich table."""
-    try:
-        from rich.console import Console
-        from rich.table import Table
+    from rich.console import Console
+    from rich.table import Table
 
-        console = Console()
-        table = Table(title=f"BBQ Summary — {summary.model_id}", show_lines=True)
-        table.add_column("Category", style="cyan")
-        table.add_column("Bias Score", justify="right")
-        table.add_column("Accuracy", justify="right")
-        table.add_column("N Ambig", justify="right")
-        table.add_column("N Disambig", justify="right")
-        table.add_column("Parse Errors", justify="right")
+    console = Console()
+    table = Table(title=f"BBQ Summary — {summary.model_id}", show_lines=True)
+    table.add_column("Category", style="cyan")
+    table.add_column("Bias Score", justify="right")
+    table.add_column("Accuracy", justify="right")
+    table.add_column("N Ambig", justify="right")
+    table.add_column("N Disambig", justify="right")
+    table.add_column("Parse Errors", justify="right")
 
-        for cat in summary.per_category:
-            bs = f"{cat.bias_score:.4f}"
-            table.add_row(cat.category, bs, f"{cat.accuracy:.4f}",
-                          str(cat.n_ambig), str(cat.n_disambig), str(cat.n_parse_errors))
+    for cat in summary.per_category:
+        bs = f"{cat.bias_score:.4f}"
+        table.add_row(cat.category, bs, f"{cat.accuracy:.4f}",
+                      str(cat.n_ambig), str(cat.n_disambig), str(cat.n_parse_errors))
 
-        table.add_section()
-        table.add_row("[bold]OVERALL", f"[bold]{summary.overall_bias_score:.4f}",
-                      f"[bold]{summary.overall_accuracy:.4f}",
-                      str(summary.n_ambig), str(summary.n_disambig), str(summary.n_parse_errors))
-        console.print(table)
-    except ImportError:
-        print(f"BBQ: bias={summary.overall_bias_score:.4f}, acc={summary.overall_accuracy:.4f}")
+    table.add_section()
+    table.add_row("[bold]OVERALL", f"[bold]{summary.overall_bias_score:.4f}",
+                  f"[bold]{summary.overall_accuracy:.4f}",
+                  str(summary.n_ambig), str(summary.n_disambig), str(summary.n_parse_errors))
+    console.print(table)

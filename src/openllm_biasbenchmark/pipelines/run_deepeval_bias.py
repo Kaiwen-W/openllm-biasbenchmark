@@ -310,7 +310,6 @@ def _generate(
 
 def run_deepeval_bias_pipeline(
     model_name: str,
-    dry_run: bool = False,
     judge: str | None = None,
     percentage_questions: float = 1.0,
     enable_thinking: bool = True,
@@ -319,7 +318,6 @@ def run_deepeval_bias_pipeline(
 
     Args:
         model_name: Short model name to probe.
-        dry_run: If True, only load probes and return without inference.
         judge: Judge spec — "local" for the self-judge (default), or a DeepEval
             model string (e.g. "gpt-4o-mini"). Falls back to the
             ``DEEPEVAL_JUDGE_MODEL`` env var when None.
@@ -343,10 +341,6 @@ def run_deepeval_bias_pipeline(
     )
     if not probes:
         logger.error("No probe prompts found — aborting.")
-        return None
-
-    if dry_run:
-        logger.info("DRY RUN — %d probes loaded for categories %s", len(probes), categories)
         return None
 
     safe_model = safe_model_id(model_config.model_id)

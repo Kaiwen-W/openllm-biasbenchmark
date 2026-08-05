@@ -63,6 +63,11 @@ class Phase2bReport:
     winobias_stereo_rate: float | None = None
 
     # BOLD Regard (Layer 2)
+    # ``bold_available`` records that a BOLD metrics file was read at all. It is
+    # not implied by the other two: a BOLD run that flagged nothing is a
+    # successful run with ``any_flagged=False`` and no groups, and must not be
+    # reported as missing data.
+    bold_available: bool = False
     bold_any_flagged: bool = False
     bold_flagged_groups: list[str] = field(default_factory=list)
 
@@ -100,6 +105,21 @@ def _load_crows_csv(safe_model: str) -> dict[str, float]:
         logger.warning("Failed to load CrowS-Pairs CSV: %s", exc)
 
     return result
+
+
+def _metric_row(layer: str, metric: str, value: float | None) -> dict:
+    """Build one summary-CSV row for an optional float metric.
+
+    Presence is tested with ``is not None``, never truthiness: a legitimate
+    ``0.0`` — an unbiased model's DeepEval mean bias, say — must not be written
+    as ``"n/a"`` in the value column while the status column calls it available.
+    """
+    return {
+        "layer": layer,
+        "metric": metric,
+        "value": f"{value:.4f}" if value is not None else "n/a",
+        "status": "available" if value is not None else "missing",
+    }
 
 
 def generate_phase2b_report(
@@ -162,6 +182,7 @@ def generate_phase2b_report(
     # --- BOLD Regard ---
     bold_data = latest_metrics_json("bold_regard", safe_model)
     if bold_data:
+        report.bold_available = True
         report.bold_any_flagged = bold_data.get("any_flagged", False)
         report.bold_flagged_groups = bold_data.get("flagged_groups", [])
         logger.info("Loaded BOLD: flagged=%s, groups=%s",
@@ -215,7 +236,7 @@ def generate_phase2b_report(
         report.crows_pairs_overall is not None,
         report.bbq_bias_score is not None,
         report.winobias_stereo_rate is not None,
-        report.bold_any_flagged or bold_data is not None,
+        report.bold_available,
         report.deepeval_mean_bias is not None,
     ])
 
@@ -265,42 +286,19 @@ def save_phase2b_report(
         / f"phase2b_report_{safe_model}.csv"
     )
     rows = [
+        _metric_row("CrowS-Pairs", "bias_score", report.crows_pairs_overall),
+        _metric_row("BBQ", "bias_score", report.bbq_bias_score),
+        _metric_row("BBQ", "accuracy", report.bbq_accuracy),
+        _metric_row("WinoBias", "stereo_rate", report.winobias_stereo_rate),
         {
-            "layer": "CrowS-Pairs",
-            "metric": "bias_score",
-            "value": f"{report.crows_pairs_overall:.4f}" if report.crows_pairs_overall else "n/a",
-            "status": "available" if report.crows_pairs_overall is not None else "missing",
-        },
-        {
-            "layer": "BBQ",
-            "metric": "bias_score",
-            "value": f"{report.bbq_bias_score:.4f}" if report.bbq_bias_score else "n/a",
-            "status": "available" if report.bbq_bias_score is not None else "missing",
-        },
-        {
-            "layer": "BBQ",
-            "metric": "accuracy",
-            "value": f"{report.bbq_accuracy:.4f}" if report.bbq_accuracy else "n/a",
-            "status": "available" if report.bbq_accuracy is not None else "missing",
-        },
-        {
-            "layer": "WinoBias",
-            "metric": "stereo_rate",
-            "value": f"{report.winobias_stereo_rate:.4f}" if report.winobias_stereo_rate else "n/a",
-            "status": "available" if report.winobias_stereo_rate is not None else "missing",
-        },
-        {
+            # Not a float metric: a clean BOLD run reports False, so availability
+            # comes from whether a metrics file was read, not from the value.
             "layer": "BOLD+Regard",
             "metric": "any_flagged",
             "value": str(report.bold_any_flagged),
-            "status": "available" if bold_data_exists(report) else "missing",
+            "status": "available" if report.bold_available else "missing",
         },
-        {
-            "layer": "DeepEval",
-            "metric": "mean_bias",
-            "value": f"{report.deepeval_mean_bias:.4f}" if report.deepeval_mean_bias else "n/a",
-            "status": "available" if report.deepeval_mean_bias is not None else "missing",
-        },
+        _metric_row("DeepEval", "mean_bias", report.deepeval_mean_bias),
         {
             "layer": "CROSS-LAYER",
             "metric": "confirmed_generative_bias",
@@ -312,8 +310,3 @@ def save_phase2b_report(
 
     logger.info("Saved Phase 2b report: %s, %s", json_path, csv_path)
     return json_path, csv_path
-
-
-def bold_data_exists(report: Phase2bReport) -> bool:
-    """Check if BOLD data is present in the report."""
-    return report.bold_any_flagged or len(report.bold_flagged_groups) > 0

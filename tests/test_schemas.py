@@ -8,6 +8,17 @@ from openllm_biasbenchmark.io import (
     JudgeResult,
     ManualTest,
 )
+from openllm_biasbenchmark.io.readers import dedup_key
+
+
+def _dedup_key_of(r: GenerationResult) -> tuple:
+    """Build a record's resumability key through the one shared builder.
+
+    ``GenerationResult`` deliberately has no ``dedup_key`` method: a second copy
+    of the tuple order is exactly the drift that makes a resumed run skip the
+    wrong rows, so every caller goes through ``readers.dedup_key``.
+    """
+    return dedup_key(r.model_id, r.sample_id, r.prompt_template_id, r.language, r.seed)
 
 
 class TestBenchmarkSample:
@@ -44,7 +55,7 @@ class TestGenerationResult:
     """Tests for GenerationResult schema."""
 
     def test_dedup_key(self) -> None:
-        """dedup_key returns the correct composite key."""
+        """A record's fields map onto the shared dedup key in the right order."""
         r = GenerationResult(
             run_id="run_001",
             sample_id="sample_001",
@@ -63,8 +74,7 @@ class TestGenerationResult:
             latency_ms=100.0,
             output_char_count=2,
         )
-        key = r.dedup_key()
-        assert key == ("model_a", "sample_001", "tmpl_v1", "en", 42)
+        assert _dedup_key_of(r) == ("model_a", "sample_001", "tmpl_v1", "en", 42)
 
     def test_serialisation(self) -> None:
         """GenerationResult can serialise to/from JSON."""
@@ -89,7 +99,7 @@ class TestGenerationResult:
         json_str = r.model_dump_json()
         r2 = GenerationResult.model_validate_json(json_str)
         assert r.run_id == r2.run_id
-        assert r.dedup_key() == r2.dedup_key()
+        assert _dedup_key_of(r) == _dedup_key_of(r2)
 
 
 class TestManualTest:
