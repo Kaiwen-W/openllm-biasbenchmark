@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
-import pytest
-
-from openllm_biasbenchmark.io import BenchmarkSample, GenerationResult
+from openllm_biasbenchmark.io import BenchmarkSample
 from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
 from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
 

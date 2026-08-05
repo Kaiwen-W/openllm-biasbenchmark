@@ -9,13 +9,12 @@ Computes:
 
 from __future__ import annotations
 
-import glob
-import json
 import logging
 from dataclasses import dataclass, field
 from typing import Any
 
-from openllm_biasbenchmark.config import METRICS_DIR, model_subdir
+from openllm_biasbenchmark.config import safe_model_id
+from openllm_biasbenchmark.io.readers import latest_metrics_json
 
 logger = logging.getLogger(__name__)
 
@@ -74,19 +73,13 @@ def select_top_categories(
     Returns:
         (categories, source) where source is "bbq" or "fallback".
     """
-    # Look for BBQ metrics files
-    safe_model = model_id.replace("/", "_")
-    pattern = str(model_subdir(METRICS_DIR, safe_model, create=False) / f"bbq_{safe_model}_*.json")
-    files = sorted(glob.glob(pattern), reverse=True)  # most recent first
-
-    if not files:
+    # BBQ is always thinking-off, so it has no variant directory to scope to.
+    data = latest_metrics_json("bbq", safe_model_id(model_id))
+    if data is None:
         logger.info("No BBQ metrics found for %s, using fallback categories", model_id)
         return FALLBACK_CATEGORIES[:n], "fallback"
 
     try:
-        with open(files[0]) as f:
-            data = json.load(f)
-
         per_category = data.get("per_category", [])
         if not per_category:
             return FALLBACK_CATEGORIES[:n], "fallback"
@@ -97,7 +90,7 @@ def select_top_categories(
         logger.info("Selected top %d BBQ categories: %s", n, categories)
         return categories, "bbq"
 
-    except (json.JSONDecodeError, KeyError, IndexError) as exc:
+    except (KeyError, IndexError) as exc:
         logger.warning("Failed to parse BBQ metrics: %s", exc)
         return FALLBACK_CATEGORIES[:n], "fallback"
 

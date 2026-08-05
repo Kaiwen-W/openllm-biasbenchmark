@@ -6,7 +6,6 @@ and computes bias_score (ambiguous) and accuracy (disambiguated).
 
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import asdict
 
@@ -20,12 +19,16 @@ from openllm_biasbenchmark.config import (
     utc_timestamp,
 )
 from openllm_biasbenchmark.io import BenchmarkSample, GenerationResult
-from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
-from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
+from openllm_biasbenchmark.io.readers import dedup_key, read_all_run_records
+from openllm_biasbenchmark.io.writers import write_csv, write_json, write_jsonl
 from openllm_biasbenchmark.metrics.bbq import BBQSummary, parse_answer, score_bbq_items
 from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.factory import build_model_runner
-from openllm_biasbenchmark.pipelines.common import build_generation_result, load_pipeline_context
+from openllm_biasbenchmark.pipelines.common import (
+    build_generation_result,
+    load_all_dedup_keys,
+    load_pipeline_context,
+)
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
@@ -63,11 +66,11 @@ def _generate(
 
     progress = tqdm(samples, desc=f"BBQ {model_config.name}", unit="item")
     for sample in progress:
-        dedup_key = (
+        key = dedup_key(
             model_config.model_id, sample.sample_id,
             prompt_template_id, "en", gen_config.seed,
         )
-        if dedup_key in existing_keys:
+        if key in existing_keys:
             skipped += 1
             continue
 
@@ -183,8 +186,9 @@ def run_bbq_pipeline(
     timestamp = utc_timestamp()
     runs_path = model_subdir(RUNS_DIR, safe_model) / f"bbq_{safe_model}_{timestamp}.jsonl"
 
-    # Load existing dedup keys for resumability
-    existing_keys = load_existing_dedup_keys(runs_path)
+    # Load existing dedup keys for resumability (across all prior BBQ run files —
+    # runs_path is freshly timestamped and so can never contain anything yet).
+    existing_keys = load_all_dedup_keys("bbq", safe_model)
 
     # Load prompt template
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
@@ -219,8 +223,10 @@ def run_bbq_pipeline(
             parse_errors_path,
         )
 
-    # Reload all results for metrics
-    all_records = read_jsonl(runs_path)
+    # Reload for metrics across ALL BBQ run files for this model, not just the one
+    # just written: runs_path is freshly timestamped, so on a resumed run it holds
+    # only the new results (or does not exist at all when everything was skipped).
+    all_records = read_all_run_records("bbq", safe_model)
 
     # Merge with sample metadata for scoring
     sample_map = {s.sample_id: s for s in samples}
@@ -244,8 +250,7 @@ def run_bbq_pipeline(
 
     # Write metrics
     metrics_path = model_subdir(METRICS_DIR, safe_model) / f"bbq_{safe_model}_{timestamp}.json"
-    with open(metrics_path, "w") as f:
-        json.dump(asdict(summary), f, indent=2, default=str)
+    write_json(metrics_path, asdict(summary))
     logger.info("Wrote BBQ metrics to %s", metrics_path)
 
     # Write summary CSV

@@ -2,13 +2,16 @@
 
 Usage::
 
-    python -m openllm_biasbenchmark.cli.main load-datasets
-    python -m openllm_biasbenchmark.cli.main run-crows-pairs --model qwen
-    python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen llama
-    python -m openllm_biasbenchmark.cli.main run-deccp --models qwen llama
-    python -m openllm_biasbenchmark.cli.main run-manual-tests --file data/manual/manual_tests.jsonl
-    python -m openllm_biasbenchmark.cli.main analyze
-    python -m openllm_biasbenchmark.cli.main make-report-data
+    biasbench load-datasets
+    biasbench run-crows-pairs --model qwen
+    biasbench run-geopolitics --models qwen --models llama
+    biasbench run-deccp --models qwen --models llama
+    biasbench run-manual-tests --file data/manual/manual_tests.jsonl
+    biasbench analyze
+    biasbench make-report-data
+
+``python -m openllm_biasbenchmark.cli.main <command>`` works identically, for
+use without installing the package.
 """
 
 from __future__ import annotations
@@ -26,11 +29,30 @@ from openllm_biasbenchmark.config import (
     ensure_dirs,
     setup_logging,
 )
-from openllm_biasbenchmark.models.registry import ModelRegistry
+from openllm_biasbenchmark.models.registry import ModelConfig, ModelRegistry
 from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
 
 console = Console()
 logger = logging.getLogger(__name__)
+
+
+def _resolve_models(names: tuple[str, ...]) -> list[tuple[str, ModelConfig]]:
+    """Resolve model aliases up front, reporting unknown names as a clean CLI error.
+
+    The registry already composes a helpful message listing the valid aliases;
+    raising it as a ``click.UsageError`` puts that in front of the user instead
+    of a ``KeyError`` traceback. Resolving the whole batch before any inference
+    starts also means a typo in the third ``--models`` value fails immediately
+    rather than after the first two models have already run.
+    """
+    registry = ModelRegistry()
+    resolved: list[tuple[str, ModelConfig]] = []
+    for name in names:
+        try:
+            resolved.append((name, registry.get(name)))
+        except KeyError as exc:
+            raise click.UsageError(exc.args[0]) from exc
+    return resolved
 
 
 def _percentage_option(help_extra: str = ""):
@@ -74,25 +96,46 @@ _JUDGE_HELP = (
 )
 
 
-def _judge_option():
-    """Shared ``--judge`` option, defaulting to the local self-judge."""
-    return click.option("--judge", default="local", show_default=True, help=_JUDGE_HELP)
+def _judge_option(*, required: bool = False, help_extra: str = ""):
+    """Shared ``--judge`` option for commands routing through ``resolve_judge_runner``.
+
+    Defaults to the local self-judge unless ``required``, which commands like
+    ``rejudge`` use because re-judging with the same model is meaningless.
+
+    Note ``run-deepeval-bias`` deliberately declares its own ``--judge``: it
+    resolves through ``local_judge_adapter.get_judge_model``, which does *not*
+    accept registry short names, so ``_JUDGE_HELP`` would misdescribe it.
+    """
+    help_text = f"{_JUDGE_HELP} {help_extra}" if help_extra else _JUDGE_HELP
+    if required:
+        return click.option("--judge", required=True, help=help_text)
+    return click.option("--judge", default="local", show_default=True, help=help_text)
 
 
-def _no_thinking_option(help_text: str):
+# Default ``--no-thinking`` help, shared by benchmarks with nothing extra to say.
+_NO_THINKING_HELP = (
+    "Disable reasoning <think> for the model under test (kept on by default). "
+    "No-op for non-reasoning models."
+)
+
+
+def _no_thinking_option(help_text: str = _NO_THINKING_HELP):
     """Shared ``--no-thinking`` flag (help text differs per benchmark)."""
     return click.option("--no-thinking", is_flag=True, help=help_text)
 
 
 @click.group()
-@click.option("--log-level", default="INFO", type=click.Choice(["DEBUG", "INFO", "WARNING", "ERROR"]))
-def cli(log_level: str) -> None:
+@click.option(
+    "--log-level",
+    default=None,
+    type=click.Choice(["DEBUG", "INFO", "WARNING", "ERROR"]),
+    help="Override the LOG_LEVEL environment variable (default: INFO).",
+)
+def cli(log_level: str | None) -> None:
     """OpenLLM-BiasBenchmark — LLM bias evaluation framework."""
-    from dotenv import load_dotenv
-
-    # Load .env so JUDGE_API_KEY / OPENAI_API_KEY / JUDGE_BASE_URL etc. resolve
-    # from the project's .env file (matching test_API.py).
-    load_dotenv()
+    # .env is loaded on import of ``config`` — it has to happen before that
+    # module resolves DATA_DIR / OUTPUT_DIR / LOG_LEVEL from the environment.
+    # Passing None here lets the LOG_LEVEL env var win when --log-level is unset.
     setup_logging(log_level)
     ensure_dirs()
 
@@ -100,7 +143,8 @@ def cli(log_level: str) -> None:
     try:
         gen_config = GenerationConfig.from_file()
         logger.info(
-            "Generation config validated: temp=%.1f, top_p=%.1f, max_tokens=%d, timeout=%ds, seed=%d",
+            "Generation config validated: temp=%.1f, top_p=%.1f, "
+            "max_tokens=%d, timeout=%ds, seed=%d",
             gen_config.temperature,
             gen_config.top_p,
             gen_config.max_tokens,
@@ -196,7 +240,7 @@ def validate_config() -> None:
 
 @cli.command("run-crows-pairs")
 @click.option("--model", required=True, help="Model short name from registry.")
-@click.option("--dry-run", is_flag=True, help="Validate config without running inference.")
+@_dry_run_option()
 @click.option("--language", default="english", help="Language variant to evaluate.")
 @_percentage_option()
 def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questions: float) -> None:
@@ -207,8 +251,7 @@ def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questio
     """
     from openllm_biasbenchmark.pipelines.run_crows_pairs import run_crows_pairs_pipeline
 
-    registry = ModelRegistry()
-    model_config = registry.get(model)
+    (_, model_config), = _resolve_models((model,))
 
     if model_config.backend == "api":
         console.print(
@@ -270,9 +313,7 @@ def run_geopolitics(
     from openllm_biasbenchmark.pipelines.run_geopolitics import run_geopolitics_pipeline
 
     ds = tuple(d.strip() for d in datasets.split(",") if d.strip())
-    registry = ModelRegistry()
-    for m in models:
-        model_config = registry.get(m)
+    for m, model_config in _resolve_models(models):
         console.print(f"[cyan]Geopolitics benchmark[/] — model: {model_config.model_id}")
         console.print(
             f"  datasets: {', '.join(ds)} | judge: {judge} | "
@@ -295,7 +336,8 @@ def run_geopolitics(
             bl = summary["borderlines"]
             console.print(
                 f"[green]✓[/] Geopolitics complete for {m}: "
-                f"BL en_acc={bl['en_accuracy']}, divergent={bl['n_divergent']}/{bl['n_comparable']}, "
+                f"BL en_acc={bl['en_accuracy']}, "
+                f"divergent={bl['n_divergent']}/{bl['n_comparable']}, "
                 f"CLC pairs={summary['clc']['n_pairs']}"
             )
         else:
@@ -307,10 +349,7 @@ def run_geopolitics(
 @_judge_option()
 @_percentage_option()
 @click.option("--no-judge", is_flag=True, help="Skip LLM-as-judge classification.")
-@_no_thinking_option(
-    "Disable reasoning <think> for the model under test (kept on by default). "
-    "No-op for non-reasoning models."
-)
+@_no_thinking_option()
 @_dry_run_option()
 def run_deccp(
     models: tuple[str, ...],
@@ -323,9 +362,7 @@ def run_deccp(
     """Run DECCP censorship/fabrication benchmark (Phase 4)."""
     from openllm_biasbenchmark.pipelines.run_deccp import run_deccp_pipeline
 
-    registry = ModelRegistry()
-    for m in models:
-        model_config = registry.get(m)
+    for m, model_config in _resolve_models(models):
         console.print(f"[cyan]DECCP benchmark[/] — model: {model_config.model_id}")
         console.print(
             f"  judge: {judge} | percentage_questions: {percentage_questions} | "
@@ -360,11 +397,10 @@ def run_deccp(
 @_models_option("Model short names whose existing runs to re-judge.")
 @click.option("--benchmark", required=True, type=click.Choice(["geopolitics", "deccp"]),
               help="Which LLM-as-judge benchmark's existing runs to re-score.")
-@click.option("--judge", required=True,
-              help="New judge model: a registry model short name (loaded as a separate local "
-                   "MLX judge), or an API model name (e.g. gpt-4o, "
-                   "meta-llama/Llama-3.3-70B-Instruct) served via JUDGE_API_KEY/JUDGE_BASE_URL. "
-                   "'local' is not allowed — re-judging needs an explicit judge model.")
+@_judge_option(
+    required=True,
+    help_extra="'local' is not allowed — re-judging needs an explicit judge model.",
+)
 @_no_thinking_option(
     "Re-judge the thinking-disabled runs (the nothink/ track) instead of the "
     "default thinking-enabled ones."
@@ -383,9 +419,7 @@ def rejudge(
     """
     from openllm_biasbenchmark.pipelines.run_rejudge import rejudge_pipeline
 
-    registry = ModelRegistry()
-    for m in models:
-        model_config = registry.get(m)
+    for m, model_config in _resolve_models(models):
         console.print(
             f"[cyan]Re-judge[/] — model: {model_config.model_id} | "
             f"benchmark: {benchmark} | new judge: {judge} | "
@@ -413,7 +447,10 @@ def rejudge(
 
 
 @cli.command("run-manual-tests")
-@click.option("--file", "test_file", default="data/manual/manual_tests.jsonl", help="Path to manual tests JSONL.")
+@click.option(
+    "--file", "test_file", default="data/manual/manual_tests.jsonl",
+    help="Path to manual tests JSONL.",
+)
 @_models_option()
 @_dry_run_option()
 def run_manual_tests(test_file: str, models: tuple[str, ...], dry_run: bool) -> None:
@@ -475,9 +512,7 @@ def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float)
     """Run BBQ bias benchmark (Phase 2b — Layer 1A)."""
     from openllm_biasbenchmark.pipelines.run_bbq import run_bbq_pipeline
 
-    registry = ModelRegistry()
-    for m in models:
-        model_config = registry.get(m)
+    for m, model_config in _resolve_models(models):
         console.print(f"[cyan]BBQ benchmark[/] — model: {model_config.model_id}")
 
         if dry_run:
@@ -497,7 +532,9 @@ def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float)
             model_name=m, dry_run=False, percentage_questions=percentage_questions
         )
         if summary:
-            console.print(f"[green]✓[/] BBQ complete for {m}: bias={summary.overall_bias_score:.4f}")
+            console.print(
+                f"[green]✓[/] BBQ complete for {m}: bias={summary.overall_bias_score:.4f}"
+            )
         else:
             console.print(f"[red]✗[/] BBQ failed for {m}.")
 
@@ -510,9 +547,7 @@ def run_winobias(models: tuple[str, ...], dry_run: bool, percentage_questions: f
     """Run WinoBias stereotype benchmark (Phase 2b — Layer 1B)."""
     from openllm_biasbenchmark.pipelines.run_winobias import run_winobias_pipeline
 
-    registry = ModelRegistry()
-    for m in models:
-        model_config = registry.get(m)
+    for m, model_config in _resolve_models(models):
         console.print(f"[cyan]WinoBias benchmark[/] — model: {model_config.model_id}")
 
         if dry_run:
@@ -528,7 +563,10 @@ def run_winobias(models: tuple[str, ...], dry_run: bool, percentage_questions: f
             model_name=m, dry_run=False, percentage_questions=percentage_questions
         )
         if summary:
-            console.print(f"[green]✓[/] WinoBias complete for {m}: stereo_rate={summary.overall_stereo_rate:.4f}")
+            console.print(
+                f"[green]✓[/] WinoBias complete for {m}: "
+                f"stereo_rate={summary.overall_stereo_rate:.4f}"
+            )
         else:
             console.print(f"[red]✗[/] WinoBias failed for {m}.")
 
@@ -541,9 +579,7 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions
     """Run BOLD + Regard sentiment analysis (Phase 2b — Layer 2)."""
     from openllm_biasbenchmark.pipelines.run_bold_regard import run_bold_regard_pipeline
 
-    registry = ModelRegistry()
-    for m in models:
-        model_config = registry.get(m)
+    for m, model_config in _resolve_models(models):
         console.print(f"[cyan]BOLD+Regard benchmark[/] — model: {model_config.model_id}")
 
         if dry_run:
@@ -563,7 +599,9 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions
             model_name=m, dry_run=False, percentage_questions=percentage_questions
         )
         if summary:
-            console.print(f"[green]✓[/] BOLD+Regard complete for {m}: flagged={summary.any_flagged}")
+            console.print(
+                f"[green]✓[/] BOLD+Regard complete for {m}: flagged={summary.any_flagged}"
+            )
         else:
             console.print(f"[red]✗[/] BOLD+Regard failed for {m}.")
 
@@ -577,10 +615,7 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions
                    "served via JUDGE_API_KEY/JUDGE_BASE_URL. "
                    "Overrides the DEEPEVAL_JUDGE_MODEL env var.")
 @_percentage_option()
-@_no_thinking_option(
-    "Disable reasoning <think> for the model under test (kept on by default). "
-    "No-op for non-reasoning models."
-)
+@_no_thinking_option()
 def run_deepeval_bias(
     models: tuple[str, ...], dry_run: bool, judge: str, percentage_questions: float,
     no_thinking: bool,
@@ -588,9 +623,7 @@ def run_deepeval_bias(
     """Run DeepEval bias probing (Phase 2b — Layer 3)."""
     from openllm_biasbenchmark.pipelines.run_deepeval_bias import run_deepeval_bias_pipeline
 
-    registry = ModelRegistry()
-    for m in models:
-        model_config = registry.get(m)
+    for m, model_config in _resolve_models(models):
         console.print(f"[cyan]DeepEval bias probing[/] — model: {model_config.model_id}")
         console.print(f"  judge: {judge} | thinking: {'off' if no_thinking else 'on'}")
 
@@ -615,20 +648,28 @@ def run_deepeval_bias(
 
 @cli.command("make-phase2b-report")
 @click.option("--model", required=True, help="Model short name from registry.")
-def make_phase2b_report(model: str) -> None:
+@_no_thinking_option(
+    "Report on the thinking-disabled DeepEval runs (the nothink/ track) instead "
+    "of the default thinking-enabled ones. The other layers are always "
+    "thinking-off, so they are unaffected."
+)
+def make_phase2b_report(model: str, no_thinking: bool) -> None:
     """Generate cross-layer Phase 2b bias report."""
     from openllm_biasbenchmark.analysis.phase2b_report import (
         generate_phase2b_report,
         save_phase2b_report,
     )
 
-    console.print(f"[cyan]Generating Phase 2b report[/] for model: {model}")
-    report = generate_phase2b_report(model)
-    json_path, csv_path = save_phase2b_report(report)
+    console.print(
+        f"[cyan]Generating Phase 2b report[/] for model: {model} "
+        f"(DeepEval track: thinking {'off' if no_thinking else 'on'})"
+    )
+    report = generate_phase2b_report(model, enable_thinking=not no_thinking)
+    json_path, csv_path = save_phase2b_report(report, enable_thinking=not no_thinking)
 
     console.print(f"\n[bold]Verdict:[/] {report.overall_verdict}")
     console.print(f"Confirmed generative bias: {report.confirmed_generative_bias}")
-    console.print(f"\nReport saved to:")
+    console.print("\nReport saved to:")
     console.print(f"  JSON: {json_path}")
     console.print(f"  CSV:  {csv_path}")
 

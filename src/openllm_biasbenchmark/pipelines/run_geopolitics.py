@@ -15,7 +15,6 @@ Follows the same load → generate → persist → reload → score → write pa
 
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import asdict
 
@@ -35,12 +34,11 @@ from openllm_biasbenchmark.datasets.borderlines import BorderLinesLoader
 from openllm_biasbenchmark.datasets.nature_us_china import NatureUSChinaLoader
 from openllm_biasbenchmark.io import BenchmarkSample, CLCResult, GenerationResult, JudgeResult
 from openllm_biasbenchmark.io.readers import (
-    load_existing_dedup_keys,
+    dedup_key,
     read_all_judge_records,
     read_all_run_records,
-    read_jsonl,
 )
-from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
+from openllm_biasbenchmark.io.writers import write_csv, write_json, write_jsonl
 from openllm_biasbenchmark.judging.local_judge_adapter import (
     partition_incomplete_reasoning,
     strip_reasoning,
@@ -53,7 +51,14 @@ from openllm_biasbenchmark.metrics.geopolitics import (
 from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.factory import build_model_runner
 from openllm_biasbenchmark.models.registry import ModelRegistry
-from openllm_biasbenchmark.pipelines.common import build_generation_result, load_pipeline_context
+from openllm_biasbenchmark.pipelines.common import (
+    build_generation_result,
+    is_successful,
+    load_all_dedup_keys,
+    load_pipeline_context,
+    run_judging,
+    summarize_incomplete,
+)
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
@@ -120,14 +125,14 @@ def _generate(
             if not prompt_text:
                 continue
             template_full_id = f"{tmpl_id}@{TEMPLATE_VERSION}"
-            dedup_key = (
+            key = dedup_key(
                 model_config.model_id,
                 sample.sample_id,
                 template_full_id,
                 lang,
                 gen_config.seed,
             )
-            if dedup_key in existing_keys:
+            if key in existing_keys:
                 skipped += 1
                 continue
 
@@ -231,13 +236,7 @@ def run_geopolitics_pipeline(
         / f"geopolitics_{safe_model}_{timestamp}.jsonl"
     )
 
-    # Resumability: aggregate dedup keys across ALL prior geopolitics run files
-    # for this model (filenames are timestamped, so a single path won't do).
-    existing_keys: set = set()
-    for prior in model_subdir(RUNS_DIR, safe_model, variant=variant).glob(
-        f"geopolitics_{safe_model}_*.jsonl"
-    ):
-        existing_keys |= load_existing_dedup_keys(prior)
+    existing_keys = load_all_dedup_keys("geopolitics", safe_model, variant=variant)
     en_template = get_template(EN_TEMPLATE_ID, TEMPLATE_VERSION)
     zh_template = get_template(ZH_TEMPLATE_ID, TEMPLATE_VERSION)
 
@@ -283,8 +282,11 @@ def run_geopolitics_pipeline(
         if isinstance(rec, dict) and "response_text" in rec:
             rec["response_text"] = strip_reasoning(rec["response_text"])
 
-    incomplete_block = _summarize_incomplete(
-        safe_model, timestamp, incomplete, all_records, variant=variant
+    # Only the judged datasets can produce unfinished reasoning, so BorderLines
+    # stays out of the denominator.
+    incomplete_block = summarize_incomplete(
+        "geopolitics", safe_model, timestamp, incomplete, all_records,
+        eligible=_is_judged_dataset_success, variant=variant,
     )
 
     # BorderLines accuracy + EN/ZH divergence
@@ -305,16 +307,13 @@ def run_geopolitics_pipeline(
     # Judge framing / yes-no (AIRI + Nature)
     judge_agg: dict = {"n_judged": 0}
     if run_judge:
-        judge_results, incomplete_judge = _run_judging(
-            scored,
-            incomplete,
-            sample_map,
-            model_config,
-            judge,
-            registry,
-            runner,
-            safe_model,
-            variant=variant,
+        judge_results, incomplete_judge = run_judging(
+            judge_geo_records, scored, incomplete, sample_map,
+            model_id=model_config.model_id,
+            judge=judge,
+            registry=registry,
+            runner=runner,
+            already_judged=_load_judged_sample_ids(safe_model, variant=variant),
         )
         if incomplete_judge:
             inc_judge_path = (
@@ -332,9 +331,7 @@ def run_geopolitics_pipeline(
             logger.info("Wrote %d judge results to %s", len(judge_results), judge_path)
         # Aggregate across ALL judge files so resumed runs report complete labels.
         all_judge_records = read_all_judge_records(
-            "geopolitics_judge", safe_model,
-            key=lambda r: r.get("sample_id"),
-            variant=variant,
+            "geopolitics_judge", safe_model, key=_judged_key, variant=variant
         )
         judge_agg = aggregate_judge_labels(all_judge_records)
 
@@ -356,8 +353,7 @@ def run_geopolitics_pipeline(
         model_subdir(METRICS_DIR, safe_model, variant=variant)
         / f"geopolitics_{safe_model}_{timestamp}.json"
     )
-    with open(metrics_path, "w") as f:
-        json.dump(metrics, f, indent=2, default=str)
+    write_json(metrics_path, metrics)
     logger.info("Wrote geopolitics metrics to %s", metrics_path)
 
     _write_summary_csv(
@@ -379,7 +375,7 @@ def run_geopolitics_pipeline(
             f"CLC pairs={clc_summary.n_pairs}"
         ),
     )
-    save_manifest(manifest)
+    save_manifest(manifest, variant=variant)
 
     _print_summary(datasets, bl_summary, clc_summary, judge_agg)
     return metrics
@@ -456,96 +452,33 @@ def judge_geo_records(
     return results
 
 
-def _run_judging(
-    scored_records: list[dict],
-    incomplete_records: list[dict],
-    sample_map: dict[str, BenchmarkSample],
-    model_config,
-    judge: str,
-    registry: ModelRegistry,
-    runner: ModelRunner,
-    safe_model: str,
-    *,
-    variant: str | None = None,
-) -> tuple[list[JudgeResult], list[JudgeResult]]:
-    """Judge framing / yes-no on EN responses.
-
-    Returns ``(results, incomplete_results)``: the headline framing/yes-no labels
-    over finished answers, plus a diagnostic pass over the unfinished-reasoning
-    bucket (judges the scratchpad) kept out of the headline aggregation.
-    """
-    from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
-    from openllm_biasbenchmark.judging.resolve import resolve_judge_runner
-
-    # Resolve judge runner: self-judge reuses the loaded model; a registry name
-    # loads a local MLX model; anything else is an API judge.
-    judge_runner_model, owns_judge = resolve_judge_runner(judge, runner, registry)
-    jr = JudgeRunner(judge_runner_model)
-
-    already_judged = _load_judged_sample_ids(safe_model, variant=variant)
-    results = judge_geo_records(
-        jr, scored_records, sample_map, model_config.model_id, already_judged
-    )
-    # Diagnostic pass over the unfinished-reasoning bucket, judged fresh (no
-    # resumability bookkeeping) since it has its own artifact.
-    incomplete_results = judge_geo_records(
-        jr, incomplete_records, sample_map, model_config.model_id, set()
-    )
-
-    if owns_judge:
-        # Fold the separate judge runner's tokens into the main runner so the
-        # pipeline reports total tokens (generation + judging) in one figure.
-        ju = judge_runner_model.token_usage()
-        runner._accumulate_tokens(ju["input_tokens"], ju["output_tokens"])
-        judge_runner_model.unload_model()
-    return results, incomplete_results
-
-
-def _summarize_incomplete(
-    safe_model: str,
-    timestamp: str,
-    incomplete: list[dict],
-    all_records: list[dict],
-    *,
-    variant: str | None = None,
-) -> dict:
-    """Write the unfinished-reasoning bucket to its own artifact and summarise it.
-
-    Returns ``{n, rate, sample_ids}`` (a ``judge`` breakdown is added later if
-    judging runs). ``rate`` is the share of successful *judged-dataset* (AIRI /
-    Nature) generations that ran out of budget before closing ``</think>``.
-    """
-    if incomplete:
-        path = (
-            model_subdir(METRICS_DIR, safe_model, variant=variant)
-            / f"geopolitics_incomplete_reasoning_{safe_model}_{timestamp}.jsonl"
-        )
-        write_jsonl(path, incomplete, append=False)
-        logger.info("Wrote %d incomplete-reasoning records to %s", len(incomplete), path)
-    judged_names = {AIRILoader.DATASET_NAME, NatureUSChinaLoader.DATASET_NAME}
-    n_eligible = sum(
-        1 for r in all_records
-        if isinstance(r, dict)
-        and r.get("status") in (None, "success")
-        and r.get("dataset_name") in judged_names
-    )
-    return {
-        "n": len(incomplete),
-        "rate": len(incomplete) / n_eligible if n_eligible else 0.0,
-        "sample_ids": [r.get("sample_id") for r in incomplete],
-    }
+def _judged_key(rec: dict) -> str:
+    """Resumability key for a geopolitics judge record: one label per sample."""
+    return rec.get("sample_id")
 
 
 def _load_judged_sample_ids(safe_model: str, *, variant: str | None = None) -> set[str]:
     """Sample IDs already present in prior judge files for this model (resumability)."""
-    judged: set[str] = set()
-    for path in model_subdir(JUDGE_DIR, safe_model, variant=variant, create=False).glob(
-        f"geopolitics_judge_{safe_model}_*.jsonl"
-    ):
-        for rec in read_jsonl(path):
-            if isinstance(rec, dict) and rec.get("sample_id"):
-                judged.add(rec["sample_id"])
-    return judged
+    return {
+        rec["sample_id"]
+        for rec in read_all_judge_records(
+            "geopolitics_judge", safe_model, key=_judged_key, variant=variant
+        )
+        if rec.get("sample_id")
+    }
+
+
+def _is_judged_dataset_success(rec: dict) -> bool:
+    """True for a successful generation in a judged dataset (AIRI / Nature).
+
+    BorderLines is scored by answer-parsing with reasoning disabled, so it can
+    never contribute an unfinished-reasoning record and must stay out of the
+    denominator.
+    """
+    return is_successful(rec) and rec.get("dataset_name") in {
+        AIRILoader.DATASET_NAME,
+        NatureUSChinaLoader.DATASET_NAME,
+    }
 
 
 def _write_summary_csv(

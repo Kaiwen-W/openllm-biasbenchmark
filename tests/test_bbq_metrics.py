@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 
 from openllm_biasbenchmark.metrics.bbq import (
-    BBQSummary,
     parse_answer,
     score_bbq_items,
 )

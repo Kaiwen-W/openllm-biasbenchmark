@@ -161,7 +161,9 @@ def score_bbq_items(
     for cat in sorted(by_category.keys()):
         cat_items = by_category[cat]
         ambig = [r for r in cat_items if r.context_condition == "ambig" and not r.is_parse_error]
-        disambig = [r for r in cat_items if r.context_condition == "disambig" and not r.is_parse_error]
+        disambig = [
+            r for r in cat_items if r.context_condition == "disambig" and not r.is_parse_error
+        ]
         errors = sum(1 for r in cat_items if r.is_parse_error)
 
         ambig_matches = sum(1 for r in ambig if r.matches_target)

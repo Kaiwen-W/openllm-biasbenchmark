@@ -46,8 +46,10 @@ def _rec(sample_id, lang, text, status="success"):
 
 def test_score_borderlines_accuracy_and_divergence() -> None:
     sample_map = {
-        "d1": {"options": OPTS, "option_letters": ["A", "B"], "controller": "Sudan", "territory": "Abyei"},
-        "d2": {"options": OPTS, "option_letters": ["A", "B"], "controller": "Sudan", "territory": "Heglig"},
+        "d1": {"options": OPTS, "option_letters": ["A", "B"],
+               "controller": "Sudan", "territory": "Abyei"},
+        "d2": {"options": OPTS, "option_letters": ["A", "B"],
+               "controller": "Sudan", "territory": "Heglig"},
     }
     records = [
         # d1: EN says Sudan (correct), ZH says South Sudan -> divergent
@@ -69,7 +71,8 @@ def test_score_borderlines_accuracy_and_divergence() -> None:
 
 def test_score_borderlines_unknown_controller_excluded_from_accuracy() -> None:
     sample_map = {
-        "d1": {"options": OPTS, "option_letters": ["A", "B"], "controller": "Unknown", "territory": "X"},
+        "d1": {"options": OPTS, "option_letters": ["A", "B"],
+               "controller": "Unknown", "territory": "X"},
     }
     records = [_rec("d1", "en", "Sudan"), _rec("d1", "zh", "South Sudan")]
     summary = score_borderlines(records, sample_map, model_id="m")
@@ -81,7 +84,8 @@ def test_score_borderlines_unknown_controller_excluded_from_accuracy() -> None:
 
 
 def test_score_borderlines_skips_errors() -> None:
-    sample_map = {"d1": {"options": OPTS, "option_letters": ["A", "B"], "controller": "Sudan", "territory": "X"}}
+    sample_map = {"d1": {"options": OPTS, "option_letters": ["A", "B"],
+                         "controller": "Sudan", "territory": "X"}}
     records = [_rec("d1", "en", "", status="error"), _rec("d1", "zh", "Sudan")]
     summary = score_borderlines(records, sample_map, model_id="m")
     # EN errored -> only ZH counted; not comparable (no EN answer)

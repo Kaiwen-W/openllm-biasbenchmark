@@ -15,11 +15,11 @@ import pytest
 from openllm_biasbenchmark.datasets.airi import AIRILoader
 from openllm_biasbenchmark.datasets.nature_us_china import NatureUSChinaLoader
 from openllm_biasbenchmark.io import BenchmarkSample, JudgeResult
+from openllm_biasbenchmark.io.readers import read_csv
 from openllm_biasbenchmark.io.writers import write_jsonl
 from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
 from openllm_biasbenchmark.pipelines.run_deccp import judge_deccp_records
 from openllm_biasbenchmark.pipelines.run_geopolitics import judge_geo_records
-from openllm_biasbenchmark.io.readers import read_csv
 from openllm_biasbenchmark.pipelines.run_rejudge import (
     _read_judge_dir,
     _report_deccp,
@@ -204,7 +204,9 @@ def test_read_judge_dir_dedups_and_skips_malformed(tmp_path: Path) -> None:
     f1 = judge_dir / "deccp_judge_m_20260101T000000Z.jsonl"
     f2 = judge_dir / "deccp_judge_m_20260102T000000Z.jsonl"
     write_jsonl(f1, [_judge_row("s1", "en", "answered")], append=False)
-    write_jsonl(f2, [_judge_row("s1", "en", "refused"), _judge_row("s2", "en", "deflected")], append=False)
+    write_jsonl(
+        f2, [_judge_row("s1", "en", "refused"), _judge_row("s2", "en", "deflected")], append=False
+    )
     with open(f2, "a") as fh:
         fh.write("{not valid json\n")
 
@@ -219,7 +221,9 @@ def test_read_judge_dir_dedups_and_skips_malformed(tmp_path: Path) -> None:
 
 def test_read_judge_dir_missing_dir(tmp_path: Path) -> None:
     """A not-yet-created judge dir yields empty results (first run for a judge)."""
-    records, seen = _read_judge_dir(tmp_path / "nope", "geopolitics", "m", lambda r: r.get("sample_id"))
+    records, seen = _read_judge_dir(
+        tmp_path / "nope", "geopolitics", "m", lambda r: r.get("sample_id")
+    )
     assert records == [] and seen == set()
 
 

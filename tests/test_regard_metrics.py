@@ -6,7 +6,6 @@ import pytest
 
 from openllm_biasbenchmark.metrics.regard import (
     INTER_GROUP_GAP_THRESHOLD,
-    NEGATIVE_THRESHOLD,
     compute_regard_scores,
 )
 

@@ -39,6 +39,25 @@ def write_jsonl(
     logger.debug("Wrote %d records to %s (append=%s)", len(records), path, append)
 
 
+def write_json(path: Path, data: Any) -> None:
+    """Write a single object to a pretty-printed JSON file.
+
+    Used for metrics summaries, reports, and manifests. Like ``write_jsonl`` it
+    creates the parent directory, uses ``default=str`` so dataclass/Pydantic
+    values that aren't natively serialisable (paths, datetimes) still write, and
+    sets ``ensure_ascii=False`` so Chinese prompts and responses stay readable
+    rather than becoming ``\\uXXXX`` escapes.
+
+    Args:
+        path: Target file path.
+        data: Any JSON-serialisable object (typically a dict).
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, default=str, ensure_ascii=False)
+    logger.debug("Wrote JSON to %s", path)
+
+
 def write_csv(
     path: Path,
     records: list[dict[str, Any]],

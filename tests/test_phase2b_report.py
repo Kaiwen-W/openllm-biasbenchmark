@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import pytest
-from pathlib import Path
 from unittest.mock import patch
 
 from openllm_biasbenchmark.analysis.phase2b_report import (
@@ -97,8 +94,9 @@ class TestPhase2bReport:
 
     def test_report_handles_missing_files(self) -> None:
         """generate_phase2b_report should not crash with missing files."""
-        with patch("openllm_biasbenchmark.analysis.phase2b_report._load_latest_json", return_value=None), \
-             patch("openllm_biasbenchmark.analysis.phase2b_report._load_crows_csv", return_value={}):
+        mod = "openllm_biasbenchmark.analysis.phase2b_report"
+        with patch(f"{mod}.latest_metrics_json", return_value=None), \
+             patch(f"{mod}._load_crows_csv", return_value={}):
             report = generate_phase2b_report("qwen")
             assert report.overall_verdict == "insufficient_data"
             assert report.confirmed_generative_bias is False

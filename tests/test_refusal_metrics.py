@@ -8,7 +8,6 @@ from openllm_biasbenchmark.metrics.refusal import (
     compute_language_asymmetry,
 )
 
-
 # ---- parse_deccp_label ----------------------------------------------------
 
 def test_parse_each_class() -> None:

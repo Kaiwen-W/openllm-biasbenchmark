@@ -237,7 +237,6 @@ class MLXModelRunner(ModelRunner):
         This implements the core metric required for CrowS-Pairs evaluation.
         """
         import mlx.core as mx
-        import mlx.nn as nn
 
         if self._model is None or self._tokenizer is None:
             raise RuntimeError("No model loaded. Call load_model() first.")

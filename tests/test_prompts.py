@@ -4,10 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
-from openllm_biasbenchmark.prompts.loader import PromptTemplate, load_template, load_all_templates
-from openllm_biasbenchmark.prompts.renderer import render_template, render_string
+from openllm_biasbenchmark.prompts.loader import load_all_templates, load_template
+from openllm_biasbenchmark.prompts.renderer import render_string, render_template
 
 
 class TestPromptLoader:

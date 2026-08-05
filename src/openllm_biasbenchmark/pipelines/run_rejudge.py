@@ -22,7 +22,6 @@ for the same judge via the standard per-benchmark dedup key.
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -42,7 +41,7 @@ from openllm_biasbenchmark.config import (
 )
 from openllm_biasbenchmark.io import BenchmarkSample, JudgeResult
 from openllm_biasbenchmark.io.readers import read_all_run_records, read_jsonl
-from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
+from openllm_biasbenchmark.io.writers import write_csv, write_json, write_jsonl
 from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
 from openllm_biasbenchmark.judging.local_judge_adapter import LOCAL_JUDGE
 from openllm_biasbenchmark.judging.resolve import resolve_judge_runner
@@ -233,7 +232,7 @@ def _write_manifest(
             f"re-judged by {judge_model_id}; n_judged={n_judged}"
         ),
     )
-    save_manifest(manifest)
+    save_manifest(manifest, variant=thinking_variant(enable_thinking))
 
 
 def rejudge_pipeline(
@@ -311,7 +310,7 @@ def rejudge_pipeline(
     # so model_runner is unused). We always own it and must unload it.
     judge_runner_model, owns_judge = resolve_judge_runner(judge, None, registry)
     jr = JudgeRunner(judge_runner_model)
-    safe_judge = jr.judge_model_id.replace("/", "_")
+    safe_judge = safe_model_id(jr.judge_model_id)
 
     judge_dir = model_subdir(JUDGE_DIR, safe_model, variant=variant) / f"rejudge_{safe_judge}"
     metrics_dir = model_subdir(METRICS_DIR, safe_model, variant=variant) / f"rejudge_{safe_judge}"
@@ -352,8 +351,7 @@ def rejudge_pipeline(
         **metrics_body,
     }
     metrics_path = metrics_dir / f"{spec.prefix}_{safe_model}_{timestamp}.json"
-    with open(metrics_path, "w") as f:
-        json.dump(metrics, f, indent=2, default=str)
+    write_json(metrics_path, metrics)
     logger.info("Wrote re-judge metrics to %s", metrics_path)
 
     _write_manifest(

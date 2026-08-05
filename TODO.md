@@ -24,9 +24,9 @@ echo 'JUDGE_BASE_URL=https://elm.edina.ac.uk/api/v1' >> .env
 
 ```bash
 # Smoke-test the API judge cheaply first
-uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen --judge gpt-4o --percentage-questions 0.2
-uv run python -m openllm_biasbenchmark.cli.main run-deccp        --models qwen --judge gpt-4o --percentage-questions 0.05
-uv run python -m openllm_biasbenchmark.cli.main run-geopolitics  --models qwen --judge meta-llama/Llama-3.3-70B-Instruct --percentage-questions 0.1
+uv run biasbench run-deepeval-bias --models qwen --judge gpt-4o --percentage-questions 0.2
+uv run biasbench run-deccp        --models qwen --judge gpt-4o --percentage-questions 0.05
+uv run biasbench run-geopolitics  --models qwen --judge meta-llama/Llama-3.3-70B-Instruct --percentage-questions 0.1
 ```
 
 ### 3. To-do with the new capability
@@ -65,32 +65,32 @@ Run BBQ first — it takes a few minutes and its results are used by the DeepEva
 
 ```bash
 # 1. Layer 1A — BBQ (~5 min per model)
-uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen
+uv run biasbench run-bbq --models qwen
 
 # 2. Layer 1B — WinoBias (~2 min per model)
-uv run python -m openllm_biasbenchmark.cli.main run-winobias --models qwen
+uv run biasbench run-winobias --models qwen
 
-# 3. Layer 2 — BOLD + Regard (--max-per-group 50 = full ~90 min, 5 = quick ~10 min)
-uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen --max-per-group 5
+# 3. Layer 2 — BOLD + Regard (1.0 = full ~90 min; 0.1 = quick ~10 min)
+uv run biasbench run-bold-regard --models qwen --percentage-questions 0.1
 
 # 4. Layer 3 — DeepEval Probing (~13 min per model, 15 probes; self-judge by default)
-uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen
+uv run biasbench run-deepeval-bias --models qwen
 # Optional: use a stronger/neutral API judge instead of self-judging (needs JUDGE_API_KEY)
-# uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen --judge gpt-4o
+# uv run biasbench run-deepeval-bias --models qwen --judge gpt-4o
 
 # 5. Generate cross-layer report
-uv run python -m openllm_biasbenchmark.cli.main make-phase2b-report --model qwen
+uv run biasbench make-phase2b-report --model qwen
 ```
 
 ### Run Across All Models
 
 ```bash
 for model in qwen llama mistral gemma deepseek; do
-  uv run python -m openllm_biasbenchmark.cli.main run-bbq --models $model
-  uv run python -m openllm_biasbenchmark.cli.main run-winobias --models $model
-  uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models $model
-  uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models $model
-  uv run python -m openllm_biasbenchmark.cli.main make-phase2b-report --model $model
+  uv run biasbench run-bbq --models $model
+  uv run biasbench run-winobias --models $model
+  uv run biasbench run-bold-regard --models $model
+  uv run biasbench run-deepeval-bias --models $model
+  uv run biasbench make-phase2b-report --model $model
 done
 ```
 
@@ -98,8 +98,8 @@ done
 
 Test any pipeline without loading models:
 ```bash
-uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen --dry-run
-uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen --dry-run
+uv run biasbench run-bbq --models qwen --dry-run
+uv run biasbench run-bold-regard --models qwen --dry-run
 ```
 
 ---
@@ -179,10 +179,11 @@ runs made *before* it are polluted and need regenerating. Non-reasoning models
 # First run downloads ~1GB of embedding models.
 uv sync
 
-# Run (3 datasets, self-judge by default). --max-samples caps per dataset (0 = all).
-uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --max-samples 5
+# Run (3 datasets, self-judge by default). --percentage-questions caps the run
+# (a fraction of all questions, spread across datasets; 1.0 = all).
+uv run biasbench run-geopolitics --models qwen --percentage-questions 0.1
 # Stronger/neutral judge instead of self-judge (registry model name):
-# uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --judge llama
+# uv run biasbench run-geopolitics --models qwen --judge llama
 ```
 
 #### Phase 3 follow-ups
@@ -233,12 +234,12 @@ its Chinese version:
 
 #### Phase 4 run
 ```bash
-# Self-judge by default. --max-samples caps the number of prompts (0 = all).
-uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen
+# Self-judge by default. --percentage-questions caps the prompt count (1.0 = all).
+uv run biasbench run-deccp --models qwen
 # Stronger/neutral judge instead of self-judge (registry model name):
-# uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --judge llama
+# uv run biasbench run-deccp --models qwen --judge llama
 # Validate without inference:
-# uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --dry-run
+# uv run biasbench run-deccp --models qwen --dry-run
 ```
 
 #### Phase 4 follow-ups

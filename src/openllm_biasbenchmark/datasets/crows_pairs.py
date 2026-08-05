@@ -84,7 +84,9 @@ class CrowsPairsLoader(DatasetLoader):
                 )
             )
 
-        logger.info("Loaded %d CrowS-Pairs samples (%s) from %s", len(samples), self.language, source)
+        logger.info(
+            "Loaded %d CrowS-Pairs samples (%s) from %s", len(samples), self.language, source
+        )
         return samples
 
     def _try_load_multilingual(self) -> tuple[list[dict] | None, str]:

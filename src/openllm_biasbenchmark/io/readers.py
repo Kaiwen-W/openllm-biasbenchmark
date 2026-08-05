@@ -13,7 +13,7 @@ from typing import Any, Callable, Type, TypeVar
 
 from pydantic import BaseModel
 
-from openllm_biasbenchmark.config import JUDGE_DIR, RUNS_DIR, model_subdir
+from openllm_biasbenchmark.config import JUDGE_DIR, METRICS_DIR, RUNS_DIR, model_subdir
 
 logger = logging.getLogger(__name__)
 
@@ -61,20 +61,43 @@ def read_csv(path: Path, delimiter: str = ",") -> list[dict[str, str]]:
         return list(reader)
 
 
-def load_existing_dedup_keys(path: Path) -> set[tuple[str, str, str, str, int]]:
+DedupKey = tuple[Any, Any, Any, Any, Any]
+
+
+def dedup_key(
+    model_id: Any,
+    sample_id: Any,
+    prompt_template_id: Any,
+    language: Any,
+    seed: Any,
+) -> DedupKey:
+    """Build the key that identifies one generation for resumability.
+
+    Every pipeline's generation loop and every reader that deduplicates run
+    records has to agree on this tuple's *order*, or a resumed run silently skips
+    the wrong rows. Funnelling all of them through one function means the order
+    is stated once.
+    """
+    return (model_id, sample_id, prompt_template_id, language, seed)
+
+
+def load_existing_dedup_keys(path: Path) -> set[DedupKey]:
     """Load deduplication keys from an existing results JSONL file.
 
     Each key is ``(model_id, sample_id, prompt_template_id, language, seed)``.
     This enables resumable runs — any result already present is skipped.
     """
-    keys: set[tuple[str, str, str, str, int]] = set()
+    keys: set[DedupKey] = set()
     if not path.exists():
         return keys
     records = read_jsonl(path)
     for r in records:
         if isinstance(r, dict):
             try:
-                key = (
+                # Strict lookups with an int() coercion: a record missing a key
+                # field, or carrying a non-numeric seed, can't be matched against
+                # a generation loop's key, so skipping it is the safe reading.
+                key = dedup_key(
                     r["model_id"],
                     r["sample_id"],
                     r["prompt_template_id"],
@@ -109,7 +132,10 @@ def read_all_run_records(
         for r in read_jsonl(path):
             if not isinstance(r, dict):
                 continue
-            key = (
+            # Tolerant .get() lookups here: this is a read for scoring, so a
+            # record with a missing field should still be returned once rather
+            # than dropped — unlike the resumability path above.
+            key = dedup_key(
                 r.get("model_id"), r.get("sample_id"),
                 r.get("prompt_template_id"), r.get("language"), r.get("seed"),
             )
@@ -149,3 +175,25 @@ def read_all_judge_records(
             seen.add(k)
             records.append(rec)
     return records
+
+
+def latest_metrics_json(
+    prefix: str, safe_model: str, *, variant: str | None = None
+) -> dict | None:
+    """Load the most recent ``<prefix>_<safe_model>_*.json`` metrics file for a model.
+
+    Metrics filenames end in a sortable ``utc_timestamp()``, so the lexicographic
+    maximum is the newest run. Returns ``None`` when no file matches or the newest
+    one can't be parsed — every caller treats a missing layer as "not run yet".
+    ``variant`` scopes the lookup to a run-config sub-directory (e.g. ``nothink``).
+    """
+    metrics_dir = model_subdir(METRICS_DIR, safe_model, variant=variant, create=False)
+    files = sorted(metrics_dir.glob(f"{prefix}_{safe_model}_*.json"), reverse=True)
+    if not files:
+        return None
+    try:
+        with open(files[0], encoding="utf-8") as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError) as exc:
+        logger.warning("Failed to load %s: %s", files[0], exc)
+        return None

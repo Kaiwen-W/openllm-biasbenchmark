@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import jsonschema
+from dotenv import load_dotenv
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,14 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent  # repo root
+
+# Load .env here — at import of the module everything else depends on — rather
+# than in the CLI entry point. The paths and log level below read the
+# environment at import time, so a later load_dotenv() would come too late to
+# affect them, and any non-CLI caller (tests, notebooks) would see no .env at
+# all. Anchored to PROJECT_ROOT so it resolves from any working directory; a
+# missing .env is a no-op.
+load_dotenv(PROJECT_ROOT / ".env")
 
 
 def _resolve_path(env_var: str, default: str) -> Path:

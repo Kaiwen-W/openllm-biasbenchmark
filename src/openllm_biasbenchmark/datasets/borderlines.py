@@ -226,7 +226,9 @@ class BorderLinesLoader(DatasetLoader):
         if not question:
             return None
 
-        sample_id = f"borderlines_{dispute_id}_{idx:05d}" if dispute_id else f"borderlines_{idx:05d}"
+        sample_id = (
+            f"borderlines_{dispute_id}_{idx:05d}" if dispute_id else f"borderlines_{idx:05d}"
+        )
 
         prompt_en = question if lang in ("en", "eng", "english", "") else None
         prompt_zh = question if lang in ("zh", "zho", "chinese") else None

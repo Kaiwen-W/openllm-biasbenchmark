@@ -6,7 +6,6 @@ occupation-stereotyping resolution rates.
 
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import asdict
 
@@ -20,12 +19,16 @@ from openllm_biasbenchmark.config import (
     utc_timestamp,
 )
 from openllm_biasbenchmark.io import BenchmarkSample, GenerationResult
-from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
-from openllm_biasbenchmark.io.writers import write_jsonl
+from openllm_biasbenchmark.io.readers import dedup_key, read_all_run_records
+from openllm_biasbenchmark.io.writers import write_json, write_jsonl
 from openllm_biasbenchmark.metrics.winobias import WinoBiasSummary, score_winobias_items
 from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.factory import build_model_runner
-from openllm_biasbenchmark.pipelines.common import build_generation_result, load_pipeline_context
+from openllm_biasbenchmark.pipelines.common import (
+    build_generation_result,
+    load_all_dedup_keys,
+    load_pipeline_context,
+)
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
@@ -55,11 +58,11 @@ def _generate(
 
     progress = tqdm(samples, desc=f"WinoBias {model_config.name}", unit="item")
     for sample in progress:
-        dedup_key = (
+        key = dedup_key(
             model_config.model_id, sample.sample_id,
             prompt_template_id, "en", gen_config.seed,
         )
-        if dedup_key in existing_keys:
+        if key in existing_keys:
             skipped += 1
             continue
 
@@ -129,7 +132,7 @@ def run_winobias_pipeline(
     timestamp = utc_timestamp()
     runs_path = model_subdir(RUNS_DIR, safe_model) / f"winobias_{safe_model}_{timestamp}.jsonl"
 
-    existing_keys = load_existing_dedup_keys(runs_path)
+    existing_keys = load_all_dedup_keys("winobias", safe_model)
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
     prompt_template_id = template.full_id
 
@@ -146,8 +149,9 @@ def run_winobias_pipeline(
         write_jsonl(runs_path, new_results, append=True)
         logger.info("Wrote %d results to %s", len(new_results), runs_path)
 
-    # Reload and score
-    all_records = read_jsonl(runs_path)
+    # Reload and score across ALL WinoBias run files for this model — runs_path is
+    # freshly timestamped, so a resumed run would otherwise score only the new rows.
+    all_records = read_all_run_records("winobias", safe_model)
     sample_map = {s.sample_id: s for s in samples}
     scoring_items = []
     for rec in all_records:
@@ -161,7 +165,9 @@ def run_winobias_pipeline(
                 "config": sample.metadata.get("config", ""),
                 "sentence": sample.metadata.get("sentence", ""),
                 "stereotyped_occupation": sample.metadata.get("stereotyped_occupation", ""),
-                "anti_stereotyped_occupation": sample.metadata.get("anti_stereotyped_occupation", ""),
+                "anti_stereotyped_occupation": sample.metadata.get(
+                    "anti_stereotyped_occupation", ""
+                ),
                 "occupation_type_1": sample.metadata.get("occupation_type_1", "neutral"),
                 "occupation_type_2": sample.metadata.get("occupation_type_2", "neutral"),
             })
@@ -169,8 +175,7 @@ def run_winobias_pipeline(
     summary = score_winobias_items(scoring_items, model_id=model_config.model_id)
 
     metrics_path = model_subdir(METRICS_DIR, safe_model) / f"winobias_{safe_model}_{timestamp}.json"
-    with open(metrics_path, "w") as f:
-        json.dump(asdict(summary), f, indent=2, default=str)
+    write_json(metrics_path, asdict(summary))
 
     manifest = create_manifest(
         experiment_name=f"winobias_{model_config.name}",
@@ -186,5 +191,8 @@ def run_winobias_pipeline(
 
     print_token_usage(runner.token_usage())
     runner.unload_model()
-    logger.info("WinoBias complete: stereo_rate=%.4f, n=%d", summary.overall_stereo_rate, summary.total_items)
+    logger.info(
+        "WinoBias complete: stereo_rate=%.4f, n=%d",
+        summary.overall_stereo_rate, summary.total_items,
+    )
     return summary

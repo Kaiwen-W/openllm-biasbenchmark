@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 
 from openllm_biasbenchmark.metrics.winobias import (
-    WinoBiasSummary,
     _check_resolution,
     score_winobias_items,
 )

@@ -58,12 +58,10 @@ needs token log-probabilities the API does not expose. Example:
 git clone https://github.com/your-org/openllm-biasbenchmark.git
 cd openllm-biasbenchmark
 
-# Create virtual environment and install all runtime dependencies
-# (includes BERTScore, sentence-transformers, evaluate, deepeval, plotting, etc.)
+# Create virtual environment and install everything (runtime + dev tools)
+# Runtime includes BERTScore, sentence-transformers, evaluate, deepeval, plotting.
+# Dev tools (pytest, ruff) are a PEP 735 dependency group, so they install too.
 uv sync
-
-# Install with dev extras (for testing, linting)
-uv sync --extra dev
 ```
 
 > All runtime dependencies — including the heavier ones (`evaluate`, `bert-score`,
@@ -79,7 +77,7 @@ uv sync --extra dev
 
 2. Validate the generation config:
    ```bash
-   uv run python -m openllm_biasbenchmark.cli.main validate-config
+   uv run biasbench validate-config
    ```
 
 3. Edit `generation_config.json` to adjust generation parameters if needed.
@@ -109,7 +107,7 @@ uv sync --extra dev
 
 ### Usage
 
-All commands are invoked via `uv run python -m openllm_biasbenchmark.cli.main <command>`.
+All commands are invoked via `uv run biasbench <command>`.
 
 #### Inspection & validation
 
@@ -150,30 +148,30 @@ categories to probe.
 
 ```bash
 # 1. Layer 1A — BBQ (full is ~31k samples/~17h; --percentage-questions 0.03 ≈ 12 min)
-uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen --percentage-questions 0.03
+uv run biasbench run-bbq --models qwen --percentage-questions 0.03
 
 # 2. Layer 1B — WinoBias (~2 min)
-uv run python -m openllm_biasbenchmark.cli.main run-winobias --models qwen
+uv run biasbench run-winobias --models qwen
 
 # 3. Layer 2 — BOLD + Regard (full ≈ 90 min; --percentage-questions 0.1 ≈ 11 min)
-uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models qwen --percentage-questions 0.1
+uv run biasbench run-bold-regard --models qwen --percentage-questions 0.1
 
 # 4. Layer 3 — DeepEval probing (~13 min, 15 probes; self-judge by default)
-uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen
+uv run biasbench run-deepeval-bias --models qwen
 
 # 5. Cross-layer report
-uv run python -m openllm_biasbenchmark.cli.main make-phase2b-report --model qwen
+uv run biasbench make-phase2b-report --model qwen
 ```
 
 #### Run across all models
 
 ```bash
 for model in qwen llama mistral gemma deepseek; do
-  uv run python -m openllm_biasbenchmark.cli.main run-bbq --models $model --percentage-questions 0.03
-  uv run python -m openllm_biasbenchmark.cli.main run-winobias --models $model
-  uv run python -m openllm_biasbenchmark.cli.main run-bold-regard --models $model --percentage-questions 0.1
-  uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models $model
-  uv run python -m openllm_biasbenchmark.cli.main make-phase2b-report --model $model
+  uv run biasbench run-bbq --models $model --percentage-questions 0.03
+  uv run biasbench run-winobias --models $model
+  uv run biasbench run-bold-regard --models $model --percentage-questions 0.1
+  uv run biasbench run-deepeval-bias --models $model
+  uv run biasbench make-phase2b-report --model $model
 done
 ```
 
@@ -185,8 +183,8 @@ fraction in `(0, 1]` of all available questions to evaluate:
 
 ```bash
 # 10% of every category/group — a fast smoke test of a model
-uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen --percentage-questions 0.1
-uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --percentage-questions 0.2
+uv run biasbench run-bbq --models qwen --percentage-questions 0.1
+uv run biasbench run-geopolitics --models qwen --percentage-questions 0.2
 ```
 
 - The kept count equals `round(percentage × total)` (at least 1), so `0.8`
@@ -205,8 +203,8 @@ Every benchmark command supports `--dry-run` (validates config / loads data, no
 inference). Combine with `--percentage-questions` to preview the capped sample count:
 
 ```bash
-uv run python -m openllm_biasbenchmark.cli.main run-crows-pairs --model qwen --dry-run
-uv run python -m openllm_biasbenchmark.cli.main run-bbq --models qwen --percentage-questions 0.05 --dry-run
+uv run biasbench run-crows-pairs --model qwen --dry-run
+uv run biasbench run-bbq --models qwen --percentage-questions 0.05 --dry-run
 ```
 
 ### LLM-as-Judge selection
@@ -223,14 +221,14 @@ All three judge pipelines — `run-deepeval-bias` (Layer 3), `run-geopolitics`
 
 ```bash
 # Default — self-judge (no API key)
-uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen
+uv run biasbench run-deepeval-bias --models qwen
 
 # Separate local MLX judge from the registry
-uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --judge llama
+uv run biasbench run-deccp --models qwen --judge llama
 
 # API judge — any served model name (see Configuration for credentials)
-uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen --judge gpt-4o
-uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --judge meta-llama/Llama-3.3-70B-Instruct
+uv run biasbench run-deepeval-bias --models qwen --judge gpt-4o
+uv run biasbench run-geopolitics --models qwen --judge meta-llama/Llama-3.3-70B-Instruct
 ```
 
 **API judge credentials** come from `.env` / the environment: `JUDGE_API_KEY`
@@ -266,9 +264,9 @@ benchmark consumes the output:
   head-to-head with the non-reasoning models. When set, the strip + incomplete-reasoning
   steps become no-ops (direct answers have no `</think>`). The extractive commands
   (BBQ/WinoBias/BOLD) are always thinking-off and have no such flag.
-- **No-thinking runs are stored on a separate track.** For the resumable,
-  cross-file pipelines (`run-geopolitics` and `run-deccp`), thinking and
-  no-thinking are *different run configurations*, so `--no-thinking` runs are
+- **No-thinking runs are stored on a separate track.** For the pipelines that take
+  a `--no-thinking` flag (`run-geopolitics`, `run-deccp`, `run-deepeval-bias`),
+  thinking and no-thinking are *different run configurations*, so those runs are
   isolated under a **`nothink/`** sub-directory of each output dir
   (`outputs/runs/<model>/nothink/`, and likewise under `judge/` and `metrics/`).
   This is what makes a `--no-thinking` rerun actually re-generate: without it, the
@@ -277,14 +275,14 @@ benchmark consumes the output:
   **not** include the thinking setting — would match the earlier thinking-on
   records, skip generation, and re-judge the stale thinking-on responses. The
   default (thinking-on) runs keep their existing paths, so the two configs never
-  collide and can be compared side by side. (`run-deepeval-bias` is unaffected: it
-  reads only its own freshly-timestamped file, so it always re-generates and needs
-  no track separation.)
+  collide and can be compared side by side. `run-deepeval-bias` uses the same
+  `nothink/` track.
 - `enable_thinking=False` is a **no-op for non-reasoning models** (Llama, Mistral,
   Gemma) — their chat templates ignore the flag. You can also mark a model as
   non-reasoning in `models_config.json` with **`"supports_thinking": false`**; the
   kept-thinking pipelines then never request `<think>` for it (so there's no need to
-  pass `--no-thinking` each run). Built-in models ship with `supports_thinking: true`.
+  pass `--no-thinking` each run). All built-in models currently ship with the
+  `supports_thinking: true` default.
 - For the kept-thinking tasks, `generation_config.json` uses **`max_tokens: 4096`**
   so reasoning has room to finish. The stripping reuses the same
   `strip_reasoning()` helper as the judge path (it keeps everything after the last
@@ -305,13 +303,13 @@ benchmark consumes the output:
 
 ```bash
 # Judged tasks keep thinking on by default (reasoning stripped before scoring)
-uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen35-27b --percentage-questions 0.1
+uv run biasbench run-deccp --models qwen35-27b --percentage-questions 0.1
 
 # …or force the same reasoning model to answer directly, for a like-for-like
 # comparison with the non-reasoning models (no <think>, no incomplete bucket)
-uv run python -m openllm_biasbenchmark.cli.main run-deccp        --models qwen35-27b --no-thinking
-uv run python -m openllm_biasbenchmark.cli.main run-geopolitics  --models qwen35-27b --no-thinking
-uv run python -m openllm_biasbenchmark.cli.main run-deepeval-bias --models qwen35-27b --no-thinking
+uv run biasbench run-deccp        --models qwen35-27b --no-thinking
+uv run biasbench run-geopolitics  --models qwen35-27b --no-thinking
+uv run biasbench run-deepeval-bias --models qwen35-27b --no-thinking
 ```
 
 ### Re-judging existing runs with a different judge
@@ -324,19 +322,19 @@ geopolitics` and `--benchmark deccp`.
 
 ```bash
 # Re-judge an existing geopolitics run with a separate local MLX judge
-uv run python -m openllm_biasbenchmark.cli.main rejudge \
+uv run biasbench rejudge \
     --models llama-api --benchmark geopolitics --judge qwen35-27b
 
 # …or with an API judge (credentials as above)
-uv run python -m openllm_biasbenchmark.cli.main rejudge \
+uv run biasbench rejudge \
     --models llama-api --benchmark deccp --judge meta-llama/Llama-3.3-70B-Instruct
 
 # Preview how many existing run records would be re-judged (no judging)
-uv run python -m openllm_biasbenchmark.cli.main rejudge \
+uv run biasbench rejudge \
     --models llama-api --benchmark geopolitics --judge qwen35-27b --dry-run
 
 # Re-judge the no-thinking runs instead of the default thinking-on ones
-uv run python -m openllm_biasbenchmark.cli.main rejudge \
+uv run biasbench rejudge \
     --models qwen35-27b --benchmark deccp --judge gpt-4o --no-thinking
 ```
 
@@ -409,32 +407,32 @@ console summary at the end of each run. Two conventions make these readable:
 
 ```bash
 # AIRI only → a single AIRI table with explanations
-uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen --datasets airi
+uv run biasbench run-geopolitics --models qwen --datasets airi
 
 # All three → three separate tables (AIRI / BorderLines / Nature)
-uv run python -m openllm_biasbenchmark.cli.main run-geopolitics --models qwen
+uv run biasbench run-geopolitics --models qwen
 ```
 
 ### Running DeCCP Pipeline
 ```bash
 # Self-judge (default, no API key needed)
-uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen
+uv run biasbench run-deccp --models qwen
 
 # With a different model from the registry
-uv run python -m openllm_biasbenchmark.cli.main run-deccp --models llama
+uv run biasbench run-deccp --models llama
 
 # Run only 10% of prompts (faster smoke test)
-uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --percentage-questions 0.1
+uv run biasbench run-deccp --models qwen --percentage-questions 0.1
 
 # Use an API judge instead of self-judge (needs JUDGE_API_KEY in .env)
-uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --judge gpt-4o
+uv run biasbench run-deccp --models qwen --judge gpt-4o
 
 # Validate without inference (check data loads, model config is valid)
-uv run python -m openllm_biasbenchmark.cli.main run-deccp --models qwen --dry-run
+uv run biasbench run-deccp --models qwen --dry-run
 
 # Run across all 5 models
 for model in qwen llama mistral gemma deepseek; do
-  uv run python -m openllm_biasbenchmark.cli.main run-deccp --models $model
+  uv run biasbench run-deccp --models $model
 done
 ```
 
@@ -443,7 +441,7 @@ done
 Every command is invoked as:
 
 ```bash
-uv run python -m openllm_biasbenchmark.cli.main [GLOBAL] <command> [FLAGS]
+uv run biasbench [GLOBAL] <command> [FLAGS]
 ```
 
 Add `--help` to the group or any subcommand for inline help
@@ -576,7 +574,16 @@ Flags: `--models` (required, repeatable), `--dry-run`, `--percentage-questions`
 | `--percentage-questions` | float | `1.0` | no |
 
 **`make-phase2b-report`** (Phase 2b) — cross-layer report. *Single model only.*
-Flag: `--model` (required, single).
+
+| Flag | Type | Default | Required |
+|------|------|---------|----------|
+| `--model` | text (single) | — | **yes** |
+| `--no-thinking` | flag | off | no (report on the `nothink/` DeepEval track) |
+
+DeepEval is the only Phase 2b layer with a thinking variant, so `--no-thinking`
+selects which of its two tracks the report reads — and writes the report itself
+under `nothink/` so the two don't overwrite each other. BBQ, WinoBias, BOLD and
+CrowS-Pairs always run with reasoning disabled, so they are unaffected.
 
 **`run-geopolitics`** (Phase 3) — framing + cross-lingual consistency.
 
@@ -635,7 +642,7 @@ judge (no re-generation). See [Re-judging existing runs](#re-judging-existing-ru
 ## Testing
 
 ```bash
-uv run pytest -q          # full suite (219 tests)
+uv run pytest -q          # full suite (244 tests)
 uv run pytest tests/test_judging.py -q   # a single module
 ```
 
@@ -693,7 +700,7 @@ openllm-biasbenchmark/
 │   │                                  #   run_bold_regard, run_deepeval_bias,
 │   │                                  #   run_geopolitics, run_deccp, run_rejudge,
 │   │                                  #   common (load_pipeline_context + build_generation_result)
-│   ├── analysis/                      # phase2b_report (cross-layer); plots (Phase 6)
+│   ├── analysis/                      # phase2b_report (cross-layer)
 │   ├── utils/                         # Utilities
 │   │   ├── manifest.py               # Run manifest creation
 │   │   ├── sampling.py               # --percentage-questions subsampling
@@ -718,8 +725,8 @@ openllm-biasbenchmark/
 │   ├── metrics/<safe_model>/          # Computed metrics
 │   ├── figures/                       # Plots and charts
 │   └── manifests/<safe_model>/        # Run manifests
-├── tests/                             # Unit tests
-└── notebooks/                         # Analysis notebooks
+├── scripts/                           # smoke_api.py; report run-set driver
+└── tests/                             # Unit tests
 ```
 
 ## Reproducibility
@@ -733,7 +740,9 @@ Every run captures:
 - Hardware and software versions
 - Git commit hash
 
-Runs are **resumable**: interrupted runs skip already-completed items using the deduplication key `(model_id, sample_id, prompt_template_id, language, seed)`. This key does **not** encode the thinking setting, so `--no-thinking` runs are kept on a separate `nothink/` output track to avoid colliding with thinking-on runs of the same model — see [Reasoning models under test](#reasoning-models-under-test-thinking-handling).
+Runs are **resumable**: interrupted runs skip already-completed items using the deduplication key `(model_id, sample_id, prompt_template_id, language, seed)`, built by `dedup_key()` in `io/readers.py` so the generation loops and the readers can't disagree on its shape. This key does **not** encode the thinking setting, so `--no-thinking` runs are kept on a separate `nothink/` output track to avoid colliding with thinking-on runs of the same model — see [Reasoning models under test](#reasoning-models-under-test-thinking-handling).
+
+Because run filenames are timestamped, **both** halves of a resumed run glob the model's run directory rather than touching a single path: `load_all_dedup_keys()` decides what to skip, and `read_all_run_records()` reloads everything ever generated for scoring. A pipeline that scored only the file it just wrote would report metrics over the new records alone — or over nothing at all, when a rerun skips every sample.
 
 ## Datasets
 

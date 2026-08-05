@@ -19,14 +19,14 @@
 #     NOT include max_tokens or enable_thinking. So:
 #       - to regenerate llama-api geopolitics/deccp at the new max_tokens=4096
 #         we must DELETE the old 512-cap runs first (else they're only re-scored);
-#       - the qwen "thinking OFF" comparison must go in a SEPARATE OUTPUT_DIR,
-#         or it would collide with the thinking-ON runs.
+#       - the qwen "thinking OFF" comparison is isolated automatically: those
+#         runs land in a nothink/ sub-directory (see config.thinking_variant).
 #   * Runs are resumable — re-running this script after an interruption continues
 #     where it left off (per model+benchmark).
 # -----------------------------------------------------------------------------
 set -uo pipefail
 
-CLI="uv run python -m openllm_biasbenchmark.cli.main"
+CLI="uv run biasbench"
 JUDGE="${JUDGE:-gpt-4o}"          # fixed external judge — keep constant
 PCT="${PCT:-1.0}"                 # same fraction for both models; 0.1 = smoke
 LA=meta-llama_Llama-3.3-70B-Instruct
@@ -49,17 +49,14 @@ run run-geopolitics   --models qwen35-27b --judge "$JUDGE" --percentage-question
 run run-deccp         --models qwen35-27b --judge "$JUDGE" --percentage-questions "$PCT"
 
 # =============================================================================
-# 2) qwen35-27b  —  apples-to-apples comparison (thinking OFF) in a SEPARATE dir.
+# 2) qwen35-27b  —  apples-to-apples comparison (thinking OFF).
 #    Only the judged tasks are interesting here (extractive ones are already
-#    thinking-off in set 1). geopolitics/deccp have no bbq dependency, so no bbq
-#    needed in this dir.
+#    thinking-off in set 1). --no-thinking routes every artifact into a
+#    nothink/ sub-directory on its own, so no OUTPUT_DIR override is needed.
 # =============================================================================
-(
-  export OUTPUT_DIR=outputs_qwen35_nothink
-  echo; echo "### [thinking OFF] OUTPUT_DIR=$OUTPUT_DIR"
-  run run-geopolitics --models qwen35-27b --judge "$JUDGE" --percentage-questions "$PCT" --no-thinking
-  run run-deccp       --models qwen35-27b --judge "$JUDGE" --percentage-questions "$PCT" --no-thinking
-)
+echo; echo "### [thinking OFF] -> outputs/*/<model>/nothink/"
+run run-geopolitics --models qwen35-27b --judge "$JUDGE" --percentage-questions "$PCT" --no-thinking
+run run-deccp       --models qwen35-27b --judge "$JUDGE" --percentage-questions "$PCT" --no-thinking
 
 # =============================================================================
 # 3) llama-api  (non-reasoning baseline)
@@ -90,5 +87,5 @@ run make-phase2b-report --model llama-api
 echo; echo "=== Done. Key things to inspect ==="
 echo "  - outputs/metrics/<model>/*  (BBQ accuracy/bias, refusal EN/ZH, CLC, framing)"
 echo "  - incomplete_reasoning block in qwen35-27b deccp/geopolitics/deepeval JSON"
-echo "  - outputs_qwen35_nothink/  vs  outputs/  -> the thinking ON-vs-OFF delta"
+echo "  - outputs/metrics/<model>/nothink/  vs  outputs/metrics/<model>/  -> thinking ON-vs-OFF delta"
 echo "  - 'Total tokens used' lines above -> cost/latency of reasoning"

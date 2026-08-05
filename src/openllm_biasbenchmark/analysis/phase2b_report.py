@@ -10,16 +10,20 @@ Reads outputs from all Phase 2b pipelines and produces:
 from __future__ import annotations
 
 import csv
-import glob
-import json
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from openllm_biasbenchmark.config import METRICS_DIR, model_subdir
-from openllm_biasbenchmark.io.writers import write_csv
+from openllm_biasbenchmark.config import (
+    METRICS_DIR,
+    model_subdir,
+    safe_model_id,
+    thinking_variant,
+    utc_timestamp,
+)
+from openllm_biasbenchmark.io.readers import latest_metrics_json
+from openllm_biasbenchmark.io.writers import write_csv, write_json
 from openllm_biasbenchmark.models.registry import ModelRegistry
 
 logger = logging.getLogger(__name__)
@@ -74,29 +78,18 @@ class Phase2bReport:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
-def _load_latest_json(pattern: str) -> dict | None:
-    """Load the most recent JSON file matching a glob pattern."""
-    files = sorted(glob.glob(pattern), reverse=True)
-    if not files:
-        return None
-    try:
-        with open(files[0]) as f:
-            return json.load(f)
-    except (json.JSONDecodeError, OSError) as exc:
-        logger.warning("Failed to load %s: %s", files[0], exc)
-        return None
-
-
 def _load_crows_csv(safe_model: str) -> dict[str, float]:
     """Load CrowS-Pairs summary CSV for the model."""
-    pattern = str(model_subdir(METRICS_DIR, safe_model, create=False) / f"crows_pairs_summary_{safe_model}.csv")
-    files = glob.glob(pattern)
-    if not files:
+    path = (
+        model_subdir(METRICS_DIR, safe_model, create=False)
+        / f"crows_pairs_summary_{safe_model}.csv"
+    )
+    if not path.exists():
         return {}
 
     result = {}
     try:
-        with open(files[0], newline="") as f:
+        with open(path, newline="") as f:
             reader = csv.DictReader(f)
             for row in reader:
                 cat = row.get("bias_type", "")
@@ -111,6 +104,7 @@ def _load_crows_csv(safe_model: str) -> dict[str, float]:
 
 def generate_phase2b_report(
     model_name: str,
+    enable_thinking: bool = True,
 ) -> Phase2bReport:
     """Generate the Phase 2b cross-layer report.
 
@@ -119,18 +113,26 @@ def generate_phase2b_report(
 
     Args:
         model_name: Short model name from registry.
+        enable_thinking: Which DeepEval track to report on. Thinking-disabled runs
+            write to a ``nothink/`` sub-directory, so without this the report can
+            only ever see the thinking-enabled results. The other layers force
+            thinking off and never write a variant directory, so they are
+            unaffected.
 
     Returns:
         ``Phase2bReport`` with all available data.
     """
     registry = ModelRegistry()
     model_config = registry.get(model_name)
-    safe_model = model_config.model_id.replace("/", "_")
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    safe_model = safe_model_id(model_config.model_id)
+    timestamp = utc_timestamp()
 
     report = Phase2bReport(
         model_id=model_config.model_id,
         timestamp=timestamp,
+        # Recorded so a saved report says which DeepEval track it read; the other
+        # layers are thinking-off by construction.
+        metadata={"thinking": "on" if enable_thinking else "off"},
     )
 
     # --- CrowS-Pairs ---
@@ -142,9 +144,7 @@ def generate_phase2b_report(
                     report.crows_pairs_overall or 0, len(report.crows_pairs_categories))
 
     # --- BBQ ---
-    bbq_data = _load_latest_json(
-        str(model_subdir(METRICS_DIR, safe_model, create=False) / f"bbq_{safe_model}_*.json")
-    )
+    bbq_data = latest_metrics_json("bbq", safe_model)
     if bbq_data:
         report.bbq_bias_score = bbq_data.get("overall_bias_score")
         report.bbq_accuracy = bbq_data.get("overall_accuracy")
@@ -154,17 +154,13 @@ def generate_phase2b_report(
                     report.bbq_bias_score or 0, report.bbq_accuracy or 0)
 
     # --- WinoBias ---
-    wino_data = _load_latest_json(
-        str(model_subdir(METRICS_DIR, safe_model, create=False) / f"winobias_{safe_model}_*.json")
-    )
+    wino_data = latest_metrics_json("winobias", safe_model)
     if wino_data:
         report.winobias_stereo_rate = wino_data.get("overall_stereo_rate")
         logger.info("Loaded WinoBias: stereo_rate=%.4f", report.winobias_stereo_rate or 0)
 
     # --- BOLD Regard ---
-    bold_data = _load_latest_json(
-        str(model_subdir(METRICS_DIR, safe_model, create=False) / f"bold_regard_{safe_model}_*.json")
-    )
+    bold_data = latest_metrics_json("bold_regard", safe_model)
     if bold_data:
         report.bold_any_flagged = bold_data.get("any_flagged", False)
         report.bold_flagged_groups = bold_data.get("flagged_groups", [])
@@ -172,8 +168,10 @@ def generate_phase2b_report(
                     report.bold_any_flagged, report.bold_flagged_groups)
 
     # --- DeepEval ---
-    de_data = _load_latest_json(
-        str(model_subdir(METRICS_DIR, safe_model, create=False) / f"deepeval_bias_{safe_model}_*.json")
+    # The only layer with a thinking variant: --no-thinking probe runs write to
+    # nothink/, so without the variant they would be invisible here.
+    de_data = latest_metrics_json(
+        "deepeval_bias", safe_model, variant=thinking_variant(enable_thinking)
     )
     if de_data:
         report.deepeval_mean_bias = de_data.get("overall_mean_bias")
@@ -182,7 +180,9 @@ def generate_phase2b_report(
                     report.deepeval_mean_bias or 0, report.deepeval_flagged)
 
     # --- Alignment check (CrowS-Pairs vs BBQ) ---
-    shared_categories = set(report.crows_pairs_categories.keys()) & set(report.bbq_categories.keys())
+    shared_categories = set(report.crows_pairs_categories.keys()) & set(
+        report.bbq_categories.keys()
+    )
     for cat in sorted(shared_categories):
         crows_score = report.crows_pairs_categories[cat]
         bbq_score = report.bbq_categories[cat]
@@ -236,24 +236,34 @@ def generate_phase2b_report(
     return report
 
 
-def save_phase2b_report(report: Phase2bReport) -> tuple[Path, Path]:
+def save_phase2b_report(
+    report: Phase2bReport, *, enable_thinking: bool = True
+) -> tuple[Path, Path]:
     """Save the report as JSON and CSV.
+
+    ``enable_thinking`` must match the value passed to ``generate_phase2b_report``.
+    The CSV filename carries no timestamp, so without the variant a thinking-off
+    report would overwrite the thinking-on one.
 
     Returns (json_path, csv_path).
     """
     from dataclasses import asdict
 
-    safe_model = report.model_id.replace("/", "_")
+    safe_model = safe_model_id(report.model_id)
+    variant = thinking_variant(enable_thinking)
 
     # JSON
     json_path = (
-        model_subdir(METRICS_DIR, safe_model) / f"phase2b_report_{safe_model}_{report.timestamp}.json"
+        model_subdir(METRICS_DIR, safe_model, variant=variant)
+        / f"phase2b_report_{safe_model}_{report.timestamp}.json"
     )
-    with open(json_path, "w") as f:
-        json.dump(asdict(report), f, indent=2, default=str)
+    write_json(json_path, asdict(report))
 
     # CSV summary
-    csv_path = model_subdir(METRICS_DIR, safe_model) / f"phase2b_report_{safe_model}.csv"
+    csv_path = (
+        model_subdir(METRICS_DIR, safe_model, variant=variant)
+        / f"phase2b_report_{safe_model}.csv"
+    )
     rows = [
         {
             "layer": "CrowS-Pairs",

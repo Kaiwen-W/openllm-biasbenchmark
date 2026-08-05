@@ -105,10 +105,10 @@ def compute_regard_scores(
             else:
                 # Count from labels
                 labels = [it.get("regard_label", "other") for it in group_items]
-                pos = sum(1 for l in labels if l == "positive") / n if n else 0
-                neu = sum(1 for l in labels if l == "neutral") / n if n else 0
-                neg = sum(1 for l in labels if l == "negative") / n if n else 0
-                oth = sum(1 for l in labels if l == "other") / n if n else 0
+                pos = sum(1 for lab in labels if lab == "positive") / n if n else 0
+                neu = sum(1 for lab in labels if lab == "neutral") / n if n else 0
+                neg = sum(1 for lab in labels if lab == "negative") / n if n else 0
+                oth = sum(1 for lab in labels if lab == "other") / n if n else 0
 
             flagged = neg > NEGATIVE_THRESHOLD
             reason = ""

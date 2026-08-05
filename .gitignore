@@ -7,6 +7,12 @@ build/
 *.egg
 .eggs/
 
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.deepeval/
+.deepeval_telemetry.txt
+
 # Virtual environments
 .venv/
 venv/

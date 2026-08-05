@@ -100,7 +100,9 @@ def load_all_templates(
     return templates
 
 
-def get_template(template_id: str, version: str = "1.0", base_dir: Path | None = None) -> PromptTemplate:
+def get_template(
+    template_id: str, version: str = "1.0", base_dir: Path | None = None
+) -> PromptTemplate:
     """Load a specific template by ID and version.
 
     Raises ``KeyError`` if not found.

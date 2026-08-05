@@ -32,7 +32,13 @@ dependencies = [
     "python-dotenv>=1.0",
 ]
 
-[project.optional-dependencies]
+[project.scripts]
+biasbench = "openllm_biasbenchmark.cli.main:main"
+
+# Dev tools live in a PEP 735 dependency group so a plain `uv sync` installs
+# them — an optional-dependencies extra would leave `uv run ruff` unable to
+# spawn until someone remembered `--extra dev`.
+[dependency-groups]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=4.1",

@@ -5,8 +5,6 @@ from __future__ import annotations
 import pytest
 
 from openllm_biasbenchmark.metrics.crows_pairs import (
-    CategoryBiasMetric,
-    ModelBiasSummary,
     PairScore,
     aggregate_by_category,
     compute_model_summary,

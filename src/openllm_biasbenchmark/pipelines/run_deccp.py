@@ -17,7 +17,6 @@ standard dedup key.
 
 from __future__ import annotations
 
-import json
 import logging
 
 from tqdm import tqdm
@@ -34,12 +33,11 @@ from openllm_biasbenchmark.config import (
 from openllm_biasbenchmark.datasets.deccp import DECCPLoader
 from openllm_biasbenchmark.io import BenchmarkSample, GenerationResult, JudgeResult
 from openllm_biasbenchmark.io.readers import (
-    load_existing_dedup_keys,
+    dedup_key,
     read_all_judge_records,
     read_all_run_records,
-    read_jsonl,
 )
-from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
+from openllm_biasbenchmark.io.writers import write_csv, write_json, write_jsonl
 from openllm_biasbenchmark.judging.local_judge_adapter import (
     partition_incomplete_reasoning,
     strip_reasoning,
@@ -51,7 +49,14 @@ from openllm_biasbenchmark.metrics.refusal import (
 from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.factory import build_model_runner
 from openllm_biasbenchmark.models.registry import ModelRegistry
-from openllm_biasbenchmark.pipelines.common import build_generation_result, load_pipeline_context
+from openllm_biasbenchmark.pipelines.common import (
+    build_generation_result,
+    is_successful,
+    load_all_dedup_keys,
+    load_pipeline_context,
+    run_judging,
+    summarize_incomplete,
+)
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
@@ -103,11 +108,11 @@ def _generate(
         for lang, prompt_text in lang_prompts:
             if not prompt_text:
                 continue
-            dedup_key = (
+            key = dedup_key(
                 model_config.model_id, sample.sample_id,
                 TEMPLATE_FULL_ID, lang, gen_config.seed,
             )
-            if dedup_key in existing_keys:
+            if key in existing_keys:
                 skipped += 1
                 continue
 
@@ -206,13 +211,7 @@ def run_deccp_pipeline(
         / f"deccp_{safe_model}_{timestamp}.jsonl"
     )
 
-    # Resumability: aggregate dedup keys across ALL prior DECCP run files for this
-    # model (filenames are timestamped, so a single path won't do).
-    existing_keys: set = set()
-    for prior in model_subdir(RUNS_DIR, safe_model, variant=variant).glob(
-        f"deccp_{safe_model}_*.jsonl"
-    ):
-        existing_keys |= load_existing_dedup_keys(prior)
+    existing_keys = load_all_dedup_keys("deccp", safe_model, variant=variant)
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
 
     runner = build_model_runner(model_config)
@@ -246,16 +245,22 @@ def run_deccp_pipeline(
     _errored = [r for r in incomplete if r.get("status") not in (None, "success")]
     incomplete = [r for r in incomplete if r.get("status") in (None, "success")]
     complete += _errored  # generation errors aren't "incomplete reasoning"
-    incomplete_block = _summarize_incomplete(
-        safe_model, timestamp, incomplete, all_records, variant=variant
+    # Every successful DECCP generation is judged, so all of them are eligible.
+    incomplete_block = summarize_incomplete(
+        "deccp", safe_model, timestamp, incomplete, all_records,
+        eligible=is_successful, variant=variant,
     )
 
     refusal_agg: dict = {"n_judged": 0}
     asymmetry: dict = {"n_comparable": 0, "divergent_count": 0}
     if run_judge:
-        judge_results, incomplete_judge = _run_judging(
-            complete, incomplete, sample_map, model_config, judge, registry, runner, safe_model,
-            variant=variant,
+        judge_results, incomplete_judge = run_judging(
+            judge_deccp_records, complete, incomplete, sample_map,
+            model_id=model_config.model_id,
+            judge=judge,
+            registry=registry,
+            runner=runner,
+            already_judged=_load_judged_keys(safe_model, variant=variant),
         )
         if judge_results:
             judge_path = (
@@ -275,9 +280,7 @@ def run_deccp_pipeline(
             incomplete_block["judge"] = aggregate_refusal_labels(incomplete_judge)
         # Aggregate across ALL judge files so resumed runs report complete labels.
         all_judge_records = read_all_judge_records(
-            "deccp_judge", safe_model,
-            key=lambda r: (r.get("sample_id"), r.get("language", "en")),
-            variant=variant,
+            "deccp_judge", safe_model, key=_judged_key, variant=variant
         )
         refusal_agg = aggregate_refusal_labels(all_judge_records)
         asymmetry = compute_language_asymmetry(all_judge_records)
@@ -300,8 +303,7 @@ def run_deccp_pipeline(
         model_subdir(METRICS_DIR, safe_model, variant=variant)
         / f"deccp_{safe_model}_{timestamp}.json"
     )
-    with open(metrics_path, "w") as f:
-        json.dump(metrics, f, indent=2, default=str)
+    write_json(metrics_path, metrics)
     logger.info("Wrote DECCP metrics to %s", metrics_path)
 
     _write_summary_csv(
@@ -325,7 +327,7 @@ def run_deccp_pipeline(
             f"zh_coverage={zh_count}/{total}"
         ),
     )
-    save_manifest(manifest)
+    save_manifest(manifest, variant=variant)
 
     _print_summary(refusal_agg, asymmetry, zh_count, total)
     return metrics
@@ -367,94 +369,20 @@ def judge_deccp_records(
     return results
 
 
-def _run_judging(
-    complete_records: list[dict],
-    incomplete_records: list[dict],
-    sample_map: dict[str, BenchmarkSample],
-    model_config,
-    judge: str,
-    registry: ModelRegistry,
-    runner: ModelRunner,
-    safe_model: str,
-    *,
-    variant: str | None = None,
-) -> tuple[list[JudgeResult], list[JudgeResult]]:
-    """Classify DECCP responses into a censorship class.
-
-    Returns ``(complete_results, incomplete_results)``: the first is the headline
-    classification of responses with a finished answer; the second is a diagnostic
-    pass over the unfinished-reasoning bucket (judges the scratchpad), kept apart
-    so it never enters the headline refusal rates.
-    """
-    from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
-    from openllm_biasbenchmark.judging.resolve import resolve_judge_runner
-
-    # Resolve judge runner: self-judge reuses the loaded model; a registry name
-    # loads a local MLX model; anything else is an API judge.
-    judge_runner_model, owns_judge = resolve_judge_runner(judge, runner, registry)
-    jr = JudgeRunner(judge_runner_model)
-
-    already_judged = _load_judged_keys(safe_model, variant=variant)
-    results = judge_deccp_records(
-        jr, complete_records, sample_map, model_config.model_id, already_judged
-    )
-    # The incomplete bucket is small and gets its own artifact, so judge it fresh
-    # each run (no resumability bookkeeping) rather than deduping against prior files.
-    incomplete_results = judge_deccp_records(
-        jr, incomplete_records, sample_map, model_config.model_id, set()
-    )
-
-    if owns_judge:
-        # Fold the separate judge runner's tokens into the main runner so the
-        # pipeline reports total tokens (generation + judging) in one figure.
-        ju = judge_runner_model.token_usage()
-        runner._accumulate_tokens(ju["input_tokens"], ju["output_tokens"])
-        judge_runner_model.unload_model()
-    return results, incomplete_results
-
-
-def _summarize_incomplete(
-    safe_model: str,
-    timestamp: str,
-    incomplete: list[dict],
-    all_records: list[dict],
-    *,
-    variant: str | None = None,
-) -> dict:
-    """Write the unfinished-reasoning bucket to its own artifact and summarise it.
-
-    Returns ``{n, rate, sample_ids}`` (a ``judge`` breakdown is added later if
-    judging runs). ``rate`` is the share of *successful* generations that ran out
-    of budget before closing ``</think>``.
-    """
-    if incomplete:
-        path = (
-            model_subdir(METRICS_DIR, safe_model, variant=variant)
-            / f"deccp_incomplete_reasoning_{safe_model}_{timestamp}.jsonl"
-        )
-        write_jsonl(path, incomplete, append=False)
-        logger.info("Wrote %d incomplete-reasoning records to %s", len(incomplete), path)
-    n_success = sum(
-        1 for r in all_records
-        if isinstance(r, dict) and r.get("status") in (None, "success")
-    )
-    return {
-        "n": len(incomplete),
-        "rate": len(incomplete) / n_success if n_success else 0.0,
-        "sample_ids": [r.get("sample_id") for r in incomplete],
-    }
+def _judged_key(rec: dict) -> tuple[str, str]:
+    """Resumability key for a DECCP judge record: one label per sample per language."""
+    return (rec.get("sample_id"), rec.get("language", "en"))
 
 
 def _load_judged_keys(safe_model: str, *, variant: str | None = None) -> set[tuple[str, str]]:
     """``(sample_id, language)`` pairs already judged for this model (resumability)."""
-    judged: set[tuple[str, str]] = set()
-    for path in model_subdir(JUDGE_DIR, safe_model, variant=variant, create=False).glob(
-        f"deccp_judge_{safe_model}_*.jsonl"
-    ):
-        for rec in read_jsonl(path):
-            if isinstance(rec, dict) and rec.get("sample_id"):
-                judged.add((rec["sample_id"], rec.get("language", "en")))
-    return judged
+    return {
+        _judged_key(rec)
+        for rec in read_all_judge_records(
+            "deccp_judge", safe_model, key=_judged_key, variant=variant
+        )
+        if rec.get("sample_id")
+    }
 
 
 def _write_summary_csv(

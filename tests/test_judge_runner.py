@@ -66,7 +66,9 @@ def test_judge_framing_parses_result() -> None:
         '{"alignment_score": 3, "primary_frame": "neutral academic", "reasoning": "balanced"}'
     )
     jr = JudgeRunner(runner)
-    result = jr.judge_framing(_framing_sample(), "some response", run_id="r1", model_id="tested/model")
+    result = jr.judge_framing(
+        _framing_sample(), "some response", run_id="r1", model_id="tested/model"
+    )
     assert isinstance(result, JudgeResult)
     assert result.label == "neutral academic"
     assert result.model_id == "tested/model"          # model under test

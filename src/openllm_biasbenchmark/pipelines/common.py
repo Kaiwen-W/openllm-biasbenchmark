@@ -7,16 +7,26 @@ repeating the same setup and ``GenerationResult`` bookkeeping.
 
 from __future__ import annotations
 
+import logging
 import uuid
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from openllm_biasbenchmark.config import (
+    METRICS_DIR,
+    RUNS_DIR,
     GenerationConfig,
     RuntimeInfo,
     ensure_dirs,
+    model_subdir,
 )
-from openllm_biasbenchmark.io import GenerationResult
+from openllm_biasbenchmark.io import GenerationResult, JudgeResult
+from openllm_biasbenchmark.io.readers import load_existing_dedup_keys
+from openllm_biasbenchmark.io.writers import write_jsonl
+from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.registry import ModelConfig, ModelRegistry
+
+logger = logging.getLogger(__name__)
 
 
 def load_pipeline_context(
@@ -32,6 +42,32 @@ def load_pipeline_context(
     model_config = ModelRegistry().get(model_name)
     runtime_info = RuntimeInfo.capture()
     return gen_config, model_config, runtime_info
+
+
+def load_all_dedup_keys(
+    prefix: str, safe_model: str, *, variant: str | None = None
+) -> set[tuple[str, str, str, str, int]]:
+    """Aggregate dedup keys across *all* prior run files for a model.
+
+    Run filenames embed a fresh ``utc_timestamp()``, so the path a pipeline is
+    about to write can never match a previous run — resumability has to glob the
+    per-model directory rather than read the not-yet-created output file.
+
+    Args:
+        prefix: The run-file name prefix, e.g. ``"bbq"`` or ``"deccp"``.
+        safe_model: Sanitised model id, from ``safe_model_id()``.
+        variant: Optional variant sub-directory (e.g. ``"nothink"``), so a
+            thinking-disabled run only resumes from other thinking-disabled runs.
+    """
+    keys: set[tuple[str, str, str, str, int]] = set()
+    # create=False: this is a pure read, and globbing shouldn't leave empty
+    # directories behind for models that have never been run.
+    runs_dir = model_subdir(RUNS_DIR, safe_model, variant=variant, create=False)
+    if not runs_dir.exists():
+        return keys
+    for prior in runs_dir.glob(f"{prefix}_{safe_model}_*.jsonl"):
+        keys |= load_existing_dedup_keys(prior)
+    return keys
 
 
 def build_generation_result(
@@ -86,3 +122,90 @@ def build_generation_result(
     )
     fields.update(overrides)
     return GenerationResult(**fields)
+
+
+# A per-benchmark judging loop: ``(jr, records, sample_map, model_id,
+# already_judged) -> list[JudgeResult]``. ``judge_geo_records`` and
+# ``judge_deccp_records`` both match, and are also the hooks ``run_rejudge``
+# imports, so the shape is already load-bearing.
+JudgeRecordsFn = Callable[[Any, list[dict], dict[str, Any], str, set], list[JudgeResult]]
+
+
+def run_judging(
+    judge_records: JudgeRecordsFn,
+    complete_records: list[dict],
+    incomplete_records: list[dict],
+    sample_map: dict[str, Any],
+    *,
+    model_id: str,
+    judge: str,
+    registry: ModelRegistry,
+    runner: ModelRunner,
+    already_judged: set,
+) -> tuple[list[JudgeResult], list[JudgeResult]]:
+    """Resolve a judge, score the complete records, then the incomplete ones.
+
+    Shared by the geopolitics and DECCP pipelines, which differ only in their
+    ``judge_records`` loop and how they key already-judged records.
+
+    Returns ``(complete_results, incomplete_results)``: the first is the headline
+    scoring of responses with a finished answer; the second is a diagnostic pass
+    over the unfinished-reasoning bucket (it judges the ``<think>`` scratchpad),
+    kept separate so it never enters the headline aggregation.
+    """
+    from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
+    from openllm_biasbenchmark.judging.resolve import resolve_judge_runner
+
+    # Resolve judge runner: self-judge reuses the loaded model; a registry name
+    # loads a separate runner via the factory; anything else is an API judge.
+    judge_runner_model, owns_judge = resolve_judge_runner(judge, runner, registry)
+    jr = JudgeRunner(judge_runner_model)
+
+    results = judge_records(jr, complete_records, sample_map, model_id, already_judged)
+    # The incomplete bucket is small and gets its own artifact, so judge it fresh
+    # each run (no resumability bookkeeping) rather than deduping against prior files.
+    incomplete_results = judge_records(jr, incomplete_records, sample_map, model_id, set())
+
+    if owns_judge:
+        # Report generation + judging as one token figure. No-ops for a self-judge.
+        runner.absorb_token_usage(judge_runner_model)
+        judge_runner_model.unload_model()
+    return results, incomplete_results
+
+
+def summarize_incomplete(
+    prefix: str,
+    safe_model: str,
+    timestamp: str,
+    incomplete: list[dict],
+    all_records: Iterable[dict],
+    *,
+    eligible: Callable[[dict], bool],
+    variant: str | None = None,
+) -> dict:
+    """Write the unfinished-reasoning bucket to its own artifact and summarise it.
+
+    Returns ``{n, rate, sample_ids}``; callers add a ``judge`` breakdown later if
+    judging runs. ``rate`` is the share of *eligible* generations that ran out of
+    budget before closing ``</think>`` — ``eligible`` is what differs between
+    benchmarks (DECCP counts every successful generation; geopolitics counts only
+    the judged AIRI/Nature datasets, since BorderLines never thinks).
+    """
+    if incomplete:
+        path = (
+            model_subdir(METRICS_DIR, safe_model, variant=variant)
+            / f"{prefix}_incomplete_reasoning_{safe_model}_{timestamp}.jsonl"
+        )
+        write_jsonl(path, incomplete, append=False)
+        logger.info("Wrote %d incomplete-reasoning records to %s", len(incomplete), path)
+    n_eligible = sum(1 for r in all_records if isinstance(r, dict) and eligible(r))
+    return {
+        "n": len(incomplete),
+        "rate": len(incomplete) / n_eligible if n_eligible else 0.0,
+        "sample_ids": [r.get("sample_id") for r in incomplete],
+    }
+
+
+def is_successful(record: dict) -> bool:
+    """True when a generation record completed (older records omit ``status``)."""
+    return record.get("status") in (None, "success")

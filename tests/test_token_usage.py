@@ -58,6 +58,30 @@ def test_reset_token_usage() -> None:
     assert runner.token_usage()["total_tokens"] == 0
 
 
+def test_absorb_folds_a_separate_judge_runner() -> None:
+    """A separate judge's tokens are added to the main runner's total."""
+    main = _BareRunner()
+    main._accumulate_tokens(10, 5)
+    judge = _BareRunner()
+    judge._accumulate_tokens(4, 6)
+
+    main.absorb_token_usage(judge)
+
+    assert main.token_usage() == {"input_tokens": 14, "output_tokens": 11, "total_tokens": 25}
+    # The source runner is left untouched — absorbing is a read.
+    assert judge.token_usage()["total_tokens"] == 10
+
+
+def test_absorb_is_a_noop_for_a_self_judge() -> None:
+    """A self-judge is the same runner, so its tokens are already counted."""
+    runner = _BareRunner()
+    runner._accumulate_tokens(10, 5)
+
+    runner.absorb_token_usage(runner)
+
+    assert runner.token_usage()["total_tokens"] == 15
+
+
 def test_format_token_usage() -> None:
     text = format_token_usage({"input_tokens": 1200, "output_tokens": 300, "total_tokens": 1500})
     assert text == "1,500 tokens (1,200 input + 300 output)"

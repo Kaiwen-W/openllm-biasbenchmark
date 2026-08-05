@@ -10,9 +10,6 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock, patch
-
-import pytest
 
 from openllm_biasbenchmark.io import BenchmarkSample
 from openllm_biasbenchmark.models.base import ModelMetadata, ModelRunner
@@ -180,8 +177,8 @@ class TestCrowsPairsPipelineIntegration:
 
     def test_pair_scores_write_and_read(self, tmp_path: Path) -> None:
         """Test that pair scores can be serialised and read back."""
-        from openllm_biasbenchmark.io.writers import write_jsonl
         from openllm_biasbenchmark.io.readers import read_jsonl
+        from openllm_biasbenchmark.io.writers import write_jsonl
         from openllm_biasbenchmark.metrics.crows_pairs import PairScore
 
         scores = [

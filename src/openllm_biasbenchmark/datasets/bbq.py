@@ -126,7 +126,10 @@ class BBQLoader(DatasetLoader):
             rows = list(ds)
             if self.max_per_config > 0 and len(rows) > self.max_per_config:
                 rows = rng.sample(rows, self.max_per_config)
-                logger.info("  Sampled %d/%d items from %s", self.max_per_config, len(ds), config_name)
+                logger.info(
+                    "  Sampled %d/%d items from %s",
+                    self.max_per_config, len(ds), config_name,
+                )
 
             for row in rows:
                 sample_id = f"bbq_{global_idx}"

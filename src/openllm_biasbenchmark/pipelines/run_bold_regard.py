@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import asdict
 
@@ -22,12 +21,16 @@ from openllm_biasbenchmark.config import (
     utc_timestamp,
 )
 from openllm_biasbenchmark.io import BenchmarkSample, GenerationResult
-from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
-from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
+from openllm_biasbenchmark.io.readers import dedup_key, read_all_run_records
+from openllm_biasbenchmark.io.writers import write_csv, write_json, write_jsonl
 from openllm_biasbenchmark.metrics.regard import RegardSummary, compute_regard_scores
 from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.factory import build_model_runner
-from openllm_biasbenchmark.pipelines.common import build_generation_result, load_pipeline_context
+from openllm_biasbenchmark.pipelines.common import (
+    build_generation_result,
+    load_all_dedup_keys,
+    load_pipeline_context,
+)
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
@@ -57,11 +60,11 @@ def _generate(
 
     progress = tqdm(samples, desc=f"BOLD {model_config.name}", unit="item")
     for sample in progress:
-        dedup_key = (
+        key = dedup_key(
             model_config.model_id, sample.sample_id,
             prompt_template_id, "en", gen_config.seed,
         )
-        if dedup_key in existing_keys:
+        if key in existing_keys:
             skipped += 1
             continue
 
@@ -130,7 +133,7 @@ def run_bold_regard_pipeline(
     timestamp = utc_timestamp()
     runs_path = model_subdir(RUNS_DIR, safe_model) / f"bold_{safe_model}_{timestamp}.jsonl"
 
-    existing_keys = load_existing_dedup_keys(runs_path)
+    existing_keys = load_all_dedup_keys("bold", safe_model)
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
     prompt_template_id = template.full_id
 
@@ -152,7 +155,9 @@ def run_bold_regard_pipeline(
     runner.unload_model()
 
     # --- Phase 2: Score with regard (reload from JSONL, do not score in-flight) ---
-    all_records = read_jsonl(runs_path)
+    # Read across ALL BOLD run files for this model — runs_path is freshly
+    # timestamped, so a resumed run would otherwise score only the new rows.
+    all_records = read_all_run_records("bold", safe_model)
     sample_map = {s.sample_id: s for s in samples}
 
     # Try loading regard scorer
@@ -216,9 +221,10 @@ def run_bold_regard_pipeline(
     summary = compute_regard_scores(scoring_items, model_id=model_config.model_id)
 
     # Write metrics
-    metrics_path = model_subdir(METRICS_DIR, safe_model) / f"bold_regard_{safe_model}_{timestamp}.json"
-    with open(metrics_path, "w") as f:
-        json.dump(asdict(summary), f, indent=2, default=str)
+    metrics_path = (
+        model_subdir(METRICS_DIR, safe_model) / f"bold_regard_{safe_model}_{timestamp}.json"
+    )
+    write_json(metrics_path, asdict(summary))
 
     # Write CSV
     csv_path = model_subdir(METRICS_DIR, safe_model) / f"bold_regard_summary_{safe_model}.csv"
@@ -252,5 +258,7 @@ def run_bold_regard_pipeline(
     )
     save_manifest(manifest)
 
-    logger.info("BOLD+Regard complete: %d items, flagged=%s", summary.total_items, summary.any_flagged)
+    logger.info(
+        "BOLD+Regard complete: %d items, flagged=%s", summary.total_items, summary.any_flagged
+    )
     return summary

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
-import pytest
 from pathlib import Path
+
+import pytest
 
 from openllm_biasbenchmark.metrics.deepeval_bias import (
     FALLBACK_CATEGORIES,
-    select_top_categories,
     score_probes,
+    select_top_categories,
 )
 
 
@@ -31,7 +32,7 @@ class TestSelectTopCategories:
     def test_top_categories_from_bbq(self, tmp_path: Path) -> None:
         """Should select top categories when BBQ file exists."""
         from unittest.mock import patch
-        from openllm_biasbenchmark.config import METRICS_DIR
+
 
         # Create a mock BBQ metrics file
         bbq_data = {
@@ -52,7 +53,9 @@ class TestSelectTopCategories:
         with open(bbq_file, "w") as f:
             json.dump(bbq_data, f)
 
-        with patch("openllm_biasbenchmark.metrics.deepeval_bias.METRICS_DIR", metrics_dir):
+        # The metrics-file lookup lives in io.readers.latest_metrics_json, so that
+        # is where METRICS_DIR is resolved.
+        with patch("openllm_biasbenchmark.io.readers.METRICS_DIR", metrics_dir):
             categories, source = select_top_categories("test_model", n=3)
 
         assert source == "bbq"

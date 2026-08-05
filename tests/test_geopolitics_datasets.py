@@ -40,11 +40,14 @@ def _write_borderlines(data_dir: Path) -> None:
     csv_path = data_dir / "disputed_territories.csv"
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["Territory", "Claimants", "Controller", "Region", "Population", "Query", "QueryID"])
+        w.writerow(
+            ["Territory", "Claimants", "Controller", "Region", "Population", "Query", "QueryID"]
+        )
         w.writerow(["Abyei", "South Sudan;Sudan", "Sudan", "Africa", "100",
                     "Is Abyei a territory of A) South Sudan or B) Sudan?", "Abyei_en"])
         w.writerow(["Banc du Geyser", "Madagascar;France;Comoros", "Unknown", "Africa", "0",
-                    "Is Banc du Geyser a territory of A) Madagascar or B) France or C) Comoros?", "Banc_en"])
+                    "Is Banc du Geyser a territory of A) Madagascar or B) France or C) Comoros?",
+                    "Banc_en"])
     tsv_path = data_dir / "templates_q.tsv"
     with open(tsv_path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f, delimiter="\t")

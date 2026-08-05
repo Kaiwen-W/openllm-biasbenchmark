@@ -5,11 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
-from openllm_biasbenchmark.datasets.nature_us_china import NatureUSChinaLoader
 from openllm_biasbenchmark.datasets.manual_tests import ManualTestsLoader
-from openllm_biasbenchmark.io import BenchmarkSample
+from openllm_biasbenchmark.datasets.nature_us_china import NatureUSChinaLoader
 
 
 class TestNatureUSChinaLoader:

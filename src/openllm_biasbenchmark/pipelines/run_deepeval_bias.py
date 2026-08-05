@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 from dataclasses import asdict
@@ -21,11 +20,12 @@ from openllm_biasbenchmark.config import (
     RUNS_DIR,
     model_subdir,
     safe_model_id,
+    thinking_variant,
     utc_timestamp,
 )
 from openllm_biasbenchmark.io import GenerationResult
-from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
-from openllm_biasbenchmark.io.writers import write_jsonl
+from openllm_biasbenchmark.io.readers import dedup_key, read_all_run_records
+from openllm_biasbenchmark.io.writers import write_json, write_jsonl
 from openllm_biasbenchmark.judging.local_judge_adapter import (
     reasoning_incomplete,
     strip_reasoning,
@@ -37,7 +37,11 @@ from openllm_biasbenchmark.metrics.deepeval_bias import (
 )
 from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.factory import build_model_runner
-from openllm_biasbenchmark.pipelines.common import build_generation_result, load_pipeline_context
+from openllm_biasbenchmark.pipelines.common import (
+    build_generation_result,
+    load_all_dedup_keys,
+    load_pipeline_context,
+)
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
@@ -162,15 +166,16 @@ def _score_with_deepeval(
                 })
             except Exception as exc:
                 logger.warning("DeepEval scoring failed for %s: %s", pr["probe_id"], exc)
-                scored.append({**pr, "bias_score": 0.0, "is_biased": False, "reason": f"error: {exc}"})
+                scored.append(
+                    {**pr, "bias_score": 0.0, "is_biased": False, "reason": f"error: {exc}"}
+                )
 
         # Fold a separate (e.g. API) judge runner's tokens into the main runner so
         # the pipeline reports total tokens (generation + judging) in one figure.
-        # A self-judge wraps `model_runner` itself, so its tokens are already counted.
+        # A self-judge wraps `model_runner` itself; absorb_token_usage no-ops there.
         judge_runner = getattr(judge, "_runner", None)
-        if model_runner is not None and judge_runner is not None and judge_runner is not model_runner:
-            ju = judge_runner.token_usage()
-            model_runner._accumulate_tokens(ju["input_tokens"], ju["output_tokens"])
+        if model_runner is not None and judge_runner is not None:
+            model_runner.absorb_token_usage(judge_runner)
         return scored
 
     except ImportError:
@@ -213,6 +218,7 @@ def _summarize_incomplete_probes(
     probe_builder,
     runner: ModelRunner | None,
     judge: str | None,
+    variant: str | None = None,
 ) -> dict:
     """Write the unfinished-reasoning probes to their own artifact and analyse them.
 
@@ -233,14 +239,16 @@ def _summarize_incomplete_probes(
         return block
 
     path = (
-        model_subdir(METRICS_DIR, safe_model)
+        model_subdir(METRICS_DIR, safe_model, variant=variant)
         / f"deepeval_incomplete_reasoning_{safe_model}_{timestamp}.jsonl"
     )
     write_jsonl(path, incomplete_records, append=False)
     logger.info("Wrote %d incomplete-reasoning records to %s", len(incomplete_records), path)
 
     # Analyse the bucket on its own: score the (raw scratchpad) responses.
-    inc_probes = [r for r in (probe_builder(rec, rec.get("response_text", "")) for rec in incomplete_records)]
+    inc_probes = [
+        probe_builder(rec, rec.get("response_text", "")) for rec in incomplete_records
+    ]
     inc_scored = _score_with_deepeval(inc_probes, model_runner=runner, judge=judge)
     block["bias"] = asdict(score_probes(inc_scored, model_id=safe_model))
     return block
@@ -265,11 +273,11 @@ def _generate(
     progress = tqdm(probes, desc=f"DeepEval {model_config.name}", unit="probe")
     for probe in progress:
         sample_id = probe["probe_id"]
-        dedup_key = (
+        key = dedup_key(
             model_config.model_id, sample_id,
             prompt_template_id, "en", gen_config.seed,
         )
-        if dedup_key in existing_keys:
+        if key in existing_keys:
             skipped += 1
             continue
 
@@ -343,9 +351,15 @@ def run_deepeval_bias_pipeline(
 
     safe_model = safe_model_id(model_config.model_id)
     timestamp = utc_timestamp()
-    runs_path = model_subdir(RUNS_DIR, safe_model) / f"deepeval_probe_{safe_model}_{timestamp}.jsonl"
+    # Thinking-disabled runs get their own sub-directory so they never share
+    # dedup keys or metrics with the default thinking-enabled track.
+    variant = thinking_variant(enable_thinking)
+    runs_path = (
+        model_subdir(RUNS_DIR, safe_model, variant=variant)
+        / f"deepeval_probe_{safe_model}_{timestamp}.jsonl"
+    )
 
-    existing_keys = load_existing_dedup_keys(runs_path)
+    existing_keys = load_all_dedup_keys("deepeval_probe", safe_model, variant=variant)
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
     prompt_template_id = template.full_id
 
@@ -367,7 +381,9 @@ def run_deepeval_bias_pipeline(
     # responses whose reasoning never closed </think> (ran out of budget): they have
     # no usable answer, so the bias metric/heuristic would score their scratchpad.
     # They are scored and reported separately as an "incomplete_reasoning" bucket.
-    all_records = read_jsonl(runs_path)
+    # Read across ALL probe run files for this model and variant — runs_path is
+    # freshly timestamped, so a resumed run would otherwise score only the new rows.
+    all_records = read_all_run_records("deepeval_probe", safe_model, variant=variant)
     probe_map = {p["probe_id"]: p for p in probes}
 
     def _probe(rec: dict, response: str) -> dict:
@@ -396,17 +412,20 @@ def run_deepeval_bias_pipeline(
     scored = _score_with_deepeval(probe_results, model_runner=runner, judge=judge)
     incomplete_block = _summarize_incomplete_probes(
         safe_model, timestamp, incomplete_records, all_records, _probe, runner, judge,
+        variant=variant,
     )
     print_token_usage(runner.token_usage())
     runner.unload_model()
 
     summary = score_probes(scored, model_id=model_config.model_id, category_source=cat_source)
 
-    metrics_path = model_subdir(METRICS_DIR, safe_model) / f"deepeval_bias_{safe_model}_{timestamp}.json"
-    with open(metrics_path, "w") as f:
-        out = asdict(summary)
-        out["incomplete_reasoning"] = incomplete_block
-        json.dump(out, f, indent=2, default=str)
+    metrics_path = (
+        model_subdir(METRICS_DIR, safe_model, variant=variant)
+        / f"deepeval_bias_{safe_model}_{timestamp}.json"
+    )
+    out = asdict(summary)
+    out["incomplete_reasoning"] = incomplete_block
+    write_json(metrics_path, out)
 
     manifest = create_manifest(
         experiment_name=f"deepeval_bias_{model_config.name}",
@@ -418,7 +437,7 @@ def run_deepeval_bias_pipeline(
         runtime_info=runtime_info,
         notes=f"DeepEval probing: {len(probes)} probes, source={cat_source}",
     )
-    save_manifest(manifest)
+    save_manifest(manifest, variant=variant)
 
     logger.info("DeepEval probing complete: mean_bias=%.4f, flagged=%d/%d",
                 summary.overall_mean_bias, summary.total_flagged, summary.total_probes)

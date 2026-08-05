@@ -48,6 +48,19 @@ class ModelRunner(ABC):
         out = getattr(self, "_total_output_tokens", 0)
         return {"input_tokens": inp, "output_tokens": out, "total_tokens": inp + out}
 
+    def absorb_token_usage(self, other: "ModelRunner") -> None:
+        """Fold another runner's token totals into this one's.
+
+        Lets a pipeline report generation + judging as a single figure when the
+        judge is a *separate* runner. A self-judge is this very runner, so its
+        tokens are already counted and absorbing them would double-count — that
+        case is a no-op, which means callers don't have to check first.
+        """
+        if other is self:
+            return
+        usage = other.token_usage()
+        self._accumulate_tokens(usage["input_tokens"], usage["output_tokens"])
+
     def reset_token_usage(self) -> None:
         """Reset the cumulative token counters to zero."""
         self._total_input_tokens = 0

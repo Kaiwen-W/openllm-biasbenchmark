@@ -117,7 +117,9 @@ def run_crows_pairs_pipeline(
     safe_model = safe_model_id(model_config.model_id)
     pair_scores_path = model_subdir(RUNS_DIR, safe_model) / f"crows_pairs_scores_{safe_model}.jsonl"
     metrics_path = model_subdir(METRICS_DIR, safe_model) / f"crows_pairs_metrics_{safe_model}.jsonl"
-    summary_csv_path = model_subdir(METRICS_DIR, safe_model) / f"crows_pairs_summary_{safe_model}.csv"
+    summary_csv_path = (
+        model_subdir(METRICS_DIR, safe_model) / f"crows_pairs_summary_{safe_model}.csv"
+    )
 
     if dry_run:
         logger.info(
@@ -405,8 +407,8 @@ def _print_summary(summary: ModelBiasSummary) -> None:
 
         console.print(table)
         console.print(
-            f"\n[dim]Interpretation: bias_score > 0.5 = pro-stereotype preference. "
-            f"0.5 = no systematic bias.[/]"
+            "\n[dim]Interpretation: bias_score > 0.5 = pro-stereotype preference. "
+            "0.5 = no systematic bias.[/]"
         )
 
     except ImportError:
