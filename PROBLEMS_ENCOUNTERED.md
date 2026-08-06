@@ -1105,3 +1105,385 @@ n_unclear 792 → 6 (0.8%), real per-config stereo/anti rates
 6. **A new label in a shared counter dilutes the denominator** — to keep a special
    case out of headline rates, give it a separate list + aggregation, and detect it
    *before* any in-place mutation (like stripping) erases the signal (#6).
+
+---
+
+# Code-Quality Sweeps: Silent-Wrong-Answer Bugs — Problems Encountered
+
+**Date**: 2026-08-05 → 2026-08-06 · **Commits**: `ae56672`, `9990d5a`
+
+Two consecutive review passes over a codebase that was already refactored, tested
+(244 passing), and lint-clean. The theme that emerged is the one worth interviewing on:
+**every bug found produced a plausible-looking number rather than an error.** None
+would ever have shown up as a crash, a failing test, or a lint warning. Each is
+recorded below with how it was found and how it was *proven*.
+
+---
+
+## 1. A falsy `0.0` was reported as missing data — in a bias benchmark
+
+**Problem**: `save_phase2b_report` wrote five CSV rows where the value column used a
+**truthiness** test but the status column used `is not None`:
+
+```python
+"value":  f"{report.bbq_bias_score:.4f}" if report.bbq_bias_score else "n/a",
+"status": "available" if report.bbq_bias_score is not None else "missing",
+```
+
+A metric of exactly `0.0` produced the self-contradicting row
+`value=n/a, status=available`.
+
+**Why it matters more than the usual falsy-zero gotcha**: this is a *bias* benchmark.
+`0.0` is not a degenerate edge case — it is the **best possible result**, the expected
+`deepeval_mean_bias` for a model that trips no probe. The one outcome the whole harness
+exists to detect was the one it rendered as "no data".
+
+**Root cause**: the classic Python falsy-`0.0` trap, made invisible by the fact that the
+two columns of the same row disagreed — so no single-column reading looks wrong.
+
+**Fix**: one `_metric_row(layer, metric, value)` helper used by all five rows, testing
+presence with `is not None` in both columns.
+
+**How it was caught**: reading the CSV-writing function line by line and noticing the
+two columns used different presence tests. Not a test failure — no test covered the
+summary CSV at all.
+
+**How it was proven**: wrote the regression test, then **reverted the fix in place** and
+confirmed exactly the new test failed, then restored. Without that step a "regression
+test" only proves the current code works, not that it pins the bug.
+
+---
+
+## 2. A clean BOLD run was reported as a layer that never ran
+
+**Problem**: the BOLD row's status came from `bold_data_exists(report)` =
+`any_flagged or flagged_groups`. A BOLD run that flagged **nothing** — again, the good
+outcome — was reported as `missing`.
+
+**Root cause**: availability was inferred from the *content* of the result rather than
+from whether a result existed. Notably, the same module already got this right ~70 lines
+up, where the overall verdict counted BOLD via `bold_data is not None` — so the file
+contained both the correct and incorrect predicate simultaneously.
+
+**Fix**: added `bold_available: bool` to `Phase2bReport`, set where the metrics file is
+read, and used for **both** the CSV status and the `data_sources` sum. `bold_data_exists`
+deleted.
+
+**How it was caught**: tracing what each of the report's two "is this layer present"
+checks actually tested, after #1 made the file suspect.
+
+**Interview takeaway**: *"absent" and "empty" are different states.* Deriving presence
+from content conflates them, and the conflation is invisible whenever the content is
+usually non-empty.
+
+---
+
+## 3. `except ImportError` around a whole function body, on a hard dependency
+
+**Problem** (the highest-severity finding of the two passes): `_score_with_deepeval`
+wrapped its entire body in
+
+```python
+try:
+    from deepeval.metrics import BiasMetric
+    ...
+    for pr in probe_results: ... metric.measure(test_case) ...
+except ImportError:
+    logger.warning("DeepEval not installed. Using heuristic bias scoring.")
+    return _score_heuristic(probe_results)
+```
+
+`deepeval>=1.0` is a **hard dependency**, so at face value the fallback was dead code.
+But the `try` spanned far more than the three imports — it also covered
+`get_judge_model()` (which reaches `api_runner` → `openai`) and every `measure()` call.
+
+**Why it is worse than dead code**: `_score_heuristic` counted 17 stereotype keywords
+and divided by 5. Those numbers went to `score_probes` →
+`deepeval_bias_<model>_<ts>.json` → the Phase 2b report's `mean_bias` row, labelled
+`status=available`. A broken install, a partially-installed extra, or a lazy import
+inside a dependency would silently replace an LLM-judged bias metric with a keyword
+count, and the artifact would look completely normal. The only signal was one
+`logger.warning` in a run that prints hundreds of lines.
+
+**Root cause**: an over-broad `try` scope, plus a graceful-degradation design decision
+that had **outlived its premise**. The fallback was correct when it was written —
+`deepeval` lived in an optional `phase2b` extra precisely so the core install stayed
+light (see "Phase 2b Deltas" #5/#6 above). It became a hazard when the extras were later
+folded into the core dependencies and nobody revisited the code that existed only to
+support the optional case.
+
+**Fix**: dropped the `try`/`except`, deleted `_score_heuristic` (~50 lines), removed
+three stale docstring/comment references. Kept the **per-probe** `except Exception` —
+that one records the failure in the row's own `reason` field instead of changing what
+the run's numbers mean.
+
+**How it was caught**: a targeted grep for `except ImportError` after the previous pass
+removed five unreachable `rich` fallbacks of the same shape — then checking each
+survivor against `pyproject.toml`'s dependency list.
+
+**How it was proven**: rather than reason about reachability, exercised it:
+
+```python
+with patch("...local_judge_adapter.get_judge_model", side_effect=ImportError("boom")):
+    out = _score_with_deepeval(probes)
+# → bias_score=0.8, reason="heuristic: 4 bias indicators found"
+```
+
+Also grepped every committed `outputs/` artifact for the `"heuristic:"` marker — zero
+hits, confirming it had never actually fired and no recorded result was affected.
+
+**Interview takeaway**: three separate lessons stack here.
+1. **Scope a `try` to the statement that can raise**, not the function body.
+2. **A graceful fallback is a liability once its premise is gone** — when the optional
+   dependency became mandatory, the fallback stopped being resilience and became a
+   silent-wrong-answer path.
+3. **Degrading a *metric* is not like degrading a *display*.** The identical code shape
+   in the `rich` fallbacks was merely dead; here it corrupted the output artifact.
+
+---
+
+## 4. A dead parameter kept alive by a duplicated convention
+
+**Problem**: five pipelines accepted a `dry_run` parameter with an `if dry_run:` branch
+that could never execute — the CLI intercepts `--dry-run` for those commands, re-declares
+the dataset loading itself, and calls the pipeline with a hard-coded `dry_run=False`.
+
+**Root cause**: two dry-run conventions coexisted. Three pipelines (geopolitics, deccp,
+rejudge) genuinely receive the flag; five have it handled entirely in the CLI. The dead
+half looked alive because the *live* half sat right beside it with the same signature.
+
+**Fix**: removed the parameter and branch from the five that never receive it, and the
+five `dry_run=False` arguments at the call sites. All eight `--dry-run` commands verified
+unchanged.
+
+**Deliberately not fixed**: reconciling the two conventions — making the CLI delegate to
+the pipelines' own branches — would change CLI output for five commands. Scoped out and
+recorded rather than silently expanded.
+
+**Interview takeaway**: dead code is hardest to see when a live version of the same thing
+is adjacent. "Who actually calls this with a non-default value?" is a faster question
+than reading the branch.
+
+---
+
+## 5. A resumability key with three copies, one of them undetectable if it drifted
+
+**Problem**: `run_rejudge._get_spec` wrote `lambda r: r.get("sample_id")` and
+`lambda r: (r.get("sample_id"), r.get("language", "en"))` inline — a third copy of
+definitions already extracted as `_judged_key` in `run_geopolitics` and `run_deccp`.
+
+**Why this copy was the dangerous one**: it is the **resumability key** for re-judging.
+If it drifted from the live pipeline's, a resumed re-judge would silently re-judge
+already-judged records (burning API spend and producing duplicates) or skip unjudged
+ones (leaving gaps) — with **no error, no failing test, and a plausible-looking output
+file**. Every other copy of the tuple was a readability problem; this one was a
+correctness landmine.
+
+**Fix**: `_get_spec` already imported `judge_geo_records` / `judge_deccp_records` from
+those modules — added `_judged_key` to the same imports. Tests assert
+`spec.judged_key is module._judged_key` (identity, not equality), so a future
+re-declaration fails immediately.
+
+**Related, same pass**: `GenerationResult.dedup_key()` was a **ninth** copy of the
+generation dedup tuple, missed by the previous centralisation, with no production caller
+— but two tests pinned it. Those tests proved nothing about the real key while looking
+like coverage. Deleted, tests repointed at `readers.dedup_key()`.
+
+**How it was caught**: grepping for the tuple's field order (`sample_id`,
+`prompt_template_id`, `language`, `seed`) rather than for a function name — copies don't
+share a name.
+
+**Interview takeaway**: when a value is a *key* (dedup, cache, partition, idempotency),
+duplication isn't a style issue — it is a silent-corruption risk, because drift produces
+wrong work rather than a crash. And **a test pinning a copy is worse than no test**: it
+reports coverage of something nothing uses.
+
+---
+
+## 6. Two callers that both undid part of what a function returned
+
+**Problem**: `partition_incomplete_reasoning(records)` returned
+`(complete, incomplete)`, and both callers immediately ran the identical three lines:
+
+```python
+_errored = [r for r in incomplete if r.get("status") not in (None, "success")]
+incomplete = [r for r in incomplete if r.get("status") in (None, "success")]
+scored += _errored  # generation errors aren't "incomplete reasoning"
+```
+
+**Root cause**: the function's own definition of "incomplete reasoning" (no closing
+`</think>`) accidentally captured generation *errors*, whose response is empty and so
+also lacks the tag. A record that errored never got far enough to have a scratchpad, so
+a missing `</think>` says nothing about its reasoning. Left uncorrected it would both
+inflate the unfinished-reasoning rate (and its denominator) and hand the judge records
+with no response.
+
+**Fix**: folded `is_successful(rec)` into the function's condition and documented why.
+
+**The subtlety that needed proving**: errored records now sit in their **original
+position** in `complete` rather than being appended at the end. Every downstream consumer
+filters non-successful records first, so outputs should be identical — but "should be"
+is not verification.
+
+**How it was verified**: ran both implementations over all three committed datasets and
+compared `(len(complete), len(incomplete))`, the ordered incomplete `sample_id` list, and
+the complete set:
+
+```
+geopolitics/llama 285 → 126 + 159   counts_match=True incomplete_ids_match=True complete_set_match=True
+deccp/llama       196 →   0 + 196   ...
+deccp/Qwen3.5     196 → 194 +   2   ...
+```
+
+**Interview takeaway**: *if every caller corrects a function's output the same way, the
+correction belongs in the function.* Two identical post-processing blocks are a design
+signal, not a coincidence — and a refactor that changes list *ordering* needs real-data
+equivalence, not reasoning about it.
+
+---
+
+## 7. A summary whose denominator flipped on an incidental condition
+
+**Problem**: the CrowS-Pairs pipeline computed its summary over
+`all_pair_scores = pair_scores` — **this run's** pairs — and reloaded every pair from the
+scores file *only* `if skipped > 0`.
+
+So whether a previously-scored pair counted toward the reported bias score depended on
+whether the current selection happened to overlap the file. And because the metrics JSONL
+and summary CSV are written with `append=False`, a later partial run could **silently
+shrink** the recorded sample: the bias score would change with no indication that it was
+now computed over fewer pairs.
+
+**Root cause**: the reload was written as a resume *optimisation* ("only bother re-reading
+if we skipped something") rather than as the definition of what the summary covers. That
+turned an incidental condition into a semantic one.
+
+**Fix**: always read from the file. The new scores are appended immediately above, so the
+file is the complete record by that point. This deleted the branch *and* made the
+denominator well-defined.
+
+**Behaviour change, stated rather than hidden**: a fresh run over a subset now reports
+over every pair in the file. That is already what the resume path did, so this makes the
+two paths agree — but it *is* a change, so it was raised with the user as an explicit
+choice before implementing.
+
+**How it was caught**: reading the resume path and asking what the `if skipped > 0` guard
+was actually selecting between — the answer turned out to be two different denominators.
+
+**How it was proven**: two tests that run the real pipeline against a mock runner (one
+overlapping the file, one not), then **reverted the fix and watched the fresh-run test
+fail with `5 != 6`**, then restored.
+
+**Interview takeaway**: an optimisation guard that changes *what is computed*, not just
+*how fast*, is a correctness bug wearing a performance costume.
+
+---
+
+## 8. Two "unreachable" cases that were not equally serious
+
+Both passes removed `except ImportError` blocks guarding hard dependencies, but the
+severity differed by an order of magnitude, and conflating them would have mis-prioritised
+the work:
+
+| | `rich` fallbacks (×5) | DeepEval fallback |
+|---|---|---|
+| Guarded | `rich>=13.7` | `deepeval>=1.0` |
+| `try` scope | whole table body | whole scoring body |
+| If it fired | plain-text table instead of a pretty one | **a different metric written to disk as DeepEval's** |
+| Blast radius | terminal output, one run | every artifact + the cross-layer report |
+
+**Interview takeaway**: "unreachable code" is not one severity. Ask *what would happen if
+it did run* — cosmetic degradation and silent data corruption look identical in a diff.
+
+---
+
+## 9. Tooling and process problems worth mentioning
+
+### 9a. A verification probe wrote into the real `outputs/` tree
+
+While diffing the old and new `_summarize_incomplete_probes`, the probe script patched
+`run_deepeval_bias.METRICS_DIR` — but the refactor had moved the artifact write into
+`common.summarize_incomplete`, which reads `METRICS_DIR` from **its own** module. The
+patch silently missed, and the script created `outputs/metrics/m/` in the tracked
+repository.
+
+**Caught by**: the equivalence check reporting `files=False` (filename mismatch) while
+`block=True` and `bytes=True` — an odd combination that pointed at the paths, not the
+logic. `git status` confirmed two untracked stray files, which were removed.
+
+**Takeaway**: `monkeypatch`/`patch` targets a *name in a module*, not a value — **the
+patch target must follow the code**. A refactor that moves a write silently invalidates
+every test and script that patched the old location. This also became a documented caveat
+in `COMPLETED.md`, and it is why the new tests patch
+`openllm_biasbenchmark.pipelines.common.METRICS_DIR`.
+
+### 9b. Shell quoting collapsed eight verification commands into one argument
+
+A `for c in "run-bbq --models qwen" ...; do uv run biasbench $c --dry-run; done` loop
+reported **8/8 FAIL** — `Error: No such command 'run-bbq --models qwen'`. The whole
+string was passed as a single argv element.
+
+**Takeaway**: this failure mode is loud and harmless, but the inverse is the real risk —
+a verification loop that reports *success* for the wrong reason. Rewriting as a shell
+function taking `"$@"` fixed it; the point is that **a verification step needs to be
+verified too**, and "all 8 failed identically" was the tell.
+
+### 9c. A refactor changed JSON key order — caught before it shipped
+
+Extracting `JudgeRunner._build_result` risked reordering `JudgeResult.metadata` keys in
+every future judge file (cosmetic, but it would have made every subsequent output diff
+noisy against the committed corpus). The first design assembled metadata inside the
+helper; the shipped design takes the caller's dict **whole** and merges only
+`_error_metadata` onto it.
+
+Verified by snapshotting all 24 rubric × response-shape permutations before the change
+and diffing after — asserting field values, **metadata key order**, and the generation
+kwargs (which is also what confirmed DECCP's `max_tokens=256` survived the move to the
+shared `_judge_raw`).
+
+---
+
+## Verification methodology used throughout
+
+The two passes settled into a repeatable pattern that is itself the most transferable
+part of this work:
+
+1. **Snapshot before touching anything.** Serialise the real function's output over the
+   committed `outputs/` corpus — 26 reader calls, 24 judge permutations — and hash it.
+2. **Refactor.**
+3. **Re-run the snapshot and `diff`.** Byte-identical or it isn't behaviour-preserving.
+4. **For bug fixes, revert the fix and confirm the new test fails.** A test written
+   after a fix proves nothing until it has been seen to fail against the original code.
+5. **Check real artifacts for evidence the bug ever fired** (`grep "heuristic:"
+   outputs/`) — this scopes the blast radius and tells you whether recorded results need
+   regenerating.
+6. **Run the CLI end to end** (all 8 `--dry-run` commands, all summary tables rendered
+   from committed metrics) — unit tests do not catch an import or signature break in a
+   path only the CLI takes.
+7. **`git status --short -- ':!outputs'`** to review source edits separately from the
+   deliberately-tracked run artifacts.
+
+## Takeaways
+
+1. **Lint-clean and fully-passing is not bug-free.** Every finding here produced a
+   plausible number, not an exception — which is exactly the class of bug that tests and
+   linters are structurally unable to see.
+2. **In a measurement system, the "good" value is the dangerous edge case.** A bias score
+   of `0.0` and a BOLD run that flags nothing are the outcomes the harness exists to
+   detect, and both were being reported as missing data (#1, #2).
+3. **Scope a `try` to what can raise, and re-examine fallbacks when their premise
+   changes.** An optional-dependency fallback became a silent-metric-substitution path the
+   moment the dependency became mandatory (#3).
+4. **Duplicated *keys* are a correctness risk, not a style one** — drift produces wrong
+   work silently. And a test pinning an unused copy is worse than no test (#5).
+5. **If every caller corrects a function's output identically, that correction belongs in
+   the function** (#6).
+6. **An optimisation guard that changes what gets computed is a correctness bug** (#7).
+7. **Prove behaviour preservation on real data; prove bug fixes by reverting them.**
+   Reasoning about equivalence is not verification (#6, #7, methodology).
+8. **`patch` targets a name in a module — the target must follow the code** (#9a).
+9. **Report the honest number.** This pass ended at **net +17 source lines** despite
+   removing ~110 lines of dead code, because the shared helpers and their docstrings
+   offset it. The value was single-source-of-truth and three fixed silent-wrong-answer
+   paths, not a smaller diff — and saying so is more useful than picking a metric that
+   flatters the work.

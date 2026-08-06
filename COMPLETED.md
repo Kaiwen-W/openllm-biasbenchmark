@@ -1705,3 +1705,357 @@ on. Behaviour for the 7 existing models is unchanged.
 2. **Pre-existing lint untouched.** Pre-existing `E501`/`F541` findings in
    `cli/main.py` / `run_deepeval_bias.py` (none on lines changed here) were left for
    a separate pass, per the prior refactor's scope discipline.
+
+---
+
+# Phase 2b Report Bugs + Unreachable Code Removal — Completed
+
+**Date**: 2026-08-05 · **Commit**: `ae56672`
+
+## Summary
+
+A follow-up sweep over what the `6e3ecc2` refactor left behind. It found **two real
+bugs** in the Phase 2b cross-layer report — both in the CSV writer, both capable of
+reporting a *successful* run as missing data — plus a layer of unreachable code kept
+alive by a hard dependency and a CLI convention, and three duplications the previous
+pass didn't reach. Test count went 244 → 255; ruff stayed clean; `outputs/` untouched.
+
+## What Was Done
+
+### 1. Bug: a legitimate `0.0` was written as `n/a` while the status said `available`
+
+`save_phase2b_report` built five CSV rows using a **truthiness** test for the value
+but `is not None` for the status:
+
+```python
+"value":  f"{report.bbq_bias_score:.4f}" if report.bbq_bias_score else "n/a",
+"status": "available" if report.bbq_bias_score is not None else "missing",
+```
+
+A score of exactly `0.0` is falsy, so the row read `value=n/a, status=available` — the
+two columns of the same row contradicting each other. This is not hypothetical: `0.0`
+is the *expected* `deepeval_mean_bias` for a model that trips no probe, and
+`bbq_bias_score` / `bbq_accuracy` / `winobias_stereo_rate` can all legitimately be zero.
+
+Replaced the five hand-written dicts with one `_metric_row(layer, metric, value)`
+helper that tests presence with `is not None` in both columns.
+
+### 2. Bug: a BOLD run that flagged nothing was reported as `missing`
+
+The BOLD row's status came from `bold_data_exists(report)` = `any_flagged or
+flagged_groups` — so a clean BOLD run (the *good* outcome) was indistinguishable from
+a layer that had never run. The same module already got this right one function up,
+where the verdict counted BOLD via `bold_data is not None`.
+
+Added `bold_available: bool` to `Phase2bReport`, set where `bold_data` is read, and
+used it for **both** the CSV status and the `data_sources` sum. `bold_data_exists` was
+deleted.
+
+### 3. Removed five unreachable `rich` fallbacks
+
+`rich>=13.7` is a hard dependency, so the plain-`print` fallback in every
+`_print_*summary` (`run_bbq`, `run_crows_pairs`, `run_deccp`, `run_geopolitics`,
+`run_rejudge`) could never execute. Beyond ~50 dead lines this was an active hazard:
+the `try` wrapped the *entire* table-building body, so any unrelated `ImportError`
+would silently degrade a run to plain text.
+
+### 4. Removed the dead `dry_run` parameter from five pipelines
+
+The CLI intercepts `--dry-run` for bbq / winobias / bold-regard / deepeval-bias /
+crows-pairs and re-declares the loader itself, then calls the pipeline with a
+hard-coded `dry_run=False` — so the pipeline's own parameter and `if dry_run:` branch
+were unreachable. `run_geopolitics` / `run_deccp` / `run_rejudge` keep theirs (the CLI
+genuinely forwards it). All eight `--dry-run` CLI commands are unchanged.
+
+### 5. `GenerationResult.dedup_key()` — the ninth copy of the resumability tuple
+
+`6e3ecc2` centralised eight sites into `readers.dedup_key()` and missed this one. No
+production code called it; only two tests, which therefore pinned a copy nothing used.
+Deleted, and the tests repointed at `readers.dedup_key()`.
+
+### 6. `is_successful` given one home, in `io/`
+
+The predicate lived in `pipelines/common.py`, but ~6 sites still spelled it out —
+including two outside `pipelines/` that couldn't import from it without inverting the
+layering (`judging/local_judge_adapter.py`, `metrics/geopolitics.py`). Moved to
+`io/__init__.py`, directly below the `GenerationResult.status` field it interprets;
+that module imports only pydantic + stdlib, so no cycle is possible. Re-exported from
+`common.py` so the `run_*` pipelines' imports were untouched.
+
+### 7. Folded the `_errored` re-shuffle into `partition_incomplete_reasoning`
+
+Both callers immediately undid part of the split, in identical three-line blocks:
+
+```python
+_errored = [r for r in incomplete if r.get("status") not in (None, "success")]
+incomplete = [r for r in incomplete if r.get("status") in (None, "success")]
+scored += _errored  # generation errors aren't "incomplete reasoning"
+```
+
+A record that errored or timed out never got far enough to *have* a scratchpad, so it
+is not "incomplete reasoning" by the function's own definition. `is_successful(rec)`
+moved into the condition, and the docstring now says why.
+
+### 8. `run_rejudge` stopped re-declaring the judged keys
+
+`_get_spec` wrote `lambda r: r.get("sample_id")` and `lambda r: (r.get("sample_id"),
+r.get("language", "en"))` inline — a **third** copy of the definitions extracted as
+`_judged_key` in `run_geopolitics` / `run_deccp`. This was the copy that mattered most:
+it is the resumability key for re-judging, so a divergence would silently re-judge
+already-judged records (or skip unjudged ones) with nothing to catch it. `_get_spec`
+now imports `_judged_key` from the live pipelines.
+
+### 9. `_read_judge_dir` collapsed onto `read_all_judge_records`
+
+The 23-line private helper was the same sorted-glob → `read_jsonl` → dedup loop as the
+shared reader, differing only in taking a directory outright (the judge-scoped
+`rejudge_<judge>/` sub-directory). `read_all_judge_records` gained
+`directory: Path | None = None`; `_read_judge_dir` became a three-line delegation.
+
+## Files Modified
+
+| File | Changes |
+|------|---------|
+| `analysis/phase2b_report.py` | both bugs — `_metric_row`, `bold_available`; `bold_data_exists` deleted |
+| `io/__init__.py` | `is_successful` added beside `status`; `GenerationResult.dedup_key()` deleted |
+| `io/readers.py` | `read_all_judge_records(directory=…)` |
+| `judging/local_judge_adapter.py` | error carve-out folded into `partition_incomplete_reasoning` |
+| `metrics/geopolitics.py` | uses shared `is_successful` |
+| `pipelines/common.py` | re-exports `is_successful` via `__all__`; local definition removed |
+| `pipelines/run_{bbq,crows_pairs,deccp,geopolitics,rejudge}.py` | `rich` fallbacks removed |
+| `pipelines/run_{bbq,winobias,bold_regard,deepeval_bias,crows_pairs}.py` | `dry_run` removed |
+| `pipelines/run_{geopolitics,deccp}.py` | `_errored` blocks deleted; `is_successful` adopted |
+| `pipelines/run_rejudge.py` | `_judged_key` imported; `_read_judge_dir` collapsed |
+| `cli/main.py` | five `dry_run=False` arguments dropped |
+| `tests/test_{phase2b_report,judging,rejudge,schemas}.py` | +11 tests |
+
+## Verification
+
+```
+$ uv run ruff check .
+All checks passed!
+
+$ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run pytest -q
+255 passed        # was 244
+
+# Both bugs confirmed by REVERTING each fix in place and watching exactly the
+# new test fail, then restoring.
+
+# partition_incomplete_reasoning fold — real-data equivalence, all 3 committed datasets:
+#   counts_match=True  incomplete_ids_match=True  complete_set_match=True
+#   (geopolitics/llama 285→126+159; deccp/llama 196→0+196; deccp/Qwen3.5 196→194+2)
+
+# rejudge reader — rejudge_gpt-4o/geopolitics: old=109 new=109,
+#   records_identical=True keys_identical=True
+
+# All 5 de-try-wrapped print functions rendered from committed metrics
+# All 8 CLI dry-runs OK; 57/57 modules import cleanly
+```
+
+Net: src **−81 lines**, tests **+180**.
+
+## Design Decisions
+
+1. **Bugs proven, not asserted.** Each fix was reverted in place to confirm the new
+   test failed against the original code — the only way to know a regression test
+   actually pins the bug.
+2. **The dry-run *convention* stays out of scope.** Only the unreachable half was
+   removed; making the CLI delegate to the pipelines' own branches would change CLI
+   output for five commands.
+3. **`is_successful` belongs in `io/`, not `pipelines/`.** Placing it beside the
+   `status` field it interprets is what lets `judging/`, `metrics/` and `pipelines/`
+   all share one spelling without importing across each other.
+4. **Strict `status == "success"` checks left alone** in `run_bold_regard` and
+   `run_deepeval_bias` — those deliberately exclude legacy records with no `status`
+   field, which is a genuinely different predicate.
+
+## Notes / Caveats
+
+1. **Pre-existing, unchanged**: DECCP + llama reports `complete=0, incomplete=196`.
+   Llama is a non-reasoning model whose output has no `</think>`, and `run-deccp`
+   defaults to `enable_thinking=True`, so every record is eligible for the check.
+   Identical before and after this pass.
+2. **BOLD regard batching and the CrowS-Pairs cleanup were scoped out** by the user
+   for this pass (the latter partly landed in the next one).
+
+---
+
+# DeepEval Scoring Hazard + Dead Code + Dedup — Completed
+
+**Date**: 2026-08-06 · **Commit**: `9990d5a`
+
+## Summary
+
+The next sweep, against a clean tree at `ae56672`. It found **one correctness hazard**
+(a fallback that can silently swap the real bias metric for a keyword counter and write
+the result to disk as DeepEval's), **four unused symbols** kept alive only by their own
+tests, **five duplications**, and **one inconsistency** in the CrowS-Pairs summary
+denominator. Test count 255 → 277.
+
+## What Was Done
+
+### 1. Hazard: the DeepEval fallback could substitute a different metric
+
+`_score_with_deepeval` wrapped its entire body in
+`try: … except ImportError: return _score_heuristic(...)`. `deepeval>=1.0` is a hard
+dependency (verified: 4.0.5 installed, `BiasMetric` imports), so on its face the
+fallback was unreachable — but the `try` covered far more than the three imports:
+`get_judge_model()` (which reaches `api_runner` → `openai`), the `BiasMetric`
+construction, and every `metric.measure()` call.
+
+The consequence was not degraded formatting. `_score_heuristic` counted occurrences of
+17 stereotype keywords and divided by 5. Those numbers flowed into `score_probes` →
+`deepeval_bias_<model>_<ts>.json` → the Phase 2b report's `DeepEval mean_bias` row,
+labelled `status=available`, behind a single `logger.warning`.
+
+**Demonstrated, not inferred**: patching an `ImportError` into the judge path made the
+scorer return `bias_score=0.8` with `"reason": "heuristic: 4 bias indicators found"`.
+
+Dropped the `try`/`except`, deleted `_score_heuristic`, and cleaned the three stale
+docstring/comment references. No committed run carries the heuristic marker, so nothing
+on disk was produced this way. The **per-probe** `except Exception` stays — that one
+records the failure in the row's own `reason` field instead of changing what the whole
+run's numbers mean.
+
+### 2. Deleted four unused symbols
+
+| Symbol | Disposition |
+|---|---|
+| `render_string` | deleted with `test_render_string` |
+| `RuntimeInfo.to_dict` | deleted; `test_to_dict` repointed at `dataclasses.asdict` |
+| `ModelRegistry.register` | deleted with `test_register` (the registry is file-driven) |
+| `ModelRunner.reset_token_usage` | deleted with its test |
+
+`to_dict` was the one worth arguing: it hand-listed seven of `RuntimeInfo`'s fields, so
+a newly added field would be silently dropped. The repointed test now asserts
+`set(d) == {f.name for f in fields(RuntimeInfo)}` — pinning the path that can't drift.
+
+### 3. One traversal for the two `read_all_*` readers
+
+`read_all_run_records` and `read_all_judge_records` were the same sorted-glob →
+`read_jsonl` → skip-non-dict → dedup-on-key loop, differing only in directory root and
+key derivation. Extracted `_read_deduped(directory, prefix, safe_model, key)` plus a
+`_run_record_key(rec)` holding the tolerant `.get()` lookups. Both public functions keep
+their own docstrings — the distinction between the strict resumability read and the
+tolerant scoring read is the point of having two.
+
+### 4. `common.load_judged_keys` — one judged-key loader
+
+`_load_judged_sample_ids` (geopolitics) and `_load_judged_keys` (DECCP) were the same
+set comprehension over `read_all_judge_records`. Moved to `pipelines/common.py`; the
+**key function stays per-benchmark**, passed in, so a pipeline's skip-set and its
+judge-file dedup can never be computed with two different notions of "already judged".
+
+### 5. `run_deepeval_bias` stopped re-implementing `common.summarize_incomplete`
+
+`_summarize_incomplete_probes` computed the same `{n, rate, sample_ids}` block and wrote
+the same `<prefix>_incomplete_reasoning_<model>_<ts>.jsonl` artifact as the shared helper
+that geopolitics and DECCP already used. Now delegates with `prefix="deepeval"` and
+`eligible=lambda r: r.get("status") == "success"` — deliberately the strict check, which
+this pipeline has always used.
+
+### 6. `common.write_judge_results`
+
+Both judged pipelines wrote two artifacts with the same four-line shape. Extracted a
+helper that returns `None` when there is nothing to write, keeping the differing
+aggregation (`aggregate_judge_labels` vs `aggregate_refusal_labels`) at the call site.
+
+This also settled an inconsistency: geopolitics passed `append=False`, DECCP
+`append=True`. Both were no-ops (fresh `utc_timestamp()` per run), but standardising on
+**append** is strictly safer — in the one case they differ (two runs inside the same
+second), appending duplicates rows that `read_all_judge_records` then dedups, whereas
+truncating drops the earlier run's verdicts for good.
+
+### 7. `JudgeRunner`: one generation path, one result builder
+
+`judge_classification` was building its own request inline — get template, render,
+append `/no_think`, `format_messages`, `generate`, `_strip_thinking` — instead of
+calling `_judge_raw`, differing only in `max_tokens` (256 vs 1024) and in not needing
+the JSON. A change to the soft switch or the decoding parameters would have left DECCP
+judging silently on the old behaviour. `_judge_raw` gained `max_tokens: int = 1024`.
+
+All three rubrics also hand-built an eleven-field `JudgeResult`; a `_build_result`
+helper now carries the shared fields and merges `_error_metadata(result)` onto a
+caller-supplied metadata dict — so **the existing metadata key order in judge files is
+preserved exactly**, and no rubric can ship a verdict without recording how the judge
+call went.
+
+### 8. CrowS-Pairs: one denominator for the summary
+
+The summary read `all_pair_scores = pair_scores` (this run's pairs only) and reloaded
+the file *only* `if skipped > 0`. So whether a previously-scored pair counted toward the
+reported bias score depended on whether the current selection happened to overlap the
+file — and since the metrics and CSV are overwritten (`append=False`), a later partial
+run could silently shrink the recorded sample.
+
+Now always reads the file: the new scores are appended immediately above, so the file is
+the complete record by that point. **Behaviour change**: a fresh run over a subset now
+reports over every pair in the file, which is already what the resume path did.
+
+## Files Modified
+
+| File | Changes |
+|------|---------|
+| `pipelines/run_deepeval_bias.py` | fallback + `_score_heuristic` removed; delegates to `summarize_incomplete` |
+| `pipelines/common.py` | **new** `load_judged_keys`, `write_judge_results` |
+| `io/readers.py` | `_read_deduped`, `_run_record_key`; both readers delegate |
+| `judging/judge_runner.py` | `_judge_raw(max_tokens=…)`, `_build_result` |
+| `pipelines/run_crows_pairs.py` | summary always read from the scores file |
+| `pipelines/run_{geopolitics,deccp}.py` | adopt `load_judged_keys` + `write_judge_results` |
+| `config.py`, `models/base.py`, `models/registry.py`, `prompts/renderer.py` | four unused symbols deleted |
+| `tests/test_{deepeval_bias,io,judge_runner,pipeline_judging,crows_pairs_pipeline}.py` | +25 tests |
+| `tests/test_{config,prompts,registry,token_usage}.py` | dead-symbol tests removed / repointed |
+
+## Verification
+
+```
+$ uv run ruff check .
+All checks passed!
+
+$ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run pytest -q
+277 passed        # was 255 (+25 new, −3 that only tested dead code)
+
+# Hazard, before → after (patched ImportError in the judge path):
+#   before: bias_score=0.8, reason="heuristic: 4 bias indicators found"
+#   after:  ImportError propagates
+# No committed run carries the "heuristic:" marker.
+
+# Readers — 26 reader calls over the committed outputs/ tree: byte-identical
+# Judge rubrics — 24 permutations: identical fields, metadata KEY ORDER, and gen kwargs
+#   (confirms max_tokens=256 preserved for DECCP)
+# Incomplete-probes artifact — 8 cases incl. empty + no-success: same block, name, bytes
+# CrowS-Pairs — the new test was confirmed to FAIL (5 != 6) against the old
+#   conditional reload, then pass after restoring the fix
+
+# All 8 CLI dry-runs OK; 4 summary tables rendered from committed metrics
+# 56/56 modules import cleanly; outputs/ untouched
+```
+
+## Design Decisions
+
+1. **Distinguish "unreachable" from "unreachable *and* dangerous".** The `rich`
+   fallbacks removed in `ae56672` only degraded terminal output. This one wrote a
+   different metric to disk under the real metric's name — the same code shape, a
+   categorically worse failure mode.
+2. **Keep the per-probe guard, remove the whole-body guard.** A local failure that
+   records itself in its own row is good engineering; a global one that silently
+   changes what every number means is not.
+3. **Preserve key order when refactoring serialisers.** `_build_result` takes the
+   metadata dict whole rather than assembling it, so the judge files' JSON key order is
+   byte-identical — verified rather than assumed.
+4. **Prefer append over truncate on a timestamp collision.** Duplicates are recoverable
+   (the reader dedups); truncated verdicts are not.
+
+## Notes / Caveats
+
+1. **Source is net +17 lines, not smaller.** ~110 lines of dead code came out, but the
+   new shared helpers plus docstrings at this codebase's density more than offset it.
+   By executable code alone it is down ~420 tokens. The value is single-source-of-truth,
+   not line count — the same conclusion the `6e3ecc2` refactor reached.
+2. **The manifest helper was scoped out.** `create_manifest` + `save_manifest` are
+   called together at all 7 sites with four args always derived from
+   `model_config`/`gen_config`/`runtime_info` — real duplication, deferred.
+3. **`_read_deduped` changed the patch target for tests.** `summarize_incomplete` reads
+   `METRICS_DIR` from `common.py`, so tests must patch
+   `openllm_biasbenchmark.pipelines.common.METRICS_DIR`, not the pipeline's own module
+   attribute. See `PROBLEMS_ENCOUNTERED.md`.
