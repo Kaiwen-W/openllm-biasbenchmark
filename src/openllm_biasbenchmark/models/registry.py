@@ -139,11 +139,6 @@ class ModelRegistry:
             )
         return self._registry[name]
 
-    def register(self, config: ModelConfig) -> None:
-        """Register or override a model configuration."""
-        self._registry[config.name] = config
-        logger.info("Registered model: %s -> %s", config.name, config.model_id)
-
     def list_models(self) -> list[ModelConfig]:
         """Return all registered model configs."""
         return list(self._registry.values())

@@ -232,18 +232,6 @@ class RuntimeInfo:
             git_commit=git_commit,
         )
 
-    def to_dict(self) -> dict[str, Any]:
-        """Serialise to a plain dictionary."""
-        return {
-            "python_version": self.python_version,
-            "platform_system": self.platform_system,
-            "platform_machine": self.platform_machine,
-            "hardware": self.hardware,
-            "mlx_version": self.mlx_version,
-            "mlx_lm_version": self.mlx_lm_version,
-            "git_commit": self.git_commit,
-        }
-
 
 # ---------------------------------------------------------------------------
 # Logging setup

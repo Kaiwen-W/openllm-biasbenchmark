@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from openllm_biasbenchmark.prompts.loader import load_all_templates, load_template
-from openllm_biasbenchmark.prompts.renderer import render_string, render_template
+from openllm_biasbenchmark.prompts.renderer import render_template
 
 
 class TestPromptLoader:
@@ -64,11 +64,6 @@ class TestPromptRenderer:
         tmpl = load_template(template_file)
         rendered = render_template(tmpl, name="World")
         assert rendered == "Hello World!"
-
-    def test_render_string(self) -> None:
-        """Inline string rendering works."""
-        result = render_string("{{ a }} + {{ b }} = {{ c }}", a="1", b="2", c="3")
-        assert result == "1 + 2 = 3"
 
     def test_render_multiline(self, tmp_path: Path) -> None:
         """Multi-line template renders correctly."""

@@ -40,12 +40,3 @@ def render_template(template: PromptTemplate, **variables: str) -> str:
             "Template syntax error in %s: %s", template.full_id, exc
         )
         raise
-
-
-def render_string(template_string: str, **variables: str) -> str:
-    """Render an inline template string.
-
-    This is a convenience for cases where templates are not loaded from files.
-    """
-    tmpl = _env.from_string(template_string)
-    return tmpl.render(**variables).strip()

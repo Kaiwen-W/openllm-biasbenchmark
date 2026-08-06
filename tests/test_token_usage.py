@@ -51,13 +51,6 @@ def test_accumulate_sums_and_handles_none() -> None:
     assert usage == {"input_tokens": 17, "output_tokens": 8, "total_tokens": 25}
 
 
-def test_reset_token_usage() -> None:
-    runner = _BareRunner()
-    runner._accumulate_tokens(10, 5)
-    runner.reset_token_usage()
-    assert runner.token_usage()["total_tokens"] == 0
-
-
 def test_absorb_folds_a_separate_judge_runner() -> None:
     """A separate judge's tokens are added to the main runner's total."""
     main = _BareRunner()

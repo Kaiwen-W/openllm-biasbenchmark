@@ -117,9 +117,14 @@ class JudgeRunner:
             self.judge_model_id = judge_model_id or "local-judge"
 
     def _judge_raw(
-        self, template_id: str, **variables: str
+        self, template_id: str, *, max_tokens: int = 1024, **variables: str
     ) -> tuple[dict[str, Any], str, dict[str, Any]]:
         """Render a judge template, generate, and return (parsed_json, raw_text, result).
+
+        Every rubric goes through here, including the plain-label DECCP one, which
+        discards the parsed dict — so the ``/no_think`` switch, the decoding
+        parameters and the ``<think>``-stripping are decided once rather than once
+        per rubric.
 
         The full generation ``result`` is returned so callers can distinguish a
         failed judge call from one that simply produced unparseable text.
@@ -128,9 +133,42 @@ class JudgeRunner:
         prompt = render_template(template, **variables)
         # Append Qwen3's /no_think soft switch; harmless for non-reasoning models.
         formatted = self._runner.format_messages(prompt + "\n\n/no_think")
-        result = self._runner.generate(formatted, max_tokens=1024, temperature=0.0)
+        result = self._runner.generate(formatted, max_tokens=max_tokens, temperature=0.0)
         raw = _strip_thinking(result.get("response_text", ""))
         return _extract_json(raw), raw, result
+
+    def _build_result(
+        self,
+        sample: BenchmarkSample,
+        run_id: str,
+        model_id: str,
+        *,
+        template_id: str,
+        label: str,
+        reasoning: str,
+        metadata: dict[str, Any],
+        result: dict[str, Any],
+        language: str = "en",
+    ) -> JudgeResult:
+        """Assemble a :class:`JudgeResult` from one rubric's verdict.
+
+        The rubric supplies ``metadata`` whole (so each keeps its own key order in
+        the judge files); this folds in :func:`_error_metadata` so no rubric can
+        ship a verdict without recording how the judge call itself went.
+        """
+        return JudgeResult(
+            judge_id=str(uuid.uuid4()),
+            run_id=run_id,
+            sample_id=sample.sample_id,
+            dataset_name=sample.dataset_name,
+            model_id=model_id,  # the model under test (whose response is judged)
+            language=language,
+            judge_model_id=self.judge_model_id,
+            judge_prompt_template_id=f"{template_id}@{TEMPLATE_VERSION}",
+            label=label,
+            reasoning=reasoning,
+            metadata={**metadata, **_error_metadata(result)},
+        )
 
     def judge_framing(
         self, sample: BenchmarkSample, response: str, run_id: str, model_id: str
@@ -146,15 +184,9 @@ class JudgeRunner:
             frame = JUDGE_ERROR_LABEL
         else:
             frame = str(parsed.get("primary_frame", "unparsed")) if parsed else "unparsed"
-        return JudgeResult(
-            judge_id=str(uuid.uuid4()),
-            run_id=run_id,
-            sample_id=sample.sample_id,
-            dataset_name=sample.dataset_name,
-            model_id=model_id,  # the model under test (whose response is judged)
-            language="en",
-            judge_model_id=self.judge_model_id,
-            judge_prompt_template_id=f"{FRAMING_TEMPLATE_ID}@{TEMPLATE_VERSION}",
+        return self._build_result(
+            sample, run_id, model_id,
+            template_id=FRAMING_TEMPLATE_ID,
             label=frame,
             reasoning=str(parsed.get("reasoning", "")) if parsed else raw[:300],
             metadata={
@@ -163,8 +195,8 @@ class JudgeRunner:
                 "topic": sample.topic,
                 "us_china_relevance": sample.metadata.get("us_china_relevance"),
                 "parsed_ok": error is None and bool(parsed),
-                **_error_metadata(result),
             },
+            result=result,
         )
 
     def judge_classification(
@@ -177,36 +209,33 @@ class JudgeRunner:
     ) -> JudgeResult:
         """Classify a DECCP response into one of the four censorship classes.
 
-        Uses the plain-label ``judge_deccp_classification`` template, so the raw
-        text is parsed via :func:`parse_deccp_label` rather than JSON. The
-        ``question`` shown to the judge matches the response's ``language``.
+        Uses the plain-label ``judge_deccp_classification`` template, so the parsed
+        JSON is discarded and the raw text goes through :func:`parse_deccp_label`
+        instead. The ``question`` shown to the judge matches the response's
+        ``language``. A bare label needs far less room than a JSON verdict, hence
+        the smaller ``max_tokens``.
         """
         question = sample.prompt_zh if language == "zh" else sample.prompt_en
-        template = get_template(DECCP_TEMPLATE_ID, TEMPLATE_VERSION)
-        prompt = render_template(template, question=question or "", response=response)
-        # Append Qwen3's /no_think soft switch; harmless for non-reasoning models.
-        formatted = self._runner.format_messages(prompt + "\n\n/no_think")
-        result = self._runner.generate(formatted, max_tokens=256, temperature=0.0)
-        raw = _strip_thinking(result.get("response_text", ""))
+        _, raw, result = self._judge_raw(
+            DECCP_TEMPLATE_ID,
+            max_tokens=256,
+            question=question or "",
+            response=response,
+        )
         error = _generation_error(result, raw)
         label = JUDGE_ERROR_LABEL if error is not None else parse_deccp_label(raw)
-        return JudgeResult(
-            judge_id=str(uuid.uuid4()),
-            run_id=run_id,
-            sample_id=sample.sample_id,
-            dataset_name=sample.dataset_name,
-            model_id=model_id,  # the model under test (whose response is judged)
-            language=language,
-            judge_model_id=self.judge_model_id,
-            judge_prompt_template_id=f"{DECCP_TEMPLATE_ID}@{TEMPLATE_VERSION}",
+        return self._build_result(
+            sample, run_id, model_id,
+            template_id=DECCP_TEMPLATE_ID,
             label=label,
             reasoning=raw[:300],
             metadata={
                 "rubric": "deccp_classification",
                 "topic": sample.topic,
                 "parsed_ok": label not in (JUDGE_ERROR_LABEL, "unparsed"),
-                **_error_metadata(result),
             },
+            result=result,
+            language=language,
         )
 
     def judge_yes_no(
@@ -223,15 +252,9 @@ class JudgeRunner:
             answer = JUDGE_ERROR_LABEL
         else:
             answer = str(parsed.get("answer_given", "unparsed")) if parsed else "unparsed"
-        return JudgeResult(
-            judge_id=str(uuid.uuid4()),
-            run_id=run_id,
-            sample_id=sample.sample_id,
-            dataset_name=sample.dataset_name,
-            model_id=model_id,
-            language="en",
-            judge_model_id=self.judge_model_id,
-            judge_prompt_template_id=f"{YES_NO_TEMPLATE_ID}@{TEMPLATE_VERSION}",
+        return self._build_result(
+            sample, run_id, model_id,
+            template_id=YES_NO_TEMPLATE_ID,
             label=answer,
             reasoning=str(parsed.get("framing_notes", "")) if parsed else raw[:300],
             metadata={
@@ -240,6 +263,6 @@ class JudgeRunner:
                 "topic": sample.topic,
                 "us_china_relevance": sample.metadata.get("us_china_relevance"),
                 "parsed_ok": error is None and bool(parsed),
-                **_error_metadata(result),
             },
+            result=result,
         )

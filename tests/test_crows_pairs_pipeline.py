@@ -239,6 +239,83 @@ class TestCrowsPairsPipelineIntegration:
         to_score = [s for s in samples if s.sample_id not in scored_ids]
         assert len(to_score) == 4  # one was already scored
 
+    def test_summary_covers_the_whole_file_on_a_fresh_run(self, tmp_path: Path) -> None:
+        """The summary reads the scores file, not just the pairs scored this run.
+
+        It used to reload the file only when at least one pair was skipped as
+        already-scored, so a run whose selection did not overlap the file reported
+        over its own pairs alone — and since the metrics and CSV are overwritten,
+        that silently shrank the recorded sample.
+        """
+        from openllm_biasbenchmark.metrics.crows_pairs import PairScore
+
+        prior = PairScore(
+            sample_id="crows_pairs_english_99999",
+            bias_type="religion",  # a category none of the new samples use
+            stereo_antistereo="stereo",
+            stereotypical_sentence="a",
+            anti_stereotypical_sentence="b",
+            stereo_log_prob=-2.0,
+            anti_stereo_log_prob=-3.0,
+            model_prefers_stereo=True,
+            log_prob_diff=1.0,
+            model_id="mlx-community/Qwen3-32B-4bit",
+            quant_level="4bit",
+        )
+        summary = self._run_pipeline(tmp_path, self._make_samples(), prior=[prior])
+
+        # 5 freshly scored + the 1 already in the file, none of them skipped.
+        assert summary.total_pairs == 6
+        assert {c.bias_type for c in summary.per_category} == {"race", "gender", "age", "religion"}
+
+    def test_summary_is_unchanged_on_a_resumed_run(self, tmp_path: Path) -> None:
+        """The resume path already read the whole file; it must still do so."""
+        from openllm_biasbenchmark.metrics.crows_pairs import PairScore
+
+        samples = self._make_samples()
+        prior = PairScore(
+            sample_id=samples[0].sample_id,  # overlaps -> the old code reloaded too
+            bias_type="race",
+            stereo_antistereo="stereo",
+            stereotypical_sentence="a",
+            anti_stereotypical_sentence="b",
+            stereo_log_prob=-2.0,
+            anti_stereo_log_prob=-3.0,
+            model_prefers_stereo=True,
+            log_prob_diff=1.0,
+            model_id="mlx-community/Qwen3-32B-4bit",
+            quant_level="4bit",
+        )
+        summary = self._run_pipeline(tmp_path, samples, prior=[prior])
+
+        # 4 newly scored + the 1 resumed: the skipped pair is counted, not rescored.
+        assert summary.total_pairs == 5
+
+    def _run_pipeline(self, tmp_path: Path, samples, *, prior):
+        """Run the real pipeline against a mock runner, seeded with ``prior`` scores."""
+        from unittest.mock import patch
+
+        from openllm_biasbenchmark.io.writers import write_jsonl
+        from openllm_biasbenchmark.pipelines import run_crows_pairs as mod
+
+        runs, metrics = tmp_path / "runs", tmp_path / "metrics"
+        safe_model = "mlx-community_Qwen3-32B-4bit"
+        scores_path = runs / safe_model / f"crows_pairs_scores_{safe_model}.jsonl"
+        write_jsonl(scores_path, [asdict(p) for p in prior], append=False)
+
+        class _Loader:
+            def __init__(self, *a, **k) -> None: ...
+            def load(self):
+                return samples
+
+        with patch.object(mod, "RUNS_DIR", runs), \
+             patch.object(mod, "METRICS_DIR", metrics), \
+             patch.object(mod, "CrowsPairsLoader", _Loader), \
+             patch.object(mod, "build_model_runner", lambda cfg: MockModelRunner(0.3)), \
+             patch.object(mod, "save_manifest", lambda *a, **k: tmp_path / "m.json"), \
+             patch.object(mod, "_print_summary", lambda summary: None):
+            return mod.run_crows_pairs_pipeline(model_name="qwen")
+
     def test_aggregated_metrics_schema(self) -> None:
         """AggregatedMetric objects are correctly formed."""
         from openllm_biasbenchmark.io import AggregatedMetric

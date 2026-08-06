@@ -648,7 +648,7 @@ judge (no re-generation). See [Re-judging existing runs](#re-judging-existing-ru
 ## Testing
 
 ```bash
-uv run pytest -q          # full suite (255 tests)
+uv run pytest -q          # full suite (277 tests)
 uv run pytest tests/test_judging.py -q   # a single module
 ```
 
@@ -659,6 +659,12 @@ geopolitics/DECCP judge runner, the API judge runner + judge auto-routing, the
 re-judge pipeline (shared judging loops, judge-scoped readers, reporting), per-run
 token accounting, `--percentage-questions` subsampling, and the reasoning-model
 helpers (`strip_reasoning` / `reasoning_incomplete` / `partition_incomplete_reasoning`).
+
+They also pin the places where a silent wrong answer is worse than a crash: DeepEval
+scoring raises rather than falling back to a different metric, the CrowS-Pairs summary
+always covers every pair in the scores file (not just the pairs scored this run), and
+the resumability keys — the generation dedup tuple and each benchmark's judged key —
+have exactly one definition each.
 
 ## Project Structure
 

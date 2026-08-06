@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict, fields
 from pathlib import Path
 
 import pytest
@@ -107,10 +108,15 @@ class TestRuntimeInfo:
         assert info.python_version is not None
         assert info.hardware is not None
 
-    def test_to_dict(self) -> None:
-        """to_dict() returns a plain dictionary."""
-        info = RuntimeInfo.capture()
-        d = info.to_dict()
+    def test_serialises_via_asdict(self) -> None:
+        """RuntimeInfo serialises through ``dataclasses.asdict``.
+
+        There is deliberately no hand-written ``to_dict``: its field list would
+        silently omit any field added to the dataclass later, which is why every
+        field here is asserted rather than a representative pair.
+        """
+        d = asdict(RuntimeInfo.capture())
         assert isinstance(d, dict)
+        assert set(d) == {f.name for f in fields(RuntimeInfo)}
         assert "python_version" in d
         assert "hardware" in d

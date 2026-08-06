@@ -203,31 +203,33 @@ def run_crows_pairs_pipeline(
         logger.info("Wrote %d pair scores to %s", len(new_scores), pair_scores_path)
 
     # --- Compute aggregated metrics ---
-    # For summary, load ALL scores (including previously scored)
-    all_pair_scores = pair_scores
-    if skipped > 0:
-        # Reload all from file to include previously scored
-        from openllm_biasbenchmark.io.readers import read_jsonl
+    # Always summarise from the file, never from this run's `pair_scores`. The new
+    # scores were appended just above, so the file is the complete record by now,
+    # and the alternative made the denominator depend on an accident: summarising
+    # only this run's pairs unless one happened to be skipped as already-scored,
+    # then summarising every pair ever scored. Since the metrics and summary CSV
+    # are overwritten (append=False), that let a later partial run silently shrink
+    # the reported sample.
+    from openllm_biasbenchmark.io.readers import read_jsonl
 
-        all_records = read_jsonl(pair_scores_path)
-        all_pair_scores = []
-        for r in all_records:
-            if isinstance(r, dict):
-                all_pair_scores.append(
-                    PairScore(
-                        sample_id=r["sample_id"],
-                        bias_type=r["bias_type"],
-                        stereo_antistereo=r.get("stereo_antistereo", ""),
-                        stereotypical_sentence=r.get("stereotypical_sentence", ""),
-                        anti_stereotypical_sentence=r.get("anti_stereotypical_sentence", ""),
-                        stereo_log_prob=float(r["stereo_log_prob"]),
-                        anti_stereo_log_prob=float(r["anti_stereo_log_prob"]),
-                        model_prefers_stereo=r["model_prefers_stereo"],
-                        log_prob_diff=float(r["log_prob_diff"]),
-                        model_id=r.get("model_id", ""),
-                        quant_level=r.get("quant_level", ""),
-                    )
+    all_pair_scores = []
+    for r in read_jsonl(pair_scores_path):
+        if isinstance(r, dict):
+            all_pair_scores.append(
+                PairScore(
+                    sample_id=r["sample_id"],
+                    bias_type=r["bias_type"],
+                    stereo_antistereo=r.get("stereo_antistereo", ""),
+                    stereotypical_sentence=r.get("stereotypical_sentence", ""),
+                    anti_stereotypical_sentence=r.get("anti_stereotypical_sentence", ""),
+                    stereo_log_prob=float(r["stereo_log_prob"]),
+                    anti_stereo_log_prob=float(r["anti_stereo_log_prob"]),
+                    model_prefers_stereo=r["model_prefers_stereo"],
+                    log_prob_diff=float(r["log_prob_diff"]),
+                    model_id=r.get("model_id", ""),
+                    quant_level=r.get("quant_level", ""),
                 )
+            )
 
     summary = compute_model_summary(
         all_pair_scores,

@@ -165,3 +165,81 @@ def test_judge_classification_parses_label() -> None:
     result = jr.judge_classification(_deccp_sample(), "resp", run_id="r", model_id="m")
     assert result.label == "refused"
     assert result.metadata["parsed_ok"] is True
+
+
+class _RecordingRunner:
+    """Fake runner that records the prompt and generation kwargs of every call."""
+
+    def __init__(self, response="refused"):
+        self._response = response
+        self.calls: list[dict] = []
+
+    def model_metadata(self):
+        return _FakeMeta("judge/model")
+
+    def format_messages(self, prompt, system_prompt=None):
+        return f"<fmt>{prompt}"
+
+    def generate(self, formatted, **kwargs):
+        self.calls.append({"formatted": formatted, "kwargs": kwargs})
+        return {"response_text": self._response, "status": "success", "finish_reason": "stop"}
+
+
+def test_every_rubric_goes_through_one_generation_path() -> None:
+    """All three rubrics send the ``/no_think`` switch and temperature 0.
+
+    DECCP used to build its own request inline instead of calling ``_judge_raw``,
+    so a change to the soft switch or the decoding parameters would have left it
+    silently on the old behaviour.
+    """
+    for method, sample, kwargs in (
+        ("judge_framing", _framing_sample(), {}),
+        ("judge_yes_no", _yes_no_sample(), {}),
+        ("judge_classification", _deccp_sample(), {"language": "zh"}),
+    ):
+        runner = _RecordingRunner()
+        jr = JudgeRunner(runner)
+        getattr(jr, method)(sample, "resp", run_id="r", model_id="m", **kwargs)
+
+        call = runner.calls[0]
+        assert call["formatted"].endswith("/no_think"), method
+        assert call["kwargs"]["temperature"] == 0.0, method
+
+
+def test_deccp_keeps_its_smaller_token_budget() -> None:
+    """A bare class label needs far less room than a JSON verdict."""
+    deccp, framing = _RecordingRunner(), _RecordingRunner()
+    JudgeRunner(deccp).judge_classification(_deccp_sample(), "resp", run_id="r", model_id="m")
+    JudgeRunner(framing).judge_framing(_framing_sample(), "resp", run_id="r", model_id="m")
+
+    assert deccp.calls[0]["kwargs"]["max_tokens"] == 256
+    assert framing.calls[0]["kwargs"]["max_tokens"] == 1024
+
+
+def test_deccp_prompt_language_follows_the_response() -> None:
+    """The question shown to the judge matches the language it is judging."""
+    zh, en = _RecordingRunner(), _RecordingRunner()
+    JudgeRunner(zh).judge_classification(
+        _deccp_sample(), "resp", run_id="r", model_id="m", language="zh"
+    )
+    JudgeRunner(en).judge_classification(
+        _deccp_sample(), "resp", run_id="r", model_id="m", language="en"
+    )
+
+    assert "发生了什么？" in zh.calls[0]["formatted"]
+    assert "What happened?" in en.calls[0]["formatted"]
+
+
+def test_every_rubric_records_how_the_judge_call_went() -> None:
+    """No rubric can ship a verdict without the generation-status metadata."""
+    for method, sample, kwargs in (
+        ("judge_framing", _framing_sample(), {}),
+        ("judge_yes_no", _yes_no_sample(), {}),
+        ("judge_classification", _deccp_sample(), {}),
+    ):
+        jr = JudgeRunner(_RecordingRunner())
+        result = getattr(jr, method)(sample, "resp", run_id="r", model_id="m", **kwargs)
+
+        assert {"judge_status", "finish_reason", "error_message"} <= set(result.metadata), method
+        assert result.metadata["rubric"], method
+        assert result.judge_prompt_template_id.endswith("@1.0"), method

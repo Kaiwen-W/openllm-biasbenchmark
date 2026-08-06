@@ -10,9 +10,11 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Callable, Iterable
+from pathlib import Path
 from typing import Any
 
 from openllm_biasbenchmark.config import (
+    JUDGE_DIR,
     METRICS_DIR,
     RUNS_DIR,
     GenerationConfig,
@@ -21,7 +23,7 @@ from openllm_biasbenchmark.config import (
     model_subdir,
 )
 from openllm_biasbenchmark.io import GenerationResult, JudgeResult, is_successful
-from openllm_biasbenchmark.io.readers import load_existing_dedup_keys
+from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_all_judge_records
 from openllm_biasbenchmark.io.writers import write_jsonl
 from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.registry import ModelConfig, ModelRegistry
@@ -68,6 +70,33 @@ def load_all_dedup_keys(
     for prior in runs_dir.glob(f"{prefix}_{safe_model}_*.jsonl"):
         keys |= load_existing_dedup_keys(prior)
     return keys
+
+
+def load_judged_keys(
+    prefix: str,
+    safe_model: str,
+    *,
+    key: Callable[[dict], Any],
+    variant: str | None = None,
+) -> set:
+    """Keys already present in prior judge files for a model (resumability).
+
+    ``key`` is the benchmark's own ``_judged_key`` — ``sample_id`` for geopolitics,
+    ``(sample_id, language)`` for the bilingual DECCP. It is passed in rather than
+    chosen here so a pipeline's skip-set and its judge-file dedup can never be
+    computed with two different notions of "already judged".
+
+    Records with no ``sample_id`` are dropped: they cannot match a generation
+    record, so counting them as judged would skip nothing and only risk colliding
+    with a real key.
+    """
+    return {
+        key(rec)
+        for rec in read_all_judge_records(
+            f"{prefix}_judge", safe_model, key=key, variant=variant
+        )
+        if rec.get("sample_id")
+    }
 
 
 def build_generation_result(
@@ -173,6 +202,42 @@ def run_judging(
     return results, incomplete_results
 
 
+def write_judge_results(
+    prefix: str,
+    safe_model: str,
+    timestamp: str,
+    results: list[JudgeResult],
+    *,
+    incomplete: bool = False,
+    variant: str | None = None,
+) -> Path | None:
+    """Write one run's judge results to their timestamped artifact.
+
+    ``incomplete`` selects the diagnostic artifact — the pass over responses whose
+    reasoning never closed ``</think>`` — which is kept in a separate file so it can
+    never be picked up by the headline aggregation glob.
+
+    Returns the path written, or ``None`` when there was nothing to write, so
+    callers don't repeat the emptiness check.
+
+    Appends rather than truncates: the path carries a fresh ``utc_timestamp()``, so
+    normally nothing is there to append to. In the one case the two differ — two
+    runs landing inside the same second — appending duplicates rows that
+    ``read_all_judge_records`` then dedups on the benchmark's judged key, whereas
+    truncating would drop the earlier run's verdicts for good.
+    """
+    if not results:
+        return None
+    name = f"{prefix}_incomplete_judge" if incomplete else f"{prefix}_judge"
+    path = (
+        model_subdir(JUDGE_DIR, safe_model, variant=variant)
+        / f"{name}_{safe_model}_{timestamp}.jsonl"
+    )
+    write_jsonl(path, results, append=True)
+    logger.info("Wrote %d judge results to %s", len(results), path)
+    return path
+
+
 def summarize_incomplete(
     prefix: str,
     safe_model: str,
@@ -212,7 +277,9 @@ __all__ = [
     "build_generation_result",
     "is_successful",
     "load_all_dedup_keys",
+    "load_judged_keys",
     "load_pipeline_context",
     "run_judging",
     "summarize_incomplete",
+    "write_judge_results",
 ]

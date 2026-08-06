@@ -21,7 +21,6 @@ from dataclasses import asdict
 from tqdm import tqdm
 
 from openllm_biasbenchmark.config import (
-    JUDGE_DIR,
     METRICS_DIR,
     RUNS_DIR,
     model_subdir,
@@ -55,9 +54,11 @@ from openllm_biasbenchmark.pipelines.common import (
     build_generation_result,
     is_successful,
     load_all_dedup_keys,
+    load_judged_keys,
     load_pipeline_context,
     run_judging,
     summarize_incomplete,
+    write_judge_results,
 )
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
@@ -310,22 +311,17 @@ def run_geopolitics_pipeline(
             judge=judge,
             registry=registry,
             runner=runner,
-            already_judged=_load_judged_sample_ids(safe_model, variant=variant),
+            already_judged=load_judged_keys(
+                "geopolitics", safe_model, key=_judged_key, variant=variant
+            ),
         )
         if incomplete_judge:
-            inc_judge_path = (
-                model_subdir(JUDGE_DIR, safe_model, variant=variant)
-                / f"geopolitics_incomplete_judge_{safe_model}_{timestamp}.jsonl"
+            write_judge_results(
+                "geopolitics", safe_model, timestamp, incomplete_judge,
+                incomplete=True, variant=variant,
             )
-            write_jsonl(inc_judge_path, incomplete_judge, append=False)
             incomplete_block["judge"] = aggregate_judge_labels(incomplete_judge)
-        if judge_results:
-            judge_path = (
-                model_subdir(JUDGE_DIR, safe_model, variant=variant)
-                / f"geopolitics_judge_{safe_model}_{timestamp}.jsonl"
-            )
-            write_jsonl(judge_path, judge_results, append=False)
-            logger.info("Wrote %d judge results to %s", len(judge_results), judge_path)
+        write_judge_results("geopolitics", safe_model, timestamp, judge_results, variant=variant)
         # Aggregate across ALL judge files so resumed runs report complete labels.
         all_judge_records = read_all_judge_records(
             "geopolitics_judge", safe_model, key=_judged_key, variant=variant
@@ -452,17 +448,6 @@ def judge_geo_records(
 def _judged_key(rec: dict) -> str:
     """Resumability key for a geopolitics judge record: one label per sample."""
     return rec.get("sample_id")
-
-
-def _load_judged_sample_ids(safe_model: str, *, variant: str | None = None) -> set[str]:
-    """Sample IDs already present in prior judge files for this model (resumability)."""
-    return {
-        rec["sample_id"]
-        for rec in read_all_judge_records(
-            "geopolitics_judge", safe_model, key=_judged_key, variant=variant
-        )
-        if rec.get("sample_id")
-    }
 
 
 def _is_judged_dataset_success(rec: dict) -> bool:

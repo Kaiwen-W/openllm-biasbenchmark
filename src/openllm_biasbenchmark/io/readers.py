@@ -111,6 +111,48 @@ def load_existing_dedup_keys(path: Path) -> set[DedupKey]:
     return keys
 
 
+def _read_deduped(
+    directory: Path, prefix: str, safe_model: str, key: Callable[[dict], Any]
+) -> list[dict]:
+    """Read every ``<prefix>_<safe_model>_*.jsonl`` under *directory*, first seen wins.
+
+    The traversal every "read back everything this model ever produced" caller
+    needs: filenames carry a fresh ``utc_timestamp()``, so a model's output for one
+    benchmark is spread over however many files it took to finish, and a resumed
+    run's files overlap. Sorting by name puts them in run order, so the record kept
+    for a duplicated ``key`` is the earliest.
+
+    Non-dict lines are skipped rather than keyed — ``read_jsonl`` has already
+    logged them, and no key function can be expected to survive them.
+    """
+    seen: set = set()
+    records: list[dict] = []
+    for path in sorted(directory.glob(f"{prefix}_{safe_model}_*.jsonl")):
+        for rec in read_jsonl(path):
+            if not isinstance(rec, dict):
+                continue
+            k = key(rec)
+            if k in seen:
+                continue
+            seen.add(k)
+            records.append(rec)
+    return records
+
+
+def _run_record_key(rec: dict) -> DedupKey:
+    """Dedup key for a generation record read back for *scoring*.
+
+    Tolerant ``.get()`` lookups, unlike :func:`load_existing_dedup_keys`: that one
+    matches against a generation loop's keys, so an unmatchable record is better
+    dropped, whereas here a record with a missing field should still be scored
+    once rather than disappear.
+    """
+    return dedup_key(
+        rec.get("model_id"), rec.get("sample_id"),
+        rec.get("prompt_template_id"), rec.get("language"), rec.get("seed"),
+    )
+
+
 def read_all_run_records(
     prefix: str, safe_model: str, *, variant: str | None = None
 ) -> list[dict]:
@@ -122,28 +164,12 @@ def read_all_run_records(
     sub-directory (e.g. ``nothink``). Used by pipelines whose run filenames are
     timestamped, so a resumed run still scores the full dataset.
     """
-    seen: set = set()
-    records: list[dict] = []
-    for path in sorted(
-        model_subdir(RUNS_DIR, safe_model, variant=variant, create=False).glob(
-            f"{prefix}_{safe_model}_*.jsonl"
-        )
-    ):
-        for r in read_jsonl(path):
-            if not isinstance(r, dict):
-                continue
-            # Tolerant .get() lookups here: this is a read for scoring, so a
-            # record with a missing field should still be returned once rather
-            # than dropped — unlike the resumability path above.
-            key = dedup_key(
-                r.get("model_id"), r.get("sample_id"),
-                r.get("prompt_template_id"), r.get("language"), r.get("seed"),
-            )
-            if key in seen:
-                continue
-            seen.add(key)
-            records.append(r)
-    return records
+    return _read_deduped(
+        model_subdir(RUNS_DIR, safe_model, variant=variant, create=False),
+        prefix,
+        safe_model,
+        _run_record_key,
+    )
 
 
 def read_all_judge_records(
@@ -171,18 +197,7 @@ def read_all_judge_records(
         if directory is not None
         else model_subdir(JUDGE_DIR, safe_model, variant=variant, create=False)
     )
-    seen: set = set()
-    records: list[dict] = []
-    for path in sorted(judge_dir.glob(f"{prefix}_{safe_model}_*.jsonl")):
-        for rec in read_jsonl(path):
-            if not isinstance(rec, dict):
-                continue
-            k = key(rec)
-            if k in seen:
-                continue
-            seen.add(k)
-            records.append(rec)
-    return records
+    return _read_deduped(judge_dir, prefix, safe_model, key)
 
 
 def latest_metrics_json(

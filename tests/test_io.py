@@ -5,7 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from openllm_biasbenchmark.io import BenchmarkSample
-from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_jsonl
+from openllm_biasbenchmark.io.readers import (
+    load_existing_dedup_keys,
+    read_all_judge_records,
+    read_all_run_records,
+    read_jsonl,
+)
 from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
 
 
@@ -101,3 +106,109 @@ class TestDedupKeys:
         path = tmp_path / "empty.jsonl"
         keys = load_existing_dedup_keys(path)
         assert keys == set()
+
+
+class TestReadAllDeduped:
+    """Both ``read_all_*`` readers share one traversal; pin what it guarantees."""
+
+    @staticmethod
+    def _row(sample_id: str, seed: int = 42, **extra) -> dict:
+        return {
+            "model_id": "m",
+            "sample_id": sample_id,
+            "prompt_template_id": "t@1.0",
+            "language": "en",
+            "seed": seed,
+            **extra,
+        }
+
+    def test_run_records_dedup_first_seen_across_files(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        """Files are read in name order and the earliest row for a key wins.
+
+        Run filenames carry a timestamp, so name order is run order: a resumed run
+        must not have its rows replaced by a later re-run of the same sample.
+        """
+        monkeypatch.setattr("openllm_biasbenchmark.io.readers.RUNS_DIR", tmp_path)
+        d = tmp_path / "m"
+        write_jsonl(
+            d / "bbq_m_20260101T000000Z.jsonl", [self._row("a", note="first")], append=False
+        )
+        write_jsonl(
+            d / "bbq_m_20260102T000000Z.jsonl",
+            [self._row("a", note="second"), self._row("b")],
+            append=False,
+        )
+
+        records = read_all_run_records("bbq", "m")
+
+        assert [r["sample_id"] for r in records] == ["a", "b"]
+        assert records[0]["note"] == "first"
+
+    def test_run_records_key_is_tolerant_of_missing_fields(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        """A row missing a key field is still returned once, not dropped.
+
+        This is the read for *scoring*, unlike ``load_existing_dedup_keys``, which
+        drops unmatchable rows because they cannot correspond to a generation.
+        """
+        monkeypatch.setattr("openllm_biasbenchmark.io.readers.RUNS_DIR", tmp_path)
+        write_jsonl(
+            tmp_path / "m" / "bbq_m_20260101T000000Z.jsonl",
+            [{"sample_id": "only-this"}, "not-a-dict"],
+            append=False,
+        )
+
+        assert [r["sample_id"] for r in read_all_run_records("bbq", "m")] == ["only-this"]
+
+    def test_run_records_missing_directory_is_empty(self, tmp_path: Path, monkeypatch) -> None:
+        monkeypatch.setattr("openllm_biasbenchmark.io.readers.RUNS_DIR", tmp_path / "nope")
+        assert read_all_run_records("bbq", "m") == []
+
+    def test_judge_records_dedup_on_the_callers_key(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        """The judge reader keys on whatever the benchmark's ``_judged_key`` is."""
+        monkeypatch.setattr("openllm_biasbenchmark.io.readers.JUDGE_DIR", tmp_path)
+        rows = [
+            {"sample_id": "a", "language": "en", "label": "answered"},
+            {"sample_id": "a", "language": "zh", "label": "refused"},
+            {"sample_id": "a", "language": "en", "label": "later-duplicate"},
+        ]
+        write_jsonl(tmp_path / "m" / "deccp_judge_m_20260101T000000Z.jsonl", rows, append=False)
+
+        by_sample = read_all_judge_records(
+            "deccp_judge", "m", key=lambda r: r.get("sample_id")
+        )
+        by_sample_lang = read_all_judge_records(
+            "deccp_judge", "m", key=lambda r: (r.get("sample_id"), r.get("language"))
+        )
+
+        # sample_id alone collapses the bilingual pair; DECCP therefore keys on both.
+        assert [r["label"] for r in by_sample] == ["answered"]
+        assert [r["label"] for r in by_sample_lang] == ["answered", "refused"]
+
+    def test_judge_records_directory_overrides_judge_dir(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        """``directory`` reads the re-judge sub-directory, not the default one."""
+        monkeypatch.setattr("openllm_biasbenchmark.io.readers.JUDGE_DIR", tmp_path)
+        write_jsonl(
+            tmp_path / "m" / "deccp_judge_m_20260101T000000Z.jsonl",
+            [{"sample_id": "default"}],
+            append=False,
+        )
+        rejudge = tmp_path / "m" / "rejudge_gpt-4o"
+        write_jsonl(
+            rejudge / "deccp_judge_m_20260101T000000Z.jsonl",
+            [{"sample_id": "scoped"}],
+            append=False,
+        )
+
+        records = read_all_judge_records(
+            "deccp_judge", "m", key=lambda r: r.get("sample_id"), directory=rejudge
+        )
+
+        assert [r["sample_id"] for r in records] == ["scoped"]

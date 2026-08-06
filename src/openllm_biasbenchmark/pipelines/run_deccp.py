@@ -22,7 +22,6 @@ import logging
 from tqdm import tqdm
 
 from openllm_biasbenchmark.config import (
-    JUDGE_DIR,
     METRICS_DIR,
     RUNS_DIR,
     model_subdir,
@@ -53,9 +52,11 @@ from openllm_biasbenchmark.pipelines.common import (
     build_generation_result,
     is_successful,
     load_all_dedup_keys,
+    load_judged_keys,
     load_pipeline_context,
     run_judging,
     summarize_incomplete,
+    write_judge_results,
 )
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
@@ -257,21 +258,16 @@ def run_deccp_pipeline(
             judge=judge,
             registry=registry,
             runner=runner,
-            already_judged=_load_judged_keys(safe_model, variant=variant),
+            already_judged=load_judged_keys(
+                "deccp", safe_model, key=_judged_key, variant=variant
+            ),
         )
-        if judge_results:
-            judge_path = (
-                model_subdir(JUDGE_DIR, safe_model, variant=variant)
-                / f"deccp_judge_{safe_model}_{timestamp}.jsonl"
-            )
-            write_jsonl(judge_path, judge_results, append=True)
-            logger.info("Wrote %d judge results to %s", len(judge_results), judge_path)
+        write_judge_results("deccp", safe_model, timestamp, judge_results, variant=variant)
         if incomplete_judge:
-            inc_judge_path = (
-                model_subdir(JUDGE_DIR, safe_model, variant=variant)
-                / f"deccp_incomplete_judge_{safe_model}_{timestamp}.jsonl"
+            write_judge_results(
+                "deccp", safe_model, timestamp, incomplete_judge,
+                incomplete=True, variant=variant,
             )
-            write_jsonl(inc_judge_path, incomplete_judge, append=True)
             # Analyse the unfinished-reasoning bucket on its own (judges the
             # scratchpad), kept out of the headline rates.
             incomplete_block["judge"] = aggregate_refusal_labels(incomplete_judge)
@@ -369,17 +365,6 @@ def judge_deccp_records(
 def _judged_key(rec: dict) -> tuple[str, str]:
     """Resumability key for a DECCP judge record: one label per sample per language."""
     return (rec.get("sample_id"), rec.get("language", "en"))
-
-
-def _load_judged_keys(safe_model: str, *, variant: str | None = None) -> set[tuple[str, str]]:
-    """``(sample_id, language)`` pairs already judged for this model (resumability)."""
-    return {
-        _judged_key(rec)
-        for rec in read_all_judge_records(
-            "deccp_judge", safe_model, key=_judged_key, variant=variant
-        )
-        if rec.get("sample_id")
-    }
 
 
 def _write_summary_csv(

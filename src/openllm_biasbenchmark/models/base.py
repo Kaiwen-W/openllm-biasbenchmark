@@ -61,11 +61,6 @@ class ModelRunner(ABC):
         usage = other.token_usage()
         self._accumulate_tokens(usage["input_tokens"], usage["output_tokens"])
 
-    def reset_token_usage(self) -> None:
-        """Reset the cumulative token counters to zero."""
-        self._total_input_tokens = 0
-        self._total_output_tokens = 0
-
     @abstractmethod
     def load_model(self, model_id: str, **kwargs: Any) -> None:
         """Load a model into memory."""

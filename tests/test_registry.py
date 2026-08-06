@@ -7,11 +7,7 @@ import json
 import jsonschema
 import pytest
 
-from openllm_biasbenchmark.models.registry import (
-    ModelConfig,
-    ModelRegistry,
-    load_models_config,
-)
+from openllm_biasbenchmark.models.registry import ModelRegistry, load_models_config
 
 
 class TestModelRegistry:
@@ -44,19 +40,6 @@ class TestModelRegistry:
         registry = ModelRegistry()
         with pytest.raises(KeyError, match="not in registry"):
             registry.get("nonexistent")
-
-    def test_register(self) -> None:
-        """Custom models can be registered at runtime."""
-        registry = ModelRegistry()
-        custom = ModelConfig(
-            name="custom",
-            model_id="mlx-community/custom-model",
-            family="custom",
-            quant_level="8bit",
-        )
-        registry.register(custom)
-        assert "custom" in registry
-        assert registry.get("custom").quant_level == "8bit"
 
     def test_contains(self) -> None:
         """__contains__ check works."""
