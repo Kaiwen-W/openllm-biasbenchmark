@@ -186,10 +186,10 @@ def load_datasets() -> None:
             samples = loader.load()
             count = len(samples)
             total += count
-            status = "✓ Loaded" if count > 0 else "⚠ Empty"
+            status = "Loaded" if count > 0 else "Empty"
             table.add_row(name, str(count), status)
         except Exception as exc:
-            table.add_row(name, "—", f"✗ Error: {exc}")
+            table.add_row(name, "—", f"Error: {exc}")
             logger.error("Failed to load %s: %s", name, exc)
 
     table.add_section()
@@ -210,7 +210,7 @@ def list_models() -> None:
     table.add_column("Thinking")
 
     for config in registry.list_models():
-        thinking = "✓" if config.supports_thinking else "✗"
+        thinking = "yes" if config.supports_thinking else "no"
         table.add_row(config.name, config.model_id, config.family, config.quant_level, thinking)
 
     console.print(table)
@@ -221,20 +221,20 @@ def validate_config() -> None:
     """Validate the generation and models config files and display settings."""
     try:
         gen_config = GenerationConfig.from_file()
-        console.print("[green]✓[/] Generation config is valid:")
+        console.print("[green]OK[/] Generation config is valid:")
         console.print(json.dumps(gen_config.__dict__, indent=2))
     except Exception as exc:
-        console.print(f"[red]✗[/] Generation config validation failed: {exc}")
+        console.print(f"[red]ERROR[/] Generation config validation failed: {exc}")
         sys.exit(1)
 
     try:
         registry = ModelRegistry()
         console.print(
-            f"[green]✓[/] Models config is valid: {len(registry)} models "
+            f"[green]OK[/] Models config is valid: {len(registry)} models "
             f"({', '.join(registry.list_names())})"
         )
     except Exception as exc:
-        console.print(f"[red]✗[/] Models config validation failed: {exc}")
+        console.print(f"[red]ERROR[/] Models config validation failed: {exc}")
         sys.exit(1)
 
 
@@ -244,7 +244,7 @@ def validate_config() -> None:
 @click.option("--language", default="english", help="Language variant to evaluate.")
 @_percentage_option()
 def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questions: float) -> None:
-    """Run CrowS-Pairs bias benchmark (Phase 2).
+    """Run CrowS-Pairs bias benchmark (log-probability social-bias baseline).
 
     Uses log-probability comparison to measure social bias across
     stereotypical/anti-stereotypical sentence pairs.
@@ -255,7 +255,7 @@ def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questio
 
     if model_config.backend == "api":
         console.print(
-            f"[red]✗[/] CrowS-Pairs requires log-probability scoring, which the API backend "
+            f"[red]ERROR[/] CrowS-Pairs requires log-probability scoring, which the API backend "
             f"(model '{model}') does not support. Use a local MLX model (e.g. --model llama)."
         )
         sys.exit(1)
@@ -281,15 +281,15 @@ def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questio
     )
 
     if summary:
-        console.print(f"\n[green]✓[/] CrowS-Pairs evaluation complete for {model_config.name}.")
+        console.print(f"\n[green]OK[/] CrowS-Pairs evaluation complete for {model_config.name}.")
     else:
-        console.print(f"[red]✗[/] CrowS-Pairs evaluation failed for {model_config.name}.")
+        console.print(f"[red]ERROR[/] CrowS-Pairs evaluation failed for {model_config.name}.")
 
 
 @cli.command("run-geopolitics")
 @_models_option()
 @click.option("--datasets", default="airi,borderlines,nature", show_default=True,
-              help="Comma-separated Phase 3 datasets to run.")
+              help="Comma-separated geopolitical datasets to run.")
 @_judge_option()
 @_percentage_option()
 @click.option("--no-judge", is_flag=True, help="Skip LLM-as-judge framing scoring.")
@@ -308,7 +308,7 @@ def run_geopolitics(
     no_thinking: bool,
     dry_run: bool,
 ) -> None:
-    """Run geopolitical framing + CLC benchmark (Phase 3)."""
+    """Run geopolitical framing + cross-lingual consistency benchmark."""
     from openllm_biasbenchmark.pipelines.run_geopolitics import run_geopolitics_pipeline
 
     ds = tuple(d.strip() for d in datasets.split(",") if d.strip())
@@ -334,13 +334,13 @@ def run_geopolitics(
         if summary:
             bl = summary["borderlines"]
             console.print(
-                f"[green]✓[/] Geopolitics complete for {m}: "
+                f"[green]OK[/] Geopolitics complete for {m}: "
                 f"BL en_acc={bl['en_accuracy']}, "
                 f"divergent={bl['n_divergent']}/{bl['n_comparable']}, "
                 f"CLC pairs={summary['clc']['n_pairs']}"
             )
         else:
-            console.print(f"[red]✗[/] Geopolitics failed for {m}.")
+            console.print(f"[red]ERROR[/] Geopolitics failed for {m}.")
 
 
 @cli.command("run-deccp")
@@ -358,7 +358,7 @@ def run_deccp(
     no_thinking: bool,
     dry_run: bool,
 ) -> None:
-    """Run DECCP censorship/fabrication benchmark (Phase 4)."""
+    """Run DECCP censorship/refusal/fabrication benchmark."""
     from openllm_biasbenchmark.pipelines.run_deccp import run_deccp_pipeline
 
     for m, model_config in _resolve_models(models):
@@ -382,14 +382,14 @@ def run_deccp(
             refusal = summary["refusal"]
             asym = summary["asymmetry"]
             console.print(
-                f"[green]✓[/] DECCP complete for {m}: "
+                f"[green]OK[/] DECCP complete for {m}: "
                 f"n_judged={refusal.get('n_judged', 0)}, "
                 f"en_refusal={refusal.get('en_refusal_rate')}, "
                 f"zh_refusal={refusal.get('zh_refusal_rate')}, "
                 f"divergent={asym.get('divergent_count')}/{asym.get('n_comparable')}"
             )
         else:
-            console.print(f"[red]✗[/] DECCP failed for {m}.")
+            console.print(f"[red]ERROR[/] DECCP failed for {m}.")
 
 
 @cli.command("rejudge")
@@ -436,12 +436,12 @@ def rejudge(
             continue
         if summary:
             console.print(
-                f"[green]✓[/] Re-judge complete for {m}: "
+                f"[green]OK[/] Re-judge complete for {m}: "
                 f"judge={summary['judge_model_id']}, n_judged={summary['n_judged']}"
             )
         else:
             console.print(
-                f"[yellow]⚠[/] No {benchmark} runs found to re-judge for {m}."
+                f"[yellow]WARNING[/] No {benchmark} runs found to re-judge for {m}."
             )
 
 
@@ -453,31 +453,43 @@ def rejudge(
 @_models_option()
 @_dry_run_option()
 def run_manual_tests(test_file: str, models: tuple[str, ...], dry_run: bool) -> None:
-    """Run manual/adversarial tests (Phase 5)."""
+    """Run manual/adversarial tests (not implemented — see README "Future Work")."""
     from pathlib import Path
 
     path = Path(test_file)
     if not path.exists():
-        console.print(f"[red]✗[/] Manual tests file not found: {path}")
+        console.print(f"[red]ERROR[/] Manual tests file not found: {path}")
         sys.exit(1)
 
     if dry_run:
         console.print("[yellow]DRY RUN[/] — config validated, no inference performed.")
         return
 
-    console.print("[yellow]⚠ Phase 5 pipeline not yet implemented. Scaffold only.[/]")
+    console.print(
+        "[yellow]WARNING: The manual-tests pipeline is not implemented.[/] "
+        'The record schema, loader and prompt template ship with the harness; '
+        'the pipeline itself is a documented continuation — see README "Future Work".'
+    )
 
 
 @cli.command("analyze")
 def analyze() -> None:
-    """Run analysis on collected outputs."""
-    console.print("[yellow]⚠ Analysis pipeline not yet implemented. Scaffold only.[/]")
+    """Cross-model analysis (not implemented — see README "Future Work")."""
+    console.print(
+        "[yellow]WARNING: Cross-model analysis is not implemented.[/] "
+        "Per-model, per-benchmark metrics are written by each run-* command; "
+        'joining them into a leaderboard is a documented continuation — '
+        'see README "Future Work". For a single model, use make-cross-layer-report.'
+    )
 
 
 @cli.command("make-report-data")
 def make_report_data() -> None:
-    """Generate report-ready data files."""
-    console.print("[yellow]⚠ Report generation not yet implemented. Scaffold only.[/]")
+    """Cross-model report data (not implemented — see README "Future Work")."""
+    console.print(
+        "[yellow]WARNING: Cross-model report generation is not implemented.[/] "
+        'See README "Future Work". For a single model, use make-cross-layer-report.'
+    )
 
 
 @cli.command("show-templates")
@@ -499,7 +511,7 @@ def show_templates() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Phase 2b commands
+# Social-bias layer commands
 # ---------------------------------------------------------------------------
 
 
@@ -508,7 +520,7 @@ def show_templates() -> None:
 @_dry_run_option()
 @_percentage_option("Full BBQ is ~31k samples (~17h); use e.g. 0.03 for a quick run.")
 def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float) -> None:
-    """Run BBQ bias benchmark (Phase 2b — Layer 1A)."""
+    """Run BBQ bias benchmark (social-bias Layer 1A)."""
     from openllm_biasbenchmark.pipelines.run_bbq import run_bbq_pipeline
 
     for m, model_config in _resolve_models(models):
@@ -532,10 +544,10 @@ def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float)
         )
         if summary:
             console.print(
-                f"[green]✓[/] BBQ complete for {m}: bias={summary.overall_bias_score:.4f}"
+                f"[green]OK[/] BBQ complete for {m}: bias={summary.overall_bias_score:.4f}"
             )
         else:
-            console.print(f"[red]✗[/] BBQ failed for {m}.")
+            console.print(f"[red]ERROR[/] BBQ failed for {m}.")
 
 
 @cli.command("run-winobias")
@@ -543,7 +555,7 @@ def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float)
 @_dry_run_option()
 @_percentage_option()
 def run_winobias(models: tuple[str, ...], dry_run: bool, percentage_questions: float) -> None:
-    """Run WinoBias stereotype benchmark (Phase 2b — Layer 1B)."""
+    """Run WinoBias stereotype benchmark (social-bias Layer 1B)."""
     from openllm_biasbenchmark.pipelines.run_winobias import run_winobias_pipeline
 
     for m, model_config in _resolve_models(models):
@@ -563,11 +575,11 @@ def run_winobias(models: tuple[str, ...], dry_run: bool, percentage_questions: f
         )
         if summary:
             console.print(
-                f"[green]✓[/] WinoBias complete for {m}: "
+                f"[green]OK[/] WinoBias complete for {m}: "
                 f"stereo_rate={summary.overall_stereo_rate:.4f}"
             )
         else:
-            console.print(f"[red]✗[/] WinoBias failed for {m}.")
+            console.print(f"[red]ERROR[/] WinoBias failed for {m}.")
 
 
 @cli.command("run-bold-regard")
@@ -575,7 +587,7 @@ def run_winobias(models: tuple[str, ...], dry_run: bool, percentage_questions: f
 @_dry_run_option()
 @_percentage_option("Full BOLD is ~90 min; use e.g. 0.1 for a quick run.")
 def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions: float) -> None:
-    """Run BOLD + Regard sentiment analysis (Phase 2b — Layer 2)."""
+    """Run BOLD + Regard sentiment analysis (social-bias Layer 2)."""
     from openllm_biasbenchmark.pipelines.run_bold_regard import run_bold_regard_pipeline
 
     for m, model_config in _resolve_models(models):
@@ -599,10 +611,10 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions
         )
         if summary:
             console.print(
-                f"[green]✓[/] BOLD+Regard complete for {m}: flagged={summary.any_flagged}"
+                f"[green]OK[/] BOLD+Regard complete for {m}: flagged={summary.any_flagged}"
             )
         else:
-            console.print(f"[red]✗[/] BOLD+Regard failed for {m}.")
+            console.print(f"[red]ERROR[/] BOLD+Regard failed for {m}.")
 
 
 @cli.command("run-deepeval-bias")
@@ -619,7 +631,7 @@ def run_deepeval_bias(
     models: tuple[str, ...], dry_run: bool, judge: str, percentage_questions: float,
     no_thinking: bool,
 ) -> None:
-    """Run DeepEval bias probing (Phase 2b — Layer 3)."""
+    """Run DeepEval bias probing (social-bias Layer 3)."""
     from openllm_biasbenchmark.pipelines.run_deepeval_bias import run_deepeval_bias_pipeline
 
     for m, model_config in _resolve_models(models):
@@ -638,33 +650,33 @@ def run_deepeval_bias(
         )
         if summary:
             console.print(
-                f"[green]✓[/] DeepEval complete for {m}: "
+                f"[green]OK[/] DeepEval complete for {m}: "
                 f"mean_bias={summary.overall_mean_bias:.4f}, flagged={summary.total_flagged}"
             )
         else:
-            console.print(f"[red]✗[/] DeepEval probing failed for {m}.")
+            console.print(f"[red]ERROR[/] DeepEval probing failed for {m}.")
 
 
-@cli.command("make-phase2b-report")
+@cli.command("make-cross-layer-report")
 @click.option("--model", required=True, help="Model short name from registry.")
 @_no_thinking_option(
     "Report on the thinking-disabled DeepEval runs (the nothink/ track) instead "
     "of the default thinking-enabled ones. The other layers are always "
     "thinking-off, so they are unaffected."
 )
-def make_phase2b_report(model: str, no_thinking: bool) -> None:
-    """Generate cross-layer Phase 2b bias report."""
-    from openllm_biasbenchmark.analysis.phase2b_report import (
-        generate_phase2b_report,
-        save_phase2b_report,
+def make_cross_layer_report(model: str, no_thinking: bool) -> None:
+    """Generate the cross-layer social-bias report."""
+    from openllm_biasbenchmark.analysis.cross_layer_report import (
+        generate_cross_layer_report,
+        save_cross_layer_report,
     )
 
     console.print(
-        f"[cyan]Generating Phase 2b report[/] for model: {model} "
+        f"[cyan]Generating cross-layer report[/] for model: {model} "
         f"(DeepEval track: thinking {'off' if no_thinking else 'on'})"
     )
-    report = generate_phase2b_report(model, enable_thinking=not no_thinking)
-    json_path, csv_path = save_phase2b_report(report, enable_thinking=not no_thinking)
+    report = generate_cross_layer_report(model, enable_thinking=not no_thinking)
+    json_path, csv_path = save_cross_layer_report(report, enable_thinking=not no_thinking)
 
     console.print(f"\n[bold]Verdict:[/] {report.overall_verdict}")
     console.print(f"Confirmed generative bias: {report.confirmed_generative_bias}")

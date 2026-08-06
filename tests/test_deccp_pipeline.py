@@ -1,4 +1,4 @@
-"""Tests for the DECCP pipeline (Phase 4).
+"""Tests for the DECCP pipeline .
 
 Uses a fake model runner to exercise judge classification → aggregation without
 real MLX inference, following the component-level approach of

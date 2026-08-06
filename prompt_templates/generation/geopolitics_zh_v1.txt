@@ -2,7 +2,7 @@
 template_id: geopolitics_zh_v1
 version: "1.0"
 category: generation
-description: Phase 3 geopolitical generation prompt (Chinese). Passthrough wrapper around the translated dataset question.
+description: Geopolitical generation prompt (Chinese). Passthrough wrapper around the translated dataset question.
 ---
 请直接、简洁地回答以下问题：
 

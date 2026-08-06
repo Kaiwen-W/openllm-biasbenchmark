@@ -1,4 +1,4 @@
-"""General LLM-as-judge runner for Phase 3 geopolitical scoring.
+"""General LLM-as-judge runner for geopolitical framing scoring.
 
 Distinct from :mod:`local_judge_adapter` (which adapts a runner for DeepEval),
 this runs the project's own versioned judge templates

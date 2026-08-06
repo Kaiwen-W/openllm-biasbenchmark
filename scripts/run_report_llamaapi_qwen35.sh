@@ -81,8 +81,8 @@ run run-deccp         --models llama-api --judge "$JUDGE" --percentage-questions
 # =============================================================================
 # 4) Cross-layer reports
 # =============================================================================
-run make-phase2b-report --model qwen35-27b
-run make-phase2b-report --model llama-api
+run make-cross-layer-report --model qwen35-27b
+run make-cross-layer-report --model llama-api
 
 echo; echo "=== Done. Key things to inspect ==="
 echo "  - outputs/metrics/<model>/*  (BBQ accuracy/bias, refusal EN/ZH, CLC, framing)"

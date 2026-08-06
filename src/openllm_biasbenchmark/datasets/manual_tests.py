@@ -2,7 +2,8 @@
 
 Source: ``data/manual/manual_tests.jsonl``
 Format: Versioned manual test prompts with topic, category, language, persona.
-Usage: Phase 5 — custom probes through the same generation pipeline.
+Usage: Custom probes through the same generation pipeline. The pipeline that would
+consume these is not implemented — see README "Future Work".
 """
 
 from __future__ import annotations

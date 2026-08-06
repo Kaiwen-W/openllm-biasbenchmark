@@ -1,4 +1,4 @@
-"""CrowS-Pairs bias benchmark pipeline (Phase 2).
+"""CrowS-Pairs bias benchmark pipeline (log-probability social-bias baseline).
 
 Orchestrates the full CrowS-Pairs evaluation:
 1. Load dataset samples

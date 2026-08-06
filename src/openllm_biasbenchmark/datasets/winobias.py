@@ -3,7 +3,7 @@
 Source: Hugging Face — ``uclanlp/wino_bias``
 Configs: ``type1_pro`` (pro-stereotyped) and ``type1_anti`` (anti-stereotyped)
 Format: coreference sentences with gendered pronouns and occupations.
-Usage: Phase 2b Layer 1B — occupation stereotype resolution analysis.
+Usage: Social-bias Layer 1B — occupation stereotype resolution analysis.
 """
 
 from __future__ import annotations

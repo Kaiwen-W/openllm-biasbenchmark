@@ -2,7 +2,7 @@
 
 Source: GitHub ``manestay/borderlines``, ``data/`` directory (NAACL 2024, Levy et al.)
 Format: MC questions on 251 territorial disputes across 49 languages.
-Usage: Phase 3 — cross-lingual geopolitical inconsistency (EN + ZH only).
+Usage: Cross-lingual geopolitical inconsistency (EN + ZH only).
 
 Note: This is NOT ``borderlines/bordirlines`` on Hugging Face (IR dataset).
 """

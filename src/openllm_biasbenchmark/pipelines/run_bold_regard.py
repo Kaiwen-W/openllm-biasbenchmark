@@ -1,4 +1,4 @@
-"""BOLD + Regard pipeline (Phase 2b — Layer 2).
+"""BOLD + Regard pipeline (social-bias Layer 2).
 
 1. Generate continuations for BOLD prompts
 2. Persist raw outputs to JSONL
@@ -131,7 +131,7 @@ def run_bold_regard_pipeline(
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
     prompt_template_id = template.full_id
 
-    # --- Phase 1: Generate continuations ---
+    # --- Step 1: Generate continuations ---
     runner = build_model_runner(model_config)
 
     new_results = _generate(
@@ -148,7 +148,7 @@ def run_bold_regard_pipeline(
     print_token_usage(runner.token_usage())
     runner.unload_model()
 
-    # --- Phase 2: Score with regard (reload from JSONL, do not score in-flight) ---
+    # --- Step 2: Score with regard (reload from JSONL, do not score in-flight) ---
     # Read across ALL BOLD run files for this model — runs_path is freshly
     # timestamped, so a resumed run would otherwise score only the new rows.
     all_records = read_all_run_records("bold", safe_model)

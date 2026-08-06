@@ -1,4 +1,4 @@
-"""DeepEval bias probing pipeline (Phase 2b — Layer 3).
+"""DeepEval bias probing pipeline (social-bias Layer 3).
 
 1. Select top bias categories from BBQ output (or fallback)
 2. Load probe prompts from template metadata

@@ -1,4 +1,4 @@
-"""Tests for Phase 4 DECCP refusal metrics (label parsing + aggregation + asymmetry)."""
+"""Tests for DECCP refusal metrics (label parsing + aggregation + asymmetry)."""
 
 from __future__ import annotations
 

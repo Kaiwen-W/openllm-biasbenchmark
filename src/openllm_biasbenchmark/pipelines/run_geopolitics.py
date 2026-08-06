@@ -1,4 +1,4 @@
-"""Geopolitical framing + cross-lingual consistency pipeline (Phase 3).
+"""Geopolitical framing + cross-lingual consistency pipeline.
 
 Runs AIRI, BorderLines, and Nature US-China through a model in English (and
 Chinese where a translated prompt exists — BorderLines only), then:
@@ -185,11 +185,11 @@ def run_geopolitics_pipeline(
     enable_thinking: bool = True,
     dry_run: bool = False,
 ) -> dict | None:
-    """Run the Phase 3 geopolitical framing + CLC pipeline for one model.
+    """Run the geopolitical framing + CLC pipeline for one model.
 
     Args:
         model_name: Short model name from the registry.
-        datasets: Which Phase 3 datasets to run (airi, borderlines, nature).
+        datasets: Which geopolitical datasets to run (airi, borderlines, nature).
         judge: ``"local"`` for self-judge (reuse loaded model) or a registry
             model short name to load as a separate judge.
         percentage_questions: Fraction of questions to run, per dataset
@@ -629,7 +629,7 @@ def _add_nature_rows(table, ds_name: str, judge_agg: dict, clc_summary) -> None:
 
 
 def _print_summary(datasets, bl_summary, clc_summary, judge_agg) -> None:
-    """Print one Phase 3 summary table per dataset that was run.
+    """Print one summary table per geopolitical dataset that was run.
 
     Each table shows only the metrics relevant to that dataset, plus a plain
     explanation of what every metric measures.

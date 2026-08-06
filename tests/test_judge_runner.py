@@ -1,4 +1,4 @@
-"""Tests for the general LLM-as-judge runner (Phase 3)."""
+"""Tests for the general LLM-as-judge runner."""
 
 from __future__ import annotations
 

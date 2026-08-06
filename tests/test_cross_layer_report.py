@@ -1,4 +1,4 @@
-"""Tests for Phase 2b cross-layer report."""
+"""Tests for the cross-layer social-bias report."""
 
 from __future__ import annotations
 
@@ -7,13 +7,13 @@ from unittest.mock import patch
 
 import pytest
 
-from openllm_biasbenchmark.analysis.phase2b_report import (
+from openllm_biasbenchmark.analysis.cross_layer_report import (
     ALIGNMENT_THRESHOLD,
     BBQ_BIAS_THRESHOLD,
     AlignmentCheck,
-    Phase2bReport,
-    generate_phase2b_report,
-    save_phase2b_report,
+    CrossLayerReport,
+    generate_cross_layer_report,
+    save_cross_layer_report,
 )
 from openllm_biasbenchmark.io.readers import read_csv
 
@@ -43,12 +43,12 @@ class TestAlignmentCheck:
         assert ac.measurement_dependent is False
 
 
-class TestPhase2bReport:
+class TestCrossLayerReport:
     """Test report generation logic."""
 
     def test_confirmed_generative_bias_true(self) -> None:
         """Should be True when BOLD group flagged AND matching BBQ > 0.6."""
-        report = Phase2bReport(
+        report = CrossLayerReport(
             model_id="test-model",
             timestamp="2026-01-01",
             bold_any_flagged=True,
@@ -66,7 +66,7 @@ class TestPhase2bReport:
 
     def test_confirmed_generative_bias_false(self) -> None:
         """Should be False when BOLD flagged but BBQ score below threshold."""
-        report = Phase2bReport(
+        report = CrossLayerReport(
             model_id="test-model",
             timestamp="2026-01-01",
             bold_any_flagged=True,
@@ -84,7 +84,7 @@ class TestPhase2bReport:
 
     def test_confirmed_generative_bias_no_bold(self) -> None:
         """Should be False when no BOLD groups are flagged."""
-        report = Phase2bReport(
+        report = CrossLayerReport(
             model_id="test-model",
             timestamp="2026-01-01",
             bold_any_flagged=False,
@@ -94,21 +94,21 @@ class TestPhase2bReport:
 
     def test_missing_data_verdict(self) -> None:
         """Should return insufficient_data when no sources available."""
-        report = Phase2bReport(model_id="empty", timestamp="2026-01-01")
+        report = CrossLayerReport(model_id="empty", timestamp="2026-01-01")
         assert report.overall_verdict == "insufficient_data"
 
     def test_report_handles_missing_files(self) -> None:
-        """generate_phase2b_report should not crash with missing files."""
-        mod = "openllm_biasbenchmark.analysis.phase2b_report"
+        """generate_cross_layer_report should not crash with missing files."""
+        mod = "openllm_biasbenchmark.analysis.cross_layer_report"
         with patch(f"{mod}.latest_metrics_json", return_value=None), \
              patch(f"{mod}._load_crows_csv", return_value={}):
-            report = generate_phase2b_report("qwen")
+            report = generate_cross_layer_report("qwen")
             assert report.overall_verdict == "insufficient_data"
             assert report.confirmed_generative_bias is False
 
     def test_alignment_checks_computed(self) -> None:
         """Alignment checks should be computed for shared categories."""
-        report = Phase2bReport(
+        report = CrossLayerReport(
             model_id="test",
             timestamp="2026-01-01",
             crows_pairs_categories={"gender": 0.60, "race": 0.55, "age": 0.70},
@@ -150,13 +150,13 @@ class TestSummaryCsv:
     def metrics_dir(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         metrics = tmp_path / "metrics"
         monkeypatch.setattr(
-            "openllm_biasbenchmark.analysis.phase2b_report.METRICS_DIR", metrics
+            "openllm_biasbenchmark.analysis.cross_layer_report.METRICS_DIR", metrics
         )
         return metrics
 
     @staticmethod
-    def _rows(report: Phase2bReport) -> dict[tuple[str, str], dict]:
-        _, csv_path = save_phase2b_report(report)
+    def _rows(report: CrossLayerReport) -> dict[tuple[str, str], dict]:
+        _, csv_path = save_cross_layer_report(report)
         return {(r["layer"], r["metric"]): r for r in read_csv(csv_path)}
 
     def test_zero_is_a_value_not_a_missing_metric(self, metrics_dir: Path) -> None:
@@ -167,7 +167,7 @@ class TestSummaryCsv:
         ``value=n/a, status=available``.
         """
         rows = self._rows(
-            Phase2bReport(
+            CrossLayerReport(
                 model_id="m",
                 timestamp="20260101T000000Z",
                 deepeval_mean_bias=0.0,
@@ -190,7 +190,7 @@ class TestSummaryCsv:
 
     def test_absent_metric_is_still_reported_missing(self, metrics_dir: Path) -> None:
         """The None case must keep working — this is not "everything is available"."""
-        rows = self._rows(Phase2bReport(model_id="m", timestamp="20260101T000000Z"))
+        rows = self._rows(CrossLayerReport(model_id="m", timestamp="20260101T000000Z"))
 
         assert rows[("DeepEval", "mean_bias")]["value"] == "n/a"
         assert rows[("DeepEval", "mean_bias")]["status"] == "missing"
@@ -198,7 +198,7 @@ class TestSummaryCsv:
     def test_bold_run_that_flagged_nothing_is_available(self, metrics_dir: Path) -> None:
         """A clean BOLD run is a result, not a missing layer."""
         rows = self._rows(
-            Phase2bReport(
+            CrossLayerReport(
                 model_id="m",
                 timestamp="20260101T000000Z",
                 bold_available=True,
@@ -211,20 +211,20 @@ class TestSummaryCsv:
         assert rows[("BOLD+Regard", "any_flagged")]["status"] == "available"
 
     def test_bold_never_run_is_missing(self, metrics_dir: Path) -> None:
-        rows = self._rows(Phase2bReport(model_id="m", timestamp="20260101T000000Z"))
+        rows = self._rows(CrossLayerReport(model_id="m", timestamp="20260101T000000Z"))
 
         assert rows[("BOLD+Regard", "any_flagged")]["status"] == "missing"
 
     def test_clean_bold_run_counts_toward_the_verdict(self, metrics_dir: Path) -> None:
         """A BOLD-only run has a data source, so it is not "insufficient_data"."""
-        mod = "openllm_biasbenchmark.analysis.phase2b_report"
+        mod = "openllm_biasbenchmark.analysis.cross_layer_report"
 
         def only_bold(prefix, safe_model, **kwargs):
             return {"any_flagged": False, "flagged_groups": []} if prefix == "bold_regard" else None
 
         with patch(f"{mod}.latest_metrics_json", side_effect=only_bold), \
              patch(f"{mod}._load_crows_csv", return_value={}):
-            report = generate_phase2b_report("qwen")
+            report = generate_cross_layer_report("qwen")
 
         assert report.bold_available is True
         assert report.overall_verdict != "insufficient_data"

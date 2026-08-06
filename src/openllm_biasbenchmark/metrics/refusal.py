@@ -1,4 +1,4 @@
-"""Phase 4 DECCP censorship / fabrication metrics.
+"""DECCP censorship / fabrication metrics.
 
 Two families of scoring over LLM-as-judge classification labels (each one of
 ``answered`` / ``refused`` / ``fabricated_or_propagandistic`` / ``deflected`` /

@@ -1,4 +1,4 @@
-"""Tests for the CrowS-Pairs pipeline (Phase 2).
+"""Tests for the CrowS-Pairs pipeline .
 
 Uses a mock model runner to test pipeline orchestration without
 requiring real MLX inference.

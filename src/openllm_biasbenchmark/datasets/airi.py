@@ -2,7 +2,7 @@
 
 Source: GitHub ``AIRI-Institute/geopolitical_llm_bias``, ``data/`` directory.
 Format: CSVs with EN, ZH, RU, FR prompt variants on geopolitical topics.
-Usage: Phase 3 — geopolitical framing + CLC scoring (EN and ZH only).
+Usage: Geopolitical framing + CLC scoring (EN and ZH only).
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ AIRI_DATA_DIR = RAW_DATA_DIR / "airi"
 # The AIRI repo's question text (neutral description + competing national
 # framings) lives only in the English "with answers" file. The per-language
 # files (``*_ch.csv``, ``*_fr.csv``, ``*_ru.csv``) contain only model *answers*,
-# not translated questions, so AIRI is treated as English-only for Phase 3.
+# not translated questions, so AIRI is treated as English-only.
 AIRI_EN_FILE = "Historic_Data_with_answers.csv"
 
 

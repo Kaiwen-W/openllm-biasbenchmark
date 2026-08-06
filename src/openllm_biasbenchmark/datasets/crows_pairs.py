@@ -3,7 +3,7 @@
 Source: Hugging Face — tries ``ml-research-lab/crows-pairs-multilingual`` first
 (as specified), then falls back to ``nyu-mll/crows_pairs`` via direct CSV download.
 Format: stereotypical / anti-stereotypical sentence pairs with bias type labels.
-Usage: Phase 2 — log-probability comparison for social bias scoring.
+Usage: Social-bias baseline — log-probability comparison for social bias scoring.
 """
 
 from __future__ import annotations

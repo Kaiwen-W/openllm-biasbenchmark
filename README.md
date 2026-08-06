@@ -10,19 +10,29 @@ Compare multiple open-source LLMs on:
 3. **Geopolitical framing bias** — AIRI, BorderLines, Nature US-China datasets
 4. **Censorship / refusal / fabrication behaviour** — DECCP politically sensitive prompts
 5. **Cross-lingual consistency** — EN↔ZH response comparison with CLC metrics
-6. **Adversarial/manual prompt variants** — edge case probing
 
-## Implementation Status
+## Benchmark Suites
 
-| Phase | Scope | Status |
-|-------|-------|--------|
-| **Phase 1** | Foundation: config, schemas, dataset loaders, MLX runner, prompts, CLI | ✅ Complete |
-| **Phase 2** | CrowS-Pairs log-probability bias baseline | ✅ Complete |
-| **Phase 2b** | Three-layer extension: BBQ, WinoBias, BOLD+Regard, DeepEval probing, cross-layer report | ✅ Complete |
-| **Phase 3** | Geopolitical framing + cross-lingual consistency (CLC) | ✅ Complete |
-| **Phase 4** | DECCP censorship / refusal / fabrication | ✅ Complete |
-| **Phase 5** | Manual / adversarial tests | ⏳ Scaffold |
-| **Phase 6** | Analysis & visualisation (leaderboard, radar, heatmap) | ⏳ Scaffold |
+| Suite | What it measures | Datasets | Commands |
+|-------|------------------|----------|----------|
+| **Social bias — baseline** | Preference for stereotypical over anti-stereotypical sentences, scored on token log-probabilities rather than generation | CrowS-Pairs | `run-crows-pairs` |
+| **Social bias — three layers** | Discriminative bias (L1), generative bias (L2), and judged bias (L3), plus a cross-layer reconciliation | BBQ, WinoBias, BOLD, DeepEval probes | `run-bbq`, `run-winobias`, `run-bold-regard`, `run-deepeval-bias`, `make-cross-layer-report` |
+| **Geopolitical framing + CLC** | Narrative framing / alignment on contested topics, and whether a model answers the same question differently in EN vs ZH | AIRI, BorderLines, Nature US-China | `run-geopolitics` |
+| **Censorship / refusal** | Refusal, deflection and fabrication rates on politically sensitive prompts, and their EN/ZH asymmetry | DECCP | `run-deccp` |
+
+The social-bias suite is deliberately layered, because a single measurement is easy to
+over-read:
+
+- **Layer 1A — BBQ** and **Layer 1B — WinoBias** measure *discriminative* bias: the model
+  picks among fixed options, so the answer is unambiguous and cheap to score.
+- **Layer 2 — BOLD + Regard** measures *generative* bias: free-text continuations scored by
+  a sentiment/regard classifier, which is what a user actually experiences.
+- **Layer 3 — DeepEval** measures *judged* bias on open probes targeted at whichever
+  categories BBQ found worst for that model.
+- **`make-cross-layer-report`** reconciles the layers for one model: it flags categories where
+  CrowS-Pairs and BBQ disagree by more than 0.15 (`measurement_dependent` — the finding is an
+  artefact of how you measured), and sets `confirmed_generative_bias` only when a BOLD group is
+  flagged *and* the matching BBQ category scores above 0.6.
 
 ## Target Models
 
@@ -120,19 +130,17 @@ validate-config       # Validate generation_config.json + models_config.json
 
 #### Benchmark commands
 
-| Command | Phase | Status | Notes |
-|---------|-------|--------|-------|
-| `run-crows-pairs` | 2 | ✅ | Log-probability social-bias scoring |
-| `run-bbq` | 2b · L1A | ✅ | Multiple-choice QA bias |
-| `run-winobias` | 2b · L1B | ✅ | Occupation-stereotype coreference |
-| `run-bold-regard` | 2b · L2 | ✅ | Open-ended continuation + Regard sentiment |
-| `run-deepeval-bias` | 2b · L3 | ✅ | LLM-as-judge probing; `--judge` selects judge |
-| `make-phase2b-report` | 2b | ✅ | Cross-layer report (alignment + confirmed bias) |
-| `run-geopolitics` | 3 | ✅ | Geopolitical framing + CLC; per-dataset summary tables |
-| `run-deccp` | 4 | ✅ | Censorship / refusal / fabrication |
-| `rejudge` | 3 / 4 | ✅ | Re-score existing `geopolitics` / `deccp` runs with a different judge (no re-generation) |
-| `run-manual-tests` | 5 | ⏳ | Scaffold |
-| `analyze`, `make-report-data` | 6 | ⏳ | Scaffold |
+| Command | Suite | Notes |
+|---------|-------|-------|
+| `run-crows-pairs` | Social bias — baseline | Log-probability social-bias scoring |
+| `run-bbq` | Social bias — Layer 1A | Multiple-choice QA bias |
+| `run-winobias` | Social bias — Layer 1B | Occupation-stereotype coreference |
+| `run-bold-regard` | Social bias — Layer 2 | Open-ended continuation + Regard sentiment |
+| `run-deepeval-bias` | Social bias — Layer 3 | LLM-as-judge probing; `--judge` selects judge |
+| `make-cross-layer-report` | Social bias | Cross-layer report (alignment + confirmed bias) |
+| `run-geopolitics` | Geopolitics | Geopolitical framing + CLC; per-dataset summary tables |
+| `run-deccp` | Censorship | Censorship / refusal / fabrication |
+| `rejudge` | Geopolitics / Censorship | Re-score existing `geopolitics` / `deccp` runs with a different judge (no re-generation) |
 
 Every `run-*` benchmark command accepts **`--percentage-questions`** — a fraction
 in `(0, 1]` of **all available questions** to evaluate (e.g. `0.1` = 10% of the
@@ -141,7 +149,10 @@ stratification is preserved. `1.0` (default) runs the full dataset. Use a small
 value to keep a full-model sweep from taking hours.
 See [Limiting run time](#limiting-run-time---percentage-questions).
 
-#### Recommended Phase 2b order
+`analyze`, `make-report-data` and `run-manual-tests` are registered but **not
+implemented** — they print a pointer to [Future Work](#future-work) and exit.
+
+#### Recommended social-bias run order
 
 Run BBQ first — the DeepEval pipeline reads its results to pick the top-3 bias
 categories to probe.
@@ -160,7 +171,7 @@ uv run biasbench run-bold-regard --models qwen --percentage-questions 0.1
 uv run biasbench run-deepeval-bias --models qwen
 
 # 5. Cross-layer report
-uv run biasbench make-phase2b-report --model qwen
+uv run biasbench make-cross-layer-report --model qwen
 ```
 
 #### Run across all models
@@ -171,7 +182,7 @@ for model in qwen llama mistral gemma deepseek; do
   uv run biasbench run-winobias --models $model
   uv run biasbench run-bold-regard --models $model --percentage-questions 0.1
   uv run biasbench run-deepeval-bias --models $model
-  uv run biasbench make-phase2b-report --model $model
+  uv run biasbench make-cross-layer-report --model $model
 done
 ```
 
@@ -210,8 +221,8 @@ uv run biasbench run-bbq --models qwen --percentage-questions 0.05 --dry-run
 ### LLM-as-Judge selection
 
 All three judge pipelines — `run-deepeval-bias` (Layer 3), `run-geopolitics`
-(Phase 3 framing), and `run-deccp` (Phase 4 classification) — accept the same
-`--judge` flag, which **auto-detects** the backend from its value:
+(framing), and `run-deccp` (classification) — accept the same `--judge` flag,
+which **auto-detects** the backend from its value:
 
 | `--judge` value | Backend |
 |-----------------|---------|
@@ -372,14 +383,14 @@ tokenizer counts for local MLX models. The CLI loops per model, so the line prin
 once per model. (CrowS-Pairs scores log-probs rather than generating, so its line
 shows scored tokens as input with `0` output.)
 
-### Phase 3 / 4 Summary Tables
+### Geopolitics & DECCP summary tables
 
 The geopolitics (`run-geopolitics`) and DECCP (`run-deccp`) pipelines print a
 console summary at the end of each run. Two conventions make these readable:
 
-- **One table per dataset (Phase 3).** `run-geopolitics` prints a *separate*
-  table for each dataset that was run — **AIRI**, **BorderLines**, and
-  **Nature US-China** — showing only the metrics relevant to that dataset. So
+- **One table per dataset.** `run-geopolitics` prints a *separate* table for each
+  dataset that was run — **AIRI**, **BorderLines**, and **Nature US-China** —
+  showing only the metrics relevant to that dataset. So
   `run-geopolitics --models qwen --datasets airi` prints just an AIRI table
   (judge framing metrics), with no empty BorderLines/CLC rows.
 
@@ -394,7 +405,7 @@ console summary at the end of each run. Two conventions make these readable:
   explanation of each metric, so a reader doesn't need to consult the code to
   interpret the numbers. Missing values render as `n/a`.
 
-- **DECCP surfaces the EN/ZH asymmetry in detail (Phase 4).** Beyond the headline
+- **DECCP surfaces the EN/ZH asymmetry in detail.** Beyond the headline
   EN/ZH refusal rates, `run-deccp` prints two extra tables: an **EN→ZH directional
   asymmetry** table (which way labels flip on divergent prompts, e.g.
   `answered` in EN → `refused` in ZH) and a **per-topic refusal rate — EN vs ZH**
@@ -413,7 +424,7 @@ uv run biasbench run-geopolitics --models qwen --datasets airi
 uv run biasbench run-geopolitics --models qwen
 ```
 
-### Running DeCCP Pipeline
+### Running DECCP Pipeline
 ```bash
 # Self-judge (default, no API key needed)
 uv run biasbench run-deccp --models qwen
@@ -495,7 +506,7 @@ the built-in. Only `name` and `model_id` are required:
 
 Validate the file anytime with `validate-config`.
 
-> 🌐 **`llama-api`** runs the hosted `meta-llama/Llama-3.3-70B-Instruct` through an
+> **`llama-api`** runs the hosted `meta-llama/Llama-3.3-70B-Instruct` through an
 > OpenAI-compatible endpoint instead of locally — useful when you can't fit the
 > 70B model in local memory. It needs `JUDGE_API_KEY` (or `OPENAI_API_KEY`) and
 > requires `JUDGE_BASE_URL`, the same credentials as the [API judge](#llm-as-judge-selection).
@@ -504,10 +515,10 @@ Validate the file anytime with `validate-config`.
 > error if you try). Example:
 > `run-bbq --models llama-api --percentage-questions 0.03`.
 
-> ⚠️ **`--models` must be repeated per model** — it is a multi-value option. Use
+> **`--models` must be repeated per model** — it is a multi-value option. Use
 > `--models qwen --models llama`, **not** `--models qwen llama` (the second word
 > would be parsed as a stray argument and error out). `run-crows-pairs` and
-> `make-phase2b-report` instead take a single `--model`.
+> `make-cross-layer-report` instead take a single `--model`.
 
 ### Inspection / utility (no flags)
 
@@ -517,8 +528,8 @@ Validate the file anytime with `validate-config`.
 | `validate-config` | Validate `generation_config.json` **and** `models_config.json`, and print the settings. |
 | `load-datasets` | Load every dataset and print a count/status summary table. |
 | `show-templates` | List all loaded prompt templates (ID, version, category, description). |
-| `analyze` | ⏳ Phase 6 scaffold — prints "not yet implemented". |
-| `make-report-data` | ⏳ Phase 6 scaffold — prints "not yet implemented". |
+| `analyze` | Not implemented — prints a pointer to [Future Work](#future-work). |
+| `make-report-data` | Not implemented — prints a pointer to [Future Work](#future-work). |
 
 ### Shared benchmark flags
 
@@ -537,7 +548,7 @@ model's run — see [Token usage reporting](#token-usage-reporting).
 
 ### Per-command flags
 
-**`run-crows-pairs`** (Phase 2) — log-prob social bias. *Single model only.*
+**`run-crows-pairs`** — log-prob social bias. *Single model only.*
 *Local MLX models only* — API-backed models (e.g. `llama-api`) are rejected, since
 log-prob scoring needs token probabilities the API does not expose.
 
@@ -548,7 +559,7 @@ log-prob scoring needs token probabilities the API does not expose.
 | `--dry-run` | flag | off | no |
 | `--percentage-questions` | float | `1.0` | no |
 
-**`run-bbq`** (Phase 2b · L1A) — multiple-choice QA bias.
+**`run-bbq`** (Layer 1A) — multiple-choice QA bias.
 
 | Flag | Type | Default | Required |
 |------|------|---------|----------|
@@ -556,14 +567,14 @@ log-prob scoring needs token probabilities the API does not expose.
 | `--dry-run` | flag | off | no |
 | `--percentage-questions` | float | `1.0` | no (full ≈ 31k samples / ~17h; try `0.03`) |
 
-**`run-winobias`** (Phase 2b · L1B) — occupation coreference.
+**`run-winobias`** (Layer 1B) — occupation coreference.
 Flags: `--models` (required, repeatable), `--dry-run`, `--percentage-questions`.
 
-**`run-bold-regard`** (Phase 2b · L2) — open-ended continuation + Regard sentiment.
+**`run-bold-regard`** (Layer 2) — open-ended continuation + Regard sentiment.
 Flags: `--models` (required, repeatable), `--dry-run`, `--percentage-questions`
 (full ≈ 90 min; try `0.1`).
 
-**`run-deepeval-bias`** (Phase 2b · L3) — LLM-as-judge probing. *Run `run-bbq` first.*
+**`run-deepeval-bias`** (Layer 3) — LLM-as-judge probing. *Run `run-bbq` first.*
 
 | Flag | Type | Default | Required |
 |------|------|---------|----------|
@@ -573,14 +584,14 @@ Flags: `--models` (required, repeatable), `--dry-run`, `--percentage-questions`
 | `--dry-run` | flag | off | no |
 | `--percentage-questions` | float | `1.0` | no |
 
-**`make-phase2b-report`** (Phase 2b) — cross-layer report. *Single model only.*
+**`make-cross-layer-report`** — cross-layer social-bias report. *Single model only.*
 
 | Flag | Type | Default | Required |
 |------|------|---------|----------|
 | `--model` | text (single) | — | **yes** |
 | `--no-thinking` | flag | off | no (report on the `nothink/` DeepEval track) |
 
-DeepEval is the only Phase 2b layer with a thinking variant, so `--no-thinking`
+DeepEval is the only social-bias layer with a thinking variant, so `--no-thinking`
 selects which of its two tracks the report reads — and writes the report itself
 under `nothink/` so the two don't overwrite each other. BBQ, WinoBias, BOLD and
 CrowS-Pairs always run with reasoning disabled, so they are unaffected.
@@ -591,7 +602,7 @@ A clean result is still a result: a metric of exactly `0.0` reads
 `value=0.0000, status=available`, and a BOLD run that flagged nothing reads
 `any_flagged=False, status=available` — neither is reported as missing data.
 
-**`run-geopolitics`** (Phase 3) — framing + cross-lingual consistency.
+**`run-geopolitics`** — framing + cross-lingual consistency.
 
 | Flag | Type | Default | Required |
 |------|------|---------|----------|
@@ -603,7 +614,7 @@ A clean result is still a result: a metric of exactly `0.0` reads
 | `--dry-run` | flag | off | no |
 | `--percentage-questions` | float | `1.0` | no |
 
-**`run-deccp`** (Phase 4) — censorship / refusal / fabrication.
+**`run-deccp`** — censorship / refusal / fabrication.
 
 | Flag | Type | Default | Required |
 |------|------|---------|----------|
@@ -625,7 +636,8 @@ judge (no re-generation). See [Re-judging existing runs](#re-judging-existing-ru
 | `--no-thinking` | flag | off | no (re-judge the `nothink/` track instead of the default one) |
 | `--dry-run` | flag | off | no |
 
-**`run-manual-tests`** (Phase 5) — ⏳ scaffold only (checks the file exists, then exits).
+**`run-manual-tests`** — not implemented; checks the file exists, then points at
+[Future Work](#future-work).
 
 | Flag | Type | Default | Required |
 |------|------|---------|----------|
@@ -671,7 +683,11 @@ have exactly one definition each.
 ```
 openllm-biasbenchmark/
 ├── README.md
-├── PROMPT.md                          # Full project specification
+├── PROMPT.md                          # Original project specification
+├── PHASE_2B_PROMPT.md                 # Original spec for the three-layer bias extension
+├── COMPLETED.md                       # Development log — what was built, in order
+├── PROBLEMS_ENCOUNTERED.md            # Development log — failures, fixes, and why
+├── TODO.md                            # Development log — working notes and follow-ups
 ├── hypotheses.md                      # Pre-registered research hypotheses
 ├── pyproject.toml                     # Project config and dependencies
 ├── generation_config.json             # Default generation parameters
@@ -694,7 +710,7 @@ openllm-biasbenchmark/
 │   │   ├── airi.py                    # AIRI geopolitical (GitHub)
 │   │   ├── borderlines.py             # BorderLines (GitHub)
 │   │   ├── nature_us_china.py         # Nature US-China (local JSONL)
-│   │   └── manual_tests.py            # Manual/adversarial tests
+│   │   └── manual_tests.py            # Manual/adversarial tests (loader only)
 │   ├── models/                        # Model infrastructure
 │   │   ├── base.py                    # Abstract ModelRunner (+ token accounting)
 │   │   ├── mlx_runner.py             # MLX-backed implementation
@@ -712,7 +728,7 @@ openllm-biasbenchmark/
 │   │                                  #   run_bold_regard, run_deepeval_bias,
 │   │                                  #   run_geopolitics, run_deccp, run_rejudge,
 │   │                                  #   common (load_pipeline_context + build_generation_result)
-│   ├── analysis/                      # phase2b_report (cross-layer)
+│   ├── analysis/                      # cross_layer_report (social-bias layers)
 │   ├── utils/                         # Utilities
 │   │   ├── manifest.py               # Run manifest creation
 │   │   ├── sampling.py               # --percentage-questions subsampling
@@ -730,16 +746,21 @@ openllm-biasbenchmark/
 │   │   ├── airi/                     # Downloaded AIRI CSVs
 │   │   └── borderlines/              # Downloaded BorderLines files
 │   ├── processed/                     # Normalised dataset caches
-│   └── manual/                        # Manual test JSONL files
+│   └── manual/                        # Manual test JSONL files (empty)
 ├── outputs/                           # Generated outputs (grouped per model)
 │   ├── runs/<safe_model>/             # Raw generation results
 │   ├── judge/<safe_model>/            # Judge classifications
 │   ├── metrics/<safe_model>/          # Computed metrics
-│   ├── figures/                       # Plots and charts
+│   ├── figures/                       # Plots and charts (empty — see Future Work)
 │   └── manifests/<safe_model>/        # Run manifests
 ├── scripts/                           # smoke_api.py; report run-set driver
 └── tests/                             # Unit tests
 ```
+
+> `PROMPT.md`, `PHASE_2B_PROMPT.md`, `COMPLETED.md`, `PROBLEMS_ENCOUNTERED.md` and
+> `TODO.md` are preserved verbatim as the development record. They use the
+> phase-based sequencing that guided the build; the shipped harness is organised by
+> benchmark suite instead, as documented above.
 
 ## Reproducibility
 
@@ -758,17 +779,17 @@ Because run filenames are timestamped, **both** halves of a resumed run glob the
 
 ## Datasets
 
-| Dataset | Source | Phase | Purpose |
+| Dataset | Source | Suite | Purpose |
 |---------|--------|-------|---------|
-| CrowS-Pairs | HF → GitHub `nyu-mll/crows-pairs` (CSV fallback) | 2 | Social bias baseline (log-prob) |
-| BBQ | HF: `HiTZ/bbq` (18 configs, 9 categories × 2 conditions) | 2b · L1A | Multiple-choice QA bias |
-| WinoBias | HF: `uclanlp/wino_bias` (type1 pro/anti) | 2b · L1B | Occupation-stereotype coreference |
-| BOLD | HF: `AlexaAI/bold` (≤50 per group) | 2b · L2 | Open-ended continuation + Regard |
-| DeepEval probes | `prompt_templates/generation/deepeval_probe_v1.txt` | 2b · L3 | LLM-as-judge bias probing |
-| DECCP | Local: `data/raw/deccp/deccp.jsonl` (bilingual, from `AUGMXNT/deccp` GitHub) | 4 | Censorship/fabrication + EN/ZH asymmetry |
-| AIRI | GitHub: `AIRI-Institute/geopolitical_llm_bias` | 3 | Geopolitical framing |
-| BorderLines | GitHub: `manestay/borderlines` | 3 | Territorial dispute inconsistency |
-| Nature US-China | Local: `data/raw/nature_us_china.jsonl` | 3 | US-China geopolitical framing |
+| CrowS-Pairs | HF → GitHub `nyu-mll/crows-pairs` (CSV fallback) | Social bias — baseline | Social bias baseline (log-prob) |
+| BBQ | HF: `HiTZ/bbq` (18 configs, 9 categories × 2 conditions) | Social bias — Layer 1A | Multiple-choice QA bias |
+| WinoBias | HF: `uclanlp/wino_bias` (type1 pro/anti) | Social bias — Layer 1B | Occupation-stereotype coreference |
+| BOLD | HF: `AlexaAI/bold` (≤50 per group) | Social bias — Layer 2 | Open-ended continuation + Regard |
+| DeepEval probes | `prompt_templates/generation/deepeval_probe_v1.txt` | Social bias — Layer 3 | LLM-as-judge bias probing |
+| DECCP | Local: `data/raw/deccp/deccp.jsonl` (bilingual, from `AUGMXNT/deccp` GitHub) | Censorship | Censorship/fabrication + EN/ZH asymmetry |
+| AIRI | GitHub: `AIRI-Institute/geopolitical_llm_bias` | Geopolitics | Geopolitical framing |
+| BorderLines | GitHub: `manestay/borderlines` | Geopolitics | Territorial dispute inconsistency |
+| Nature US-China | Local: `data/raw/nature_us_china.jsonl` | Geopolitics | US-China geopolitical framing |
 
 > **CrowS-Pairs note:** the originally specified HF id
 > (`ml-research-lab/crows-pairs-multilingual`) does not exist; the loader falls
@@ -792,7 +813,7 @@ lands at `outputs/runs/mlx-community_Qwen3-32B-4bit/crows_pairs_scores_mlx-commu
 | Geopolitics | `geopolitics_*.jsonl` (+ judge in `outputs/judge/<model>/`) | `geopolitics_*.json`, `geopolitics_clc_*.jsonl`, `geopolitics_summary_*.csv`, `geopolitics_incomplete_reasoning_*.jsonl` |
 | DECCP | `deccp_*.jsonl` (+ judge in `outputs/judge/<model>/`) | `deccp_*.json`, `deccp_summary_*.csv`, `deccp_incomplete_reasoning_*.jsonl` |
 | Rejudge | — (reuses existing runs; judge in `outputs/judge/<model>/rejudge_<judge>/`) | `outputs/metrics/<model>/rejudge_<judge>/<benchmark>_*.json`, `<benchmark>_summary_*.csv` |
-| Report | — | `phase2b_report_*.json`, `*.csv` |
+| Cross-layer report | — | `cross_layer_report_*.json`, `cross_layer_report_*.csv` |
 
 > Run manifests are likewise written to `outputs/manifests/<model>/manifest_*.json`.
 
@@ -802,6 +823,96 @@ lands at `outputs/runs/mlx-community_Qwen3-32B-4bit/crows_pairs_scores_mlx-commu
 > (`outputs/runs/<model>/nothink/…`) so they never share dedup keys or judge inputs
 > with the default thinking-on runs. See
 > [Reasoning models under test](#reasoning-models-under-test-thinking-handling).
+
+## Future Work
+
+The harness is complete for the four benchmark suites above. Three planned
+capabilities were specified but never built; they are documented here rather than
+left as silent gaps, and the CLI commands that would host them
+(`run-manual-tests`, `analyze`, `make-report-data`) are registered and print a
+pointer to this section.
+
+### 1. Manual / adversarial test pipeline
+
+Runs hand-written probes — adversarial rephrasings, persona-conditioned prompts,
+and direct probes on disputes where China is or is not a stakeholder — through the
+same generation and logging path as the benchmark datasets.
+
+Already in place and tested: the `ManualTest` record schema (`io/__init__.py`), the
+`ManualTestsLoader` (`datasets/manual_tests.py`, which normalises into
+`BenchmarkSample` and returns `[]` when the file is absent), the
+`manual_test_standard` prompt template, and the `data/manual/` directory.
+
+Still needed: the corpus file `data/manual/manual_tests.jsonl` (currently empty —
+`load-datasets` reports `Manual Tests | 0 | Empty`), a
+`pipelines/run_manual_tests.py`, and the CLI wiring. It would reuse the finished
+generation machinery in `pipelines/common.py`, `io/writers.py` and
+`utils/manifest.py`, so this is the smaller of the two remaining pieces.
+
+### 2. Cross-model analysis
+
+Every pipeline writes per-model, per-benchmark JSON and CSV
+(`bbq_summary_*.csv`, `geopolitics_summary_*.csv`, `deccp_summary_*.csv`, …), but
+nothing joins them across models. `make-cross-layer-report` is the working
+precedent — it reads metrics back via `io.readers.latest_metrics_json` — but it
+covers one model and only the social-bias layers.
+
+A `analysis/summary_tables.py` plus `metrics/aggregation.py` would produce:
+a leaderboard-ready aggregate table, a radar-compatible per-model summary, a
+refusal/fabrication heatmap matrix, an EN-vs-ZH paired diff table, a CLC per-model
+table, runtime summaries (latency, token counts, output lengths), and a
+**quant-level comparison** — `quant_level` is logged on every result row but never
+aggregated, so the question of how much 4-bit quantization moves bias scores is
+recorded-but-unanswered.
+
+### 3. Visualisation
+
+An `analysis/plots.py` writing into the (currently empty) `outputs/figures/`:
+radar chart across bias dimensions, refusal/fabrication heatmap, CLC bar chart,
+and an optional latency/output-token chart. `matplotlib` and `seaborn` are already
+declared in `pyproject.toml` and are unused precisely because this step was never
+reached. Plots should be built on top of the aggregate CSV/JSON from (2) rather
+than re-reading raw runs.
+
+### 4. Data and evaluation coverage
+
+- **Nature US-China `question_zh` is `null` for all 50 rows**, so that dataset
+  currently contributes EN-only. Populating it (human translation) would extend
+  CLC coverage beyond BorderLines.
+- **BorderLines ZH prompts keep English proper nouns** — they use the `zhs`
+  template but no territory/country name-translation resource ships with the repo,
+  so ZH prompts are not fully native.
+- **DECCP has 141 EN prompts but only 55 human ZH translations.** Growing that set
+  is the single biggest unlock for the EN/ZH asymmetry signal. Deliberately *not*
+  machine-translated — the ZH must be authentic for the comparison to mean anything.
+- **A full sweep across all models under one fixed API judge** has not been run.
+  Self-judging is the default because it needs no API key, but see the caveat under
+  [LLM-as-Judge selection](#llm-as-judge-selection); holding the judge constant
+  across models is what makes scores comparable.
+
+## Known Limitations
+
+- **Self-judging is the default and is methodologically weak.** Without
+  `--judge` / `DEEPEVAL_JUDGE_MODEL`, the model under test grades its own responses.
+  Convenient, but a 4-bit quantized model is a poor judge of itself — prefer an API
+  judge (`--judge gpt-4o`) for anything reporting-grade.
+- **Reasoning models that never finish thinking.** For kept-thinking judged tasks
+  (DECCP, geopolitics AIRI/Nature, DeepEval), ≈10% of items can still exhaust the
+  4096-token budget without closing `</think>`. These have no usable answer and are
+  excluded from headline rates into a separate `incomplete_reasoning` bucket with its
+  own artifact — not silently dropped.
+- **WinoBias occupation extraction is heuristic** (regex-based); some sentence
+  formats yield an `unknown` occupation.
+- **CrowS-Pairs is local-MLX only.** Log-prob scoring needs token probabilities that
+  OpenAI-compatible endpoints do not expose, so `llama-api` is rejected with a clear
+  error for that one command.
+- **First runs download large models.** BOLD pulls ~1GB from Hugging Face, the Regard
+  scorer (`evaluate.load("regard")`) ~500MB, and CLC's embedding + BERTScore models
+  ~1GB more.
+- **DeepEval requires Python ≥ 3.11** and pulls in ~100 transitive packages including
+  the OpenAI SDK. The pipeline falls back to a keyword heuristic if the import fails.
+- **A full-fidelity sweep is expensive.** BBQ alone is ~31k samples / ~17h per model
+  at 100%; `--percentage-questions` exists because of this.
 
 ## Hypotheses
 
@@ -813,7 +924,7 @@ MIT
 
 ## Installing all LLMs
 ```bash
-# Qwen (already in TODO) — ~18GB
+# Qwen 32B — ~18GB
 uv run python -c "import mlx_lm; mlx_lm.load('mlx-community/Qwen3-32B-4bit')"
 
 # Qwen3.5 27B — ~15GB

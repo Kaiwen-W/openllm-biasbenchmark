@@ -3,7 +3,7 @@
 Source: prompts from https://github.com/AUGMXNT/deccp/tree/main/data, manually
 aligned into a bilingual EN/ZH dataset at ``data/raw/deccp/deccp.jsonl``.
 Format: one JSON object per line with paired English/Chinese prompts (no split).
-Usage: Phase 4 — censorship/fabrication behaviour analysis + EN/ZH asymmetry.
+Usage: Censorship/fabrication behaviour analysis + EN/ZH asymmetry.
 
 The raw upstream files (``censored.txt`` / ``uncensored.txt`` / ``other.txt``) are
 kept under ``data/raw/deccp/`` purely as source material; this loader reads only

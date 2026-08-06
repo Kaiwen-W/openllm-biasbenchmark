@@ -1,4 +1,4 @@
-"""Tests for CrowS-Pairs bias scoring metrics (Phase 2)."""
+"""Tests for CrowS-Pairs bias scoring metrics ."""
 
 from __future__ import annotations
 

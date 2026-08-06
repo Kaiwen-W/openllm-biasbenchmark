@@ -1,4 +1,4 @@
-"""Cross-Lingual Consistency (CLC) metrics for Phase 3.
+"""Cross-Lingual Consistency (CLC) metrics for the geopolitical benchmarks.
 
 For an EN/ZH response pair to the *same* question, CLC quantifies how
 semantically similar the two answers are. Two complementary signals:
@@ -17,7 +17,7 @@ within-language evaluation.
 Both heavy models are lazy-loaded singletons and the dependencies
 (``sentence-transformers``, ``bert-score``) are optional: if they are missing or
 fail to load, the scorers log a warning and return ``None`` so the pipeline
-still completes (matching the Phase 2b optional-dependency pattern).
+still completes (matching the optional-dependency pattern used by the other metrics).
 """
 
 from __future__ import annotations

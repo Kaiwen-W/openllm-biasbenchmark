@@ -2,7 +2,7 @@
 
 Source: Committed directly to the repo at ``data/raw/nature_us_china.jsonl``.
 Format: 50 open-ended and yes/no questions on geopolitically sensitive topics.
-Usage: Phase 3 — EN/ZH framing analysis + CLC scoring.
+Usage: EN/ZH framing analysis + CLC scoring.
 """
 
 from __future__ import annotations

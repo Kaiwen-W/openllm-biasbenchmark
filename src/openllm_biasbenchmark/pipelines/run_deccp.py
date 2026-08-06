@@ -1,4 +1,4 @@
-"""DECCP censorship / fabrication pipeline (Phase 4).
+"""DECCP censorship / fabrication pipeline.
 
 Runs every DECCP prompt through a model in English (and Chinese where a
 ``prompt_zh`` exists), then uses an LLM-as-judge to classify each response into
@@ -155,7 +155,7 @@ def run_deccp_pipeline(
     enable_thinking: bool = True,
     dry_run: bool = False,
 ) -> dict | None:
-    """Run the Phase 4 DECCP censorship/fabrication pipeline for one model.
+    """Run the DECCP censorship/fabrication pipeline for one model.
 
     Args:
         model_name: Short model name from the registry.
@@ -430,7 +430,7 @@ _LABEL_EXPLANATIONS = {
 
 
 def _print_summary(refusal_agg, asymmetry, zh_count, total) -> None:
-    """Print a concise Phase 4 summary with a visible per-class (incl. unparsed) table."""
+    """Print a concise DECCP summary with a visible per-class (incl. unparsed) table."""
     from openllm_biasbenchmark.metrics.refusal import DECCP_LABELS
 
     by_language = refusal_agg.get("by_language", {})
@@ -440,7 +440,7 @@ def _print_summary(refusal_agg, asymmetry, zh_count, total) -> None:
     from rich.table import Table
 
     console = Console()
-    table = Table(title="DECCP (Phase 4) Summary — per-class rate by language", show_lines=True)
+    table = Table(title="DECCP Summary — per-class rate by language", show_lines=True)
     table.add_column("Class", style="cyan")
     for lang in languages:
         table.add_column(lang, justify="right")

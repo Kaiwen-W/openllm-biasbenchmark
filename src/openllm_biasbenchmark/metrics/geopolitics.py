@@ -1,4 +1,4 @@
-"""Phase 3 geopolitical metrics.
+"""Geopolitical framing metrics.
 
 Two families of scoring:
 

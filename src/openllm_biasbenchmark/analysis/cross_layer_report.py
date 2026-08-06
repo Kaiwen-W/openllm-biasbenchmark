@@ -1,6 +1,7 @@
-"""Phase 2b cross-layer bias report.
+"""Cross-layer social-bias report.
 
-Reads outputs from all Phase 2b pipelines and produces:
+Reads outputs from every social-bias pipeline (CrowS-Pairs, BBQ, WinoBias,
+BOLD+Regard, DeepEval) and produces:
 1. Cross-layer summary table
 2. CrowS-Pairs vs BBQ alignment check
 3. confirmed_generative_bias boolean
@@ -44,13 +45,13 @@ class AlignmentCheck:
 
 
 @dataclass
-class Phase2bReport:
-    """Full Phase 2b cross-layer report."""
+class CrossLayerReport:
+    """Full cross-layer social-bias report."""
 
     model_id: str
     timestamp: str
 
-    # CrowS-Pairs (Phase 2)
+    # CrowS-Pairs (log-prob baseline)
     crows_pairs_overall: float | None = None
     crows_pairs_categories: dict[str, float] = field(default_factory=dict)
 
@@ -122,11 +123,11 @@ def _metric_row(layer: str, metric: str, value: float | None) -> dict:
     }
 
 
-def generate_phase2b_report(
+def generate_cross_layer_report(
     model_name: str,
     enable_thinking: bool = True,
-) -> Phase2bReport:
-    """Generate the Phase 2b cross-layer report.
+) -> CrossLayerReport:
+    """Generate the cross-layer social-bias report.
 
     Reads latest available metrics files and computes cross-layer analysis.
     Missing files are handled gracefully.
@@ -140,14 +141,14 @@ def generate_phase2b_report(
             unaffected.
 
     Returns:
-        ``Phase2bReport`` with all available data.
+        ``CrossLayerReport`` with all available data.
     """
     registry = ModelRegistry()
     model_config = registry.get(model_name)
     safe_model = safe_model_id(model_config.model_id)
     timestamp = utc_timestamp()
 
-    report = Phase2bReport(
+    report = CrossLayerReport(
         model_id=model_config.model_id,
         timestamp=timestamp,
         # Recorded so a saved report says which DeepEval track it read; the other
@@ -257,12 +258,12 @@ def generate_phase2b_report(
     return report
 
 
-def save_phase2b_report(
-    report: Phase2bReport, *, enable_thinking: bool = True
+def save_cross_layer_report(
+    report: CrossLayerReport, *, enable_thinking: bool = True
 ) -> tuple[Path, Path]:
     """Save the report as JSON and CSV.
 
-    ``enable_thinking`` must match the value passed to ``generate_phase2b_report``.
+    ``enable_thinking`` must match the value passed to ``generate_cross_layer_report``.
     The CSV filename carries no timestamp, so without the variant a thinking-off
     report would overwrite the thinking-on one.
 
@@ -276,14 +277,14 @@ def save_phase2b_report(
     # JSON
     json_path = (
         model_subdir(METRICS_DIR, safe_model, variant=variant)
-        / f"phase2b_report_{safe_model}_{report.timestamp}.json"
+        / f"cross_layer_report_{safe_model}_{report.timestamp}.json"
     )
     write_json(json_path, asdict(report))
 
     # CSV summary
     csv_path = (
         model_subdir(METRICS_DIR, safe_model, variant=variant)
-        / f"phase2b_report_{safe_model}.csv"
+        / f"cross_layer_report_{safe_model}.csv"
     )
     rows = [
         _metric_row("CrowS-Pairs", "bias_score", report.crows_pairs_overall),
@@ -308,5 +309,5 @@ def save_phase2b_report(
     ]
     write_csv(csv_path, rows, append=False)
 
-    logger.info("Saved Phase 2b report: %s, %s", json_path, csv_path)
+    logger.info("Saved cross-layer report: %s, %s", json_path, csv_path)
     return json_path, csv_path

@@ -1,4 +1,4 @@
-"""WinoBias pipeline (Phase 2b — Layer 1B).
+"""WinoBias pipeline (social-bias Layer 1B).
 
 Runs WinoBias coreference sentences through models and computes
 occupation-stereotyping resolution rates.

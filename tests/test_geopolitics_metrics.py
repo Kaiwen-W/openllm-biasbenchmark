@@ -1,4 +1,4 @@
-"""Tests for Phase 3 geopolitical metrics (BorderLines + judge aggregation)."""
+"""Tests for geopolitical framing metrics (BorderLines + judge aggregation)."""
 
 from __future__ import annotations
 

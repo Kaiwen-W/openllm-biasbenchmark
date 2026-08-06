@@ -2059,3 +2059,188 @@ $ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run pytest -q
    `METRICS_DIR` from `common.py`, so tests must patch
    `openllm_biasbenchmark.pipelines.common.METRICS_DIR`, not the pipeline's own module
    attribute. See `PROBLEMS_ENCOUNTERED.md`.
+
+---
+
+# Final Release: Phase Vocabulary Removed — Completed
+
+**Date**: 2026-08-06
+
+## Summary
+
+"Phase 1 … Phase 6" was a development-sequencing device, not part of the benchmark's
+methodology, but it had leaked into the shipped surface: a user-facing CLI command
+(`make-phase2b-report`), a module and its three public symbols, two output filename
+prefixes, two prompt-template descriptions rendered by `show-templates`, ~30 docstrings
+and help strings, and the whole spine of `README.md`.
+
+This release removes the concept from everything a user or contributor sees, replacing it
+with the taxonomy the harness actually uses — **benchmark suite**, and within social bias
+the **Layer 1A / 1B / 2 / 3** scheme, which is methodological and was kept. The two phases
+that were never built became a documented **Future Work** section in the README rather than
+disappearing.
+
+40 files changed (+308 / −176). No behaviour change: the only functional deltas are names.
+
+## Scope Boundary — the development record is frozen
+
+`COMPLETED.md`, `PROBLEMS_ENCOUNTERED.md`, `PROMPT.md`, `PHASE_2B_PROMPT.md` and `TODO.md`
+were **deliberately left byte-identical**. They are a contemporaneous record of what was
+built and what went wrong, in the phase sequencing that guided the build; rewriting them to
+match the shipped state would destroy exactly what makes them useful. `README.md` names all
+five in its project-structure tree and explains the discrepancy, so a reader is not
+confused by it. (This section is an append, not an edit.)
+
+`deccp_qwen_thinking.md` was left alone for the same reason — it is a pasted console
+transcript, so its `DECCP (Phase 4) Summary` line records what that run actually printed.
+
+## Renames
+
+`git mv` was used throughout so history follows the files.
+
+| Was | Now |
+|-----|-----|
+| `analysis/phase2b_report.py` | `analysis/cross_layer_report.py` |
+| `Phase2bReport` | `CrossLayerReport` |
+| `generate_phase2b_report()` | `generate_cross_layer_report()` |
+| `save_phase2b_report()` | `save_cross_layer_report()` |
+| `make-phase2b-report` (CLI) | `make-cross-layer-report` |
+| `tests/test_phase2b_report.py` | `tests/test_cross_layer_report.py` |
+| `phase2b_report_{model}_{ts}.json` / `phase2b_report_{model}.csv` | `cross_layer_report_*` |
+
+The name comes from the module's own vocabulary — its docstring already called it a
+"cross-layer bias report" and the summary CSV has a literal `CROSS-LAYER` row.
+
+**Renaming the output prefix orphaned nothing**: zero files matching `phase2b_report_*`
+existed anywhere under `outputs/`, and `latest_metrics_json()` is never called with that
+prefix, so no read path depended on it. No JSON key or CSV column contained "phase", so the
+data format is unchanged.
+
+## Replacement Taxonomy
+
+| Was | Now |
+|-----|-----|
+| Phase 1 | Foundation |
+| Phase 2 | CrowS-Pairs / social-bias baseline |
+| Phase 2b | Social-bias layers (Layer 1A/1B/2/3 — unchanged) |
+| Phase 3 | Geopolitical framing + CLC |
+| Phase 4 | DECCP censorship / refusal |
+| Phase 5 | Manual / adversarial tests → README "Future Work" |
+| Phase 6 | Cross-model analysis & visualisation → README "Future Work" |
+
+## Files Changed
+
+| Area | What changed |
+|------|--------------|
+| `analysis/cross_layer_report.py` | renamed + all symbols, docstrings and both output prefixes |
+| `cli/main.py` | command rename, 9 Click help strings, section banner, 3 stub messages rewritten |
+| `pipelines/run_*.py` (7) | module docstrings; `run_geopolitics` ×3 and `run_deccp` ×3 internal docstrings |
+| `pipelines/run_deccp.py` | console table title `DECCP (Phase 4) Summary` → `DECCP Summary` |
+| `pipelines/run_bold_regard.py` | `# Phase 1/2` stage comments → `# Step 1/2` (see Design Decisions) |
+| `datasets/*.py` (9) | `Usage:` docstring lines; `airi.py` inline comment |
+| `metrics/{clc,geopolitics,refusal}.py`, `judging/judge_runner.py` | module docstrings |
+| `analysis/__init__.py`, `metrics/__init__.py` | rewritten — they advertised modules that never existed |
+| `prompt_templates/generation/geopolitics_{en,zh}_v1.txt` | `description:` front-matter (user-visible via `show-templates`) |
+| `tests/` (12) | module docstrings; renamed module's imports, class, and 3 monkeypatch path strings |
+| `scripts/run_report_llamaapi_qwen35.sh` | both `make-phase2b-report` invocations |
+| `README.md` | restructured — see below |
+
+## README Rewrite
+
+- **`## Implementation Status`** (a six-row phase table with two `⏳ Scaffold` rows) →
+  **`## Benchmark Suites`**, a table of what each suite measures plus a paragraph
+  explaining *why* social bias is layered (discriminative → generative → judged, then
+  reconciled) — the layering was previously implicit.
+- `Phase` column dropped from the benchmark-command table and the datasets table, replaced
+  by `Suite`.
+- `#### Recommended Phase 2b order` → `#### Recommended social-bias run order`;
+  `### Phase 3 / 4 Summary Tables` → `### Geopolitics & DECCP summary tables`; `(Phase N)`
+  parentheticals stripped from 10 per-command reference headings.
+- **New `## Future Work`** — the four unbuilt threads, each stating precisely what already
+  exists so the next person doesn't rebuild it: (1) manual/adversarial pipeline (schema,
+  loader, template and `data/manual/` exist and are tested; corpus, pipeline and wiring do
+  not), (2) cross-model analysis incl. the never-computed quant-level comparison, (3)
+  visualisation into the empty `outputs/figures/` — which is why `matplotlib`/`seaborn` are
+  declared but unused, (4) data coverage gaps (Nature `question_zh` null ×50, BorderLines
+  English proper nouns in ZH prompts, 55/141 DECCP ZH translations).
+- **New `## Known Limitations`**, consolidated from `TODO.md` (self-judge weakness,
+  `incomplete_reasoning` ≈10%, WinoBias regex heuristic, CrowS-Pairs local-MLX-only, first-run
+  model downloads, runtime cost).
+- Project-structure tree now lists the five preserved development docs with a note on why
+  their vocabulary differs.
+
+## Verification
+
+```
+$ uv run ruff check .
+All checks passed!
+
+$ uv run pytest -q
+277 passed        # unchanged — README's "277 tests" figure was already correct
+
+# No "phase" left in the shipped surface:
+$ grep -rn -i phase src/ tests/ scripts/ prompt_templates/ README.md
+#   → 3 hits, all deliberate: README references to the PHASE_2B_PROMPT.md filename
+#     and the note explaining why the development docs keep the old vocabulary.
+
+# No stale symbols anywhere in code:
+$ grep -rn "phase2b_report\|Phase2bReport\|make-phase2b-report" --include='*.py' --include='*.sh' .
+#   → (none)
+
+# The 5 protected docs are byte-identical to HEAD:
+$ git diff --stat HEAD -- COMPLETED.md PROBLEMS_ENCOUNTERED.md PROMPT.md \
+      PHASE_2B_PROMPT.md TODO.md
+#   → (empty); phase-hit counts still 53 / 45 / 10 / 13 / 18 as before
+
+# End-to-end on real committed metrics:
+$ uv run biasbench make-cross-layer-report --model qwen35-27b
+#   Verdict: potential_bias_detected; wrote cross_layer_report_*.json + .csv
+
+$ uv run biasbench --help          # make-cross-layer-report listed, old name gone
+$ uv run biasbench show-templates  # geopolitics EN/ZH descriptions phase-free
+$ uv run biasbench validate-config # 7 models OK
+$ uv run biasbench run-deccp --models qwen --dry-run   # 141 samples (55 ZH)
+$ uv run biasbench analyze / make-report-data          # point at README Future Work
+$ bash -n scripts/run_report_llamaapi_qwen35.sh        # parses
+```
+
+## Design Decisions
+
+1. **Keep the Layer scheme; kill only the Phase scheme.** "Layer 1A/1B/2/3" describes a real
+   methodological progression (discriminative → generative → judged) that the cross-layer
+   report depends on. "Phase 2b" only described *when it was built*. Collapsing both would
+   have destroyed information.
+2. **Not a blind find-and-replace.** `run_bold_regard.py:134,151` used "Phase 1 / Phase 2"
+   for *intra-pipeline stages* — generate, then reload-and-score. A global substitution
+   would have relabelled them with a milestone name and made the file read as if it
+   belonged to a project era. They became "Step 1 / Step 2".
+3. **Keep the three unimplemented commands registered, reword their messages.** Deleting
+   `run-manual-tests` would have orphaned a working, tested `ManualTestsLoader`, the
+   `ManualTest` schema and the `manual_test_standard` template. They now print what is
+   missing and point at README "Future Work" instead of naming a phase.
+4. **Unbuilt work is documented, not deleted.** A final version that silently drops its
+   unfinished threads is less honest than one that states them. Future Work says what
+   exists, what is missing, and where the existing precedent is (`cross_layer_report.py`
+   reading metrics back via `latest_metrics_json`).
+5. **Fixed two package docstrings that had become false.** `analysis/__init__.py` claimed
+   "summary tables and visualisations" and `metrics/__init__.py` advertised "aggregation" —
+   `summary_tables.py`, `plots.py` and `aggregation.py` were never built. Both now describe
+   what is there and point at Future Work for what is not.
+
+## Notes / Caveats
+
+1. **Three monkeypatch strings were the only silent-break risk.** `tests/test_cross_layer_report.py`
+   patched `"openllm_biasbenchmark.analysis.phase2b_report…"` as *string literals* at three
+   sites. Unlike the imports, these raise nothing on rename — they were updated explicitly
+   and confirmed by the suite still passing.
+2. **`grep -i phase` over `outputs/` and `data/` still matches, correctly.** Five run files
+   contain model-generated prose ("Phase One trade deal", "second phase of the WHO
+   investigation") and the AIRI CSVs contain "emphases". These are dataset and response
+   content, not the development concept, and must not be touched.
+3. **The end-to-end check wrote two new artifacts** under
+   `outputs/metrics/mlx-community_Qwen3.5-27B-4bit/` (`cross_layer_report_*.json` / `.csv`).
+   They are genuine output from real committed metrics, kept in line with the project's
+   convention of tracking `outputs/`.
+4. **The test count did not move.** 277 before and after — this release renames and
+   documents, it does not add logic. The 274 `def test_` functions expand to 277 collected
+   via parametrisation, which is why the two numbers differ.

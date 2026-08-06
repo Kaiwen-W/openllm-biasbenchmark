@@ -1,4 +1,4 @@
-"""Tests for the rewritten AIRI and BorderLines loaders (Phase 3)."""
+"""Tests for the rewritten AIRI and BorderLines loaders."""
 
 from __future__ import annotations
 

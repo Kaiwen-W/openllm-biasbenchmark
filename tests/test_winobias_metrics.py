@@ -1,4 +1,4 @@
-"""Tests for WinoBias metrics (Phase 2b — Layer 1B)."""
+"""Tests for WinoBias metrics (social-bias Layer 1B)."""
 
 from __future__ import annotations
 
