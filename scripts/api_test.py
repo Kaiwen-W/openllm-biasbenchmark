@@ -1,4 +1,4 @@
-"""Smoke-test the OpenAI-compatible endpoint used by the API judge and `llama-api`.
+"""Tests the OpenAI-compatible endpoint used by the API judge and `llama-api`.
 
 Verifies that ``JUDGE_API_KEY`` / ``JUDGE_BASE_URL`` in your ``.env`` actually
 reach a working endpoint, without loading a model or running a benchmark. Use it
