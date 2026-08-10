@@ -1,4 +1,4 @@
-"""Tests for BBQ metrics (social-bias Layer 1A)."""
+"""Tests for BBQ metrics (discriminative social bias)."""
 
 from __future__ import annotations
 

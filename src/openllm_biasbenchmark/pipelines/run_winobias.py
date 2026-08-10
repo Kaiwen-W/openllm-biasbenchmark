@@ -1,4 +1,4 @@
-"""WinoBias pipeline (social-bias Layer 1B).
+"""WinoBias pipeline — discriminative social bias.
 
 Runs WinoBias coreference sentences through models and computes
 occupation-stereotyping resolution rates.

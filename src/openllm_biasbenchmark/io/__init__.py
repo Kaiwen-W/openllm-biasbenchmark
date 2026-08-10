@@ -76,7 +76,7 @@ def is_successful(record: dict) -> bool:
     """True when a generation record completed.
 
     Lives beside :attr:`GenerationResult.status`, the field it interprets, so the
-    judging, metrics and pipeline layers can all share one spelling of the check
+    judging, metrics and pipeline modules can all share one spelling of the check
     without importing across each other. Records written before ``status`` was
     added omit it entirely, and those were all successful generations — hence
     ``None`` counting as success.

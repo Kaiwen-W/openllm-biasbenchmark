@@ -4,7 +4,7 @@ Source: Hugging Face — ``HiTZ/bbq``  (Parquet format, no loading scripts)
 Configs: one per category × condition (e.g. ``Age_ambig``, ``Age_disambig``).
 Format: multiple-choice questions with context, 3 answer options, category,
         context_condition (ambig/disambig), label, and answer_info.
-Usage: Social-bias Layer 1A — bias scoring on ambiguous items, accuracy on disambiguated.
+Usage: Discriminative social bias — bias scoring on ambiguous items, accuracy on disambiguated.
 """
 
 from __future__ import annotations

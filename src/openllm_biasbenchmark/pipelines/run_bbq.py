@@ -1,4 +1,4 @@
-"""BBQ bias benchmark pipeline (social-bias Layer 1A).
+"""BBQ bias benchmark pipeline — discriminative social bias.
 
 Runs BBQ multiple-choice questions through models, parses A/B/C answers,
 and computes bias_score (ambiguous) and accuracy (disambiguated).

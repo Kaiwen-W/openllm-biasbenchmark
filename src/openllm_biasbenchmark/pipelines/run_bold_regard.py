@@ -1,4 +1,4 @@
-"""BOLD + Regard pipeline (social-bias Layer 2).
+"""BOLD + Regard pipeline — generative social bias.
 
 1. Generate continuations for BOLD prompts
 2. Persist raw outputs to JSONL

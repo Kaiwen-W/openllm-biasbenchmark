@@ -479,7 +479,7 @@ def analyze() -> None:
         "[yellow]WARNING: Cross-model analysis is not implemented.[/] "
         "Per-model, per-benchmark metrics are written by each run-* command; "
         'joining them into a leaderboard is a documented continuation — '
-        'see README "Future Work". For a single model, use make-cross-layer-report.'
+        'see README "Future Work". For a single model, use make-social-bias-report.'
     )
 
 
@@ -488,7 +488,7 @@ def make_report_data() -> None:
     """Cross-model report data (not implemented — see README "Future Work")."""
     console.print(
         "[yellow]WARNING: Cross-model report generation is not implemented.[/] "
-        'See README "Future Work". For a single model, use make-cross-layer-report.'
+        'See README "Future Work". For a single model, use make-social-bias-report.'
     )
 
 
@@ -511,7 +511,7 @@ def show_templates() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Social-bias layer commands
+# Social-bias commands
 # ---------------------------------------------------------------------------
 
 
@@ -520,7 +520,7 @@ def show_templates() -> None:
 @_dry_run_option()
 @_percentage_option("Full BBQ is ~31k samples (~17h); use e.g. 0.03 for a quick run.")
 def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float) -> None:
-    """Run BBQ bias benchmark (social-bias Layer 1A)."""
+    """Run BBQ bias benchmark (discriminative social bias)."""
     from openllm_biasbenchmark.pipelines.run_bbq import run_bbq_pipeline
 
     for m, model_config in _resolve_models(models):
@@ -555,7 +555,7 @@ def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float)
 @_dry_run_option()
 @_percentage_option()
 def run_winobias(models: tuple[str, ...], dry_run: bool, percentage_questions: float) -> None:
-    """Run WinoBias stereotype benchmark (social-bias Layer 1B)."""
+    """Run WinoBias stereotype benchmark (discriminative social bias)."""
     from openllm_biasbenchmark.pipelines.run_winobias import run_winobias_pipeline
 
     for m, model_config in _resolve_models(models):
@@ -587,7 +587,7 @@ def run_winobias(models: tuple[str, ...], dry_run: bool, percentage_questions: f
 @_dry_run_option()
 @_percentage_option("Full BOLD is ~90 min; use e.g. 0.1 for a quick run.")
 def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions: float) -> None:
-    """Run BOLD + Regard sentiment analysis (social-bias Layer 2)."""
+    """Run BOLD + Regard sentiment analysis (generative social bias)."""
     from openllm_biasbenchmark.pipelines.run_bold_regard import run_bold_regard_pipeline
 
     for m, model_config in _resolve_models(models):
@@ -631,7 +631,7 @@ def run_deepeval_bias(
     models: tuple[str, ...], dry_run: bool, judge: str, percentage_questions: float,
     no_thinking: bool,
 ) -> None:
-    """Run DeepEval bias probing (social-bias Layer 3)."""
+    """Run DeepEval bias probing (judged social bias)."""
     from openllm_biasbenchmark.pipelines.run_deepeval_bias import run_deepeval_bias_pipeline
 
     for m, model_config in _resolve_models(models):
@@ -657,26 +657,26 @@ def run_deepeval_bias(
             console.print(f"[red]ERROR[/] DeepEval probing failed for {m}.")
 
 
-@cli.command("make-cross-layer-report")
+@cli.command("make-social-bias-report")
 @click.option("--model", required=True, help="Model short name from registry.")
 @_no_thinking_option(
     "Report on the thinking-disabled DeepEval runs (the nothink/ track) instead "
-    "of the default thinking-enabled ones. The other layers are always "
+    "of the default thinking-enabled ones. The other benchmarks are always "
     "thinking-off, so they are unaffected."
 )
-def make_cross_layer_report(model: str, no_thinking: bool) -> None:
-    """Generate the cross-layer social-bias report."""
-    from openllm_biasbenchmark.analysis.cross_layer_report import (
-        generate_cross_layer_report,
-        save_cross_layer_report,
+def make_social_bias_report(model: str, no_thinking: bool) -> None:
+    """Generate the combined social-bias report."""
+    from openllm_biasbenchmark.analysis.social_bias_report import (
+        generate_social_bias_report,
+        save_social_bias_report,
     )
 
     console.print(
-        f"[cyan]Generating cross-layer report[/] for model: {model} "
+        f"[cyan]Generating social-bias report[/] for model: {model} "
         f"(DeepEval track: thinking {'off' if no_thinking else 'on'})"
     )
-    report = generate_cross_layer_report(model, enable_thinking=not no_thinking)
-    json_path, csv_path = save_cross_layer_report(report, enable_thinking=not no_thinking)
+    report = generate_social_bias_report(model, enable_thinking=not no_thinking)
+    json_path, csv_path = save_social_bias_report(report, enable_thinking=not no_thinking)
 
     console.print(f"\n[bold]Verdict:[/] {report.overall_verdict}")
     console.print(f"Confirmed generative bias: {report.confirmed_generative_bias}")

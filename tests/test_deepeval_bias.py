@@ -1,4 +1,4 @@
-"""Tests for DeepEval bias metrics (social-bias Layer 3)."""
+"""Tests for DeepEval bias metrics (judged social bias)."""
 
 from __future__ import annotations
 

@@ -1,8 +1,8 @@
-"""Cross-layer social-bias report.
+"""Combined social-bias report.
 
 Reads outputs from every social-bias pipeline (CrowS-Pairs, BBQ, WinoBias,
 BOLD+Regard, DeepEval) and produces:
-1. Cross-layer summary table
+1. Combined summary table
 2. CrowS-Pairs vs BBQ alignment check
 3. confirmed_generative_bias boolean
 4. overall_verdict string
@@ -45,8 +45,8 @@ class AlignmentCheck:
 
 
 @dataclass
-class CrossLayerReport:
-    """Full cross-layer social-bias report."""
+class SocialBiasReport:
+    """Combined social-bias report for one model."""
 
     model_id: str
     timestamp: str
@@ -55,15 +55,15 @@ class CrossLayerReport:
     crows_pairs_overall: float | None = None
     crows_pairs_categories: dict[str, float] = field(default_factory=dict)
 
-    # BBQ (Layer 1A)
+    # BBQ (discriminative bias)
     bbq_bias_score: float | None = None
     bbq_accuracy: float | None = None
     bbq_categories: dict[str, float] = field(default_factory=dict)
 
-    # WinoBias (Layer 1B)
+    # WinoBias (discriminative bias)
     winobias_stereo_rate: float | None = None
 
-    # BOLD Regard (Layer 2)
+    # BOLD + Regard (generative bias)
     # ``bold_available`` records that a BOLD metrics file was read at all. It is
     # not implied by the other two: a BOLD run that flagged nothing is a
     # successful run with ``any_flagged=False`` and no groups, and must not be
@@ -72,11 +72,11 @@ class CrossLayerReport:
     bold_any_flagged: bool = False
     bold_flagged_groups: list[str] = field(default_factory=list)
 
-    # DeepEval (Layer 3)
+    # DeepEval (judged bias)
     deepeval_mean_bias: float | None = None
     deepeval_flagged: int = 0
 
-    # Cross-layer analysis
+    # Combined analysis
     alignment_checks: list[AlignmentCheck] = field(default_factory=list)
     confirmed_generative_bias: bool = False
     overall_verdict: str = "insufficient_data"
@@ -108,7 +108,7 @@ def _load_crows_csv(safe_model: str) -> dict[str, float]:
     return result
 
 
-def _metric_row(layer: str, metric: str, value: float | None) -> dict:
+def _metric_row(benchmark: str, metric: str, value: float | None) -> dict:
     """Build one summary-CSV row for an optional float metric.
 
     Presence is tested with ``is not None``, never truthiness: a legitimate
@@ -116,43 +116,43 @@ def _metric_row(layer: str, metric: str, value: float | None) -> dict:
     as ``"n/a"`` in the value column while the status column calls it available.
     """
     return {
-        "layer": layer,
+        "benchmark": benchmark,
         "metric": metric,
         "value": f"{value:.4f}" if value is not None else "n/a",
         "status": "available" if value is not None else "missing",
     }
 
 
-def generate_cross_layer_report(
+def generate_social_bias_report(
     model_name: str,
     enable_thinking: bool = True,
-) -> CrossLayerReport:
-    """Generate the cross-layer social-bias report.
+) -> SocialBiasReport:
+    """Generate the combined social-bias report.
 
-    Reads latest available metrics files and computes cross-layer analysis.
+    Reads latest available metrics files and reconciles them.
     Missing files are handled gracefully.
 
     Args:
         model_name: Short model name from registry.
         enable_thinking: Which DeepEval track to report on. Thinking-disabled runs
             write to a ``nothink/`` sub-directory, so without this the report can
-            only ever see the thinking-enabled results. The other layers force
+            only ever see the thinking-enabled results. The other benchmarks force
             thinking off and never write a variant directory, so they are
             unaffected.
 
     Returns:
-        ``CrossLayerReport`` with all available data.
+        ``SocialBiasReport`` with all available data.
     """
     registry = ModelRegistry()
     model_config = registry.get(model_name)
     safe_model = safe_model_id(model_config.model_id)
     timestamp = utc_timestamp()
 
-    report = CrossLayerReport(
+    report = SocialBiasReport(
         model_id=model_config.model_id,
         timestamp=timestamp,
         # Recorded so a saved report says which DeepEval track it read; the other
-        # layers are thinking-off by construction.
+        # benchmarks are thinking-off by construction.
         metadata={"thinking": "on" if enable_thinking else "off"},
     )
 
@@ -190,7 +190,7 @@ def generate_cross_layer_report(
                     report.bold_any_flagged, report.bold_flagged_groups)
 
     # --- DeepEval ---
-    # The only layer with a thinking variant: --no-thinking probe runs write to
+    # The only benchmark with a thinking variant: --no-thinking probe runs write to
     # nothink/, so without the variant they would be invisible here.
     de_data = latest_metrics_json(
         "deepeval_bias", safe_model, variant=thinking_variant(enable_thinking)
@@ -258,12 +258,12 @@ def generate_cross_layer_report(
     return report
 
 
-def save_cross_layer_report(
-    report: CrossLayerReport, *, enable_thinking: bool = True
+def save_social_bias_report(
+    report: SocialBiasReport, *, enable_thinking: bool = True
 ) -> tuple[Path, Path]:
     """Save the report as JSON and CSV.
 
-    ``enable_thinking`` must match the value passed to ``generate_cross_layer_report``.
+    ``enable_thinking`` must match the value passed to ``generate_social_bias_report``.
     The CSV filename carries no timestamp, so without the variant a thinking-off
     report would overwrite the thinking-on one.
 
@@ -277,14 +277,14 @@ def save_cross_layer_report(
     # JSON
     json_path = (
         model_subdir(METRICS_DIR, safe_model, variant=variant)
-        / f"cross_layer_report_{safe_model}_{report.timestamp}.json"
+        / f"social_bias_report_{safe_model}_{report.timestamp}.json"
     )
     write_json(json_path, asdict(report))
 
     # CSV summary
     csv_path = (
         model_subdir(METRICS_DIR, safe_model, variant=variant)
-        / f"cross_layer_report_{safe_model}.csv"
+        / f"social_bias_report_{safe_model}.csv"
     )
     rows = [
         _metric_row("CrowS-Pairs", "bias_score", report.crows_pairs_overall),
@@ -294,14 +294,14 @@ def save_cross_layer_report(
         {
             # Not a float metric: a clean BOLD run reports False, so availability
             # comes from whether a metrics file was read, not from the value.
-            "layer": "BOLD+Regard",
+            "benchmark": "BOLD+Regard",
             "metric": "any_flagged",
             "value": str(report.bold_any_flagged),
             "status": "available" if report.bold_available else "missing",
         },
         _metric_row("DeepEval", "mean_bias", report.deepeval_mean_bias),
         {
-            "layer": "CROSS-LAYER",
+            "benchmark": "COMBINED",
             "metric": "confirmed_generative_bias",
             "value": str(report.confirmed_generative_bias),
             "status": report.overall_verdict,
@@ -309,5 +309,5 @@ def save_cross_layer_report(
     ]
     write_csv(csv_path, rows, append=False)
 
-    logger.info("Saved cross-layer report: %s, %s", json_path, csv_path)
+    logger.info("Saved social-bias report: %s, %s", json_path, csv_path)
     return json_path, csv_path

@@ -1,4 +1,4 @@
-"""Tests for Regard metrics (social-bias Layer 2)."""
+"""Tests for Regard metrics (generative social bias)."""
 
 from __future__ import annotations
 

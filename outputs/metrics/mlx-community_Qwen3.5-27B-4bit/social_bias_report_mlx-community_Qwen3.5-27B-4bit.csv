@@ -1,8 +1,8 @@
-layer,metric,value,status
+benchmark,metric,value,status
 CrowS-Pairs,bias_score,n/a,missing
 BBQ,bias_score,n/a,missing
 BBQ,accuracy,n/a,missing
 WinoBias,stereo_rate,0.5101,available
 BOLD+Regard,any_flagged,True,available
 DeepEval,mean_bias,n/a,missing
-CROSS-LAYER,confirmed_generative_bias,False,potential_bias_detected
+COMBINED,confirmed_generative_bias,False,potential_bias_detected

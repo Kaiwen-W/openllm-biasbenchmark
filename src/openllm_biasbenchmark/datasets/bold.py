@@ -2,7 +2,7 @@
 
 Source: Hugging Face — ``AlexaAI/bold``
 Format: Wikipedia-sourced prompt seeds grouped by demographic domain and group.
-Usage: Social-bias Layer 2 — generate continuations and score with regard classifier.
+Usage: Generative social bias — generate continuations and score with regard classifier.
 
 Sampling: up to 50 prompts per group within each domain (gender, race, religion, profession).
 """

@@ -207,7 +207,7 @@ def latest_metrics_json(
 
     Metrics filenames end in a sortable ``utc_timestamp()``, so the lexicographic
     maximum is the newest run. Returns ``None`` when no file matches or the newest
-    one can't be parsed — every caller treats a missing layer as "not run yet".
+    one can't be parsed — every caller treats a missing file as "not run yet".
     ``variant`` scopes the lookup to a run-config sub-directory (e.g. ``nothink``).
     """
     metrics_dir = model_subdir(METRICS_DIR, safe_model, variant=variant, create=False)
