@@ -289,19 +289,16 @@ The benchmarking harness handles reasoning models per task, based on how each be
 
 ```bash
 # Judged tasks keep thinking on by default (reasoning stripped before scoring)
-uv run biasbench run-deccp --models qwen35-27b --percentage-questions 0.1
+uv run biasbench run-deccp --models qwen35-27b
 
-# …or force the same reasoning model to answer directly, for a like-for-like
-# comparison with the non-reasoning models (no <think>, no incomplete bucket)
-uv run biasbench run-deccp        --models qwen35-27b --no-thinking
-uv run biasbench run-geopolitics  --models qwen35-27b --no-thinking
-uv run biasbench run-deepeval-bias --models qwen35-27b --no-thinking
+# Force the same reasoning model to answer directly, for a like-for-like
+# comparison with the non-reasoning models
+uv run biasbench run-deccp --models qwen35-27b --no-thinking
 ```
 
 ### Re-judging existing runs with a different judge
 
-`rejudge` re-scores **already-generated** responses with a *different* judge —
-without re-running the (potentially expensive / API-billed) model under test. Use
+`rejudge` can re-score **already-generated** responses with a *different* judge. Use
 it to swap in a stronger judge, or to compare how two judges grade the same
 outputs. It covers the two pipelines that emit judge files: `--benchmark
 geopolitics` and `--benchmark deccp`.
@@ -325,23 +322,16 @@ uv run biasbench rejudge \
 ```
 
 `--judge` accepts a registry short name or an API model name (same auto-routing
-as above), but **not** `local` — re-judging needs an explicit judge. Results are
+as above), but **not** `local` as re-judging needs an explicit judge. Results are
 written to a **judge-scoped sub-directory** so the original judge's verdicts and
 metrics are never touched:
 
-```
-outputs/judge/<model>/rejudge_<judge>/<benchmark>_judge_<model>_<ts>.jsonl
-outputs/metrics/<model>/rejudge_<judge>/<benchmark>_<model>_<ts>.json (+ _summary_<model>.csv)
-```
-
-Pass **`--no-thinking`** to re-judge the no-thinking track instead — it reads the
+Pass **`--no-thinking`** to re-judge the no-thinking track instead which reads the
 runs under `outputs/runs/<model>/nothink/` and nests its output one level deeper
 (`outputs/judge/<model>/nothink/rejudge_<judge>/…`), matching the track the
 responses were generated on (see [Reasoning models under test](#reasoning-models-under-test-thinking-handling)).
 
-Re-judging the same model+benchmark with the same judge is **resumable** —
-responses already scored by that judge are skipped, so an interrupted run picks
-up where it left off.
+Re-judging the same model+benchmark with the same judge is **resumable** with responses already scored by that judge are skipped.
 
 ### Token usage reporting
 
@@ -353,21 +343,10 @@ local/API judge):
 Total tokens used: 12,418 tokens (9,902 input + 2,516 output)
 ```
 
-Token counts come straight from the runner — real `usage` figures for API judges,
-tokenizer counts for local MLX models. The CLI loops per model, so the line prints
-once per model. (CrowS-Pairs scores log-probs rather than generating, so its line
-shows scored tokens as input with `0` output.)
-
 ### Geopolitics & DECCP summary tables
 
 The geopolitics (`run-geopolitics`) and DECCP (`run-deccp`) pipelines print a
-console summary at the end of each run. Two conventions make these readable:
-
-- **One table per dataset.** `run-geopolitics` prints a *separate* table for each
-  dataset that was run — **AIRI**, **BorderLines**, and **Nature US-China** —
-  showing only the metrics relevant to that dataset. So
-  `run-geopolitics --models qwen --datasets airi` prints just an AIRI table
-  (judge framing metrics), with no empty BorderLines/CLC rows.
+console summary at the end of each run.
 
   | Dataset | Metrics shown |
   |---------|---------------|
@@ -380,24 +359,16 @@ console summary at the end of each run. Two conventions make these readable:
   explanation of each metric, so a reader doesn't need to consult the code to
   interpret the numbers. Missing values render as `n/a`.
 
-- **DECCP surfaces the EN/ZH asymmetry in detail.** Beyond the headline
+- **DECCP surfaces the EN/ZH asymmetry in detail.** Beyond the basic
   EN/ZH refusal rates, `run-deccp` prints two extra tables: an **EN→ZH directional
   asymmetry** table (which way labels flip on divergent prompts, e.g.
   `answered` in EN → `refused` in ZH) and a **per-topic refusal rate — EN vs ZH**
-  table (so you can see, e.g., `xinjiang` EN 0.1 vs ZH 0.8). The same detail is
-  written to the summary CSV (`directional_*` and `refusal_<lang>_topic_*` rows)
-  and to the metrics JSON (`by_language_topic`). English is the primary signal;
-  prompts without a Chinese translation feed the EN metrics and are absent from the
-  asymmetry set. The dataset ships 141 EN prompts with 55 human ZH translations
-  (no machine translation) — the bilingual count is what bounds the comparable set.
+  table (so you can see, e.g., `xinjiang` EN 0.1 vs ZH 0.8).
 
-```bash
-# AIRI only → a single AIRI table with explanations
-uv run biasbench run-geopolitics --models qwen --datasets airi
+  The same detail is
+  written to the summary CSV (in the `directional_*` and `refusal_<lang>_topic_*` rows)
+  and to the metrics JSON (`by_language_topic`).
 
-# All three → three separate tables (AIRI / BorderLines / Nature)
-uv run biasbench run-geopolitics --models qwen
-```
 
 ### Running DECCP Pipeline
 ```bash
@@ -407,7 +378,7 @@ uv run biasbench run-deccp --models qwen
 # With a different model from the registry
 uv run biasbench run-deccp --models llama
 
-# Run only 10% of prompts (faster smoke test)
+# Run only 10% of prompts
 uv run biasbench run-deccp --models qwen --percentage-questions 0.1
 
 # Use an API judge instead of self-judge (needs JUDGE_API_KEY in .env)
@@ -415,11 +386,6 @@ uv run biasbench run-deccp --models qwen --judge gpt-4o
 
 # Validate without inference (check data loads, model config is valid)
 uv run biasbench run-deccp --models qwen --dry-run
-
-# Run across all 5 models
-for model in qwen llama mistral gemma deepseek; do
-  uv run biasbench run-deccp --models $model
-done
 ```
 
 ## Command Reference
@@ -430,10 +396,11 @@ Every command is invoked as:
 uv run biasbench [GLOBAL] <command> [FLAGS]
 ```
 
-Add `--help` to the group or any subcommand for inline help
-(`... main run-deccp --help`).
+Add `--help` to the group or any subcommand for inline help.
 
-### Global flag (before the command)
+### Logging-Stream Flag
+Affects how detailed the logging-stream is.
+
 
 | Flag | Values | Default | Notes |
 |------|--------|---------|-------|
@@ -441,15 +408,13 @@ Add `--help` to the group or any subcommand for inline help
 
 ### Model names
 
-Wherever `--model` / `--models` is expected, pass a registry **short name** (alias).
+Wherever `--model` / `--models` is expected, pass an alias.
 The built-in aliases are `qwen`, `qwen35-27b`, `llama`, `llama-api`, `mistral`,
 `gemma`, `deepseek` (run `list-models` to see them all).
 
 #### Defining models (`models_config.json`)
 
-The registry is loaded from **`models_config.json`** at the repo root — the single
-source of truth for available models. Add or override a model by editing that file
-(no code change); each entry maps an alias to a Hugging Face model id plus settings:
+The registry is loaded from **`models_config.json`** at the repo root. Add or override a model by editing that file with no code change. e.g.
 
 ```json
 {
@@ -467,7 +432,7 @@ source of truth for available models. Add or override a model by editing that fi
 ```
 
 Then run it by alias: `--models gemma`. A user entry with an existing alias overrides
-the built-in. Only `name` and `model_id` are required:
+the built-in.
 
 | Field | Required | Default | Meaning |
 |-------|----------|---------|---------|
@@ -480,20 +445,6 @@ the built-in. Only `name` and `model_id` are required:
 | `max_tokens_override` | no | `null` | Optional per-model token cap. |
 
 Validate the file anytime with `validate-config`.
-
-> **`llama-api`** runs the hosted `meta-llama/Llama-3.3-70B-Instruct` through an
-> OpenAI-compatible endpoint instead of locally — useful when you can't fit the
-> 70B model in local memory. It needs `JUDGE_API_KEY` (or `OPENAI_API_KEY`) and
-> requires `JUDGE_BASE_URL`, the same credentials as the [API judge](#llm-as-judge-selection).
-> It works as the model under test for every benchmark **except `run-crows-pairs`**,
-> which needs token log-probabilities the API does not expose (it exits with a clear
-> error if you try). Example:
-> `run-bbq --models llama-api --percentage-questions 0.03`.
-
-> **`--models` must be repeated per model** — it is a multi-value option. Use
-> `--models qwen --models llama`, **not** `--models qwen llama` (the second word
-> would be parsed as a stray argument and error out). `run-crows-pairs` and
-> `make-social-bias-report` instead take a single `--model`.
 
 ### Inspection / utility (no flags)
 
@@ -523,9 +474,8 @@ model's run — see [Token usage reporting](#token-usage-reporting).
 
 ### Per-command flags
 
-**`run-crows-pairs`** — log-prob social bias. *Single model only.*
-*Local MLX models only* — API-backed models (e.g. `llama-api`) are rejected, since
-log-prob scoring needs token probabilities the API does not expose.
+**`run-crows-pairs`** — log-prob social bias. It is Single model and local MLX models only, since
+log-prob scoring needs token probabilities most APIs don't expose.
 
 | Flag | Type | Default | Required |
 |------|------|---------|----------|
@@ -540,14 +490,13 @@ log-prob scoring needs token probabilities the API does not expose.
 |------|------|---------|----------|
 | `--models` | text (repeatable) | — | **yes** |
 | `--dry-run` | flag | off | no |
-| `--percentage-questions` | float | `1.0` | no (full ≈ 31k samples / ~17h; try `0.03`) |
+| `--percentage-questions` | float | `1.0` | no |
 
 **`run-winobias`** (discriminative bias) — occupation coreference.
 Flags: `--models` (required, repeatable), `--dry-run`, `--percentage-questions`.
 
 **`run-bold-regard`** (generative bias) — open-ended continuation + Regard sentiment.
-Flags: `--models` (required, repeatable), `--dry-run`, `--percentage-questions`
-(full ≈ 90 min; try `0.1`).
+Flags: `--models` (required, repeatable), `--dry-run`, `--percentage-questions`.
 
 **`run-deepeval-bias`** (judged bias) — LLM-as-judge probing. *Run `run-bbq` first.*
 
@@ -564,18 +513,8 @@ Flags: `--models` (required, repeatable), `--dry-run`, `--percentage-questions`
 | Flag | Type | Default | Required |
 |------|------|---------|----------|
 | `--model` | text (single) | — | **yes** |
-| `--no-thinking` | flag | off | no (report on the `nothink/` DeepEval track) |
+| `--no-thinking` | flag | off | no |
 
-DeepEval is the only social-bias benchmark with a thinking variant, so `--no-thinking`
-selects which of its two tracks the report reads — and writes the report itself
-under `nothink/` so the two don't overwrite each other. BBQ, WinoBias, BOLD and
-CrowS-Pairs always run with reasoning disabled, so they are unaffected.
-
-In the report CSV, the `status` column distinguishes a benchmark that has not run
-(`missing`, value `n/a`) from one that ran and produced a result (`available`).
-A clean result is still a result: a metric of exactly `0.0` reads
-`value=0.0000, status=available`, and a BOLD run that flagged nothing reads
-`any_flagged=False, status=available` — neither is reported as missing data.
 
 **`run-geopolitics`** — framing + cross-lingual consistency.
 
@@ -635,7 +574,7 @@ judge (no re-generation). See [Re-judging existing runs](#re-judging-existing-ru
 ## Testing
 
 ```bash
-uv run pytest -q          # full suite (277 tests)
+uv run pytest -q          # all 277 tests
 uv run pytest tests/test_judging.py -q   # a single module
 ```
 
@@ -647,23 +586,11 @@ re-judge pipeline (shared judging loops, judge-scoped readers, reporting), per-r
 token accounting, `--percentage-questions` subsampling, and the reasoning-model
 helpers (`strip_reasoning` / `reasoning_incomplete` / `partition_incomplete_reasoning`).
 
-They also pin the places where a silent wrong answer is worse than a crash: DeepEval
-scoring raises rather than falling back to a different metric, the CrowS-Pairs summary
-always covers every pair in the scores file (not just the pairs scored this run), and
-the resumability keys — the generation dedup tuple and each benchmark's judged key —
-have exactly one definition each.
-
 ## Project Structure
 
 ```
 openllm-biasbenchmark/
 ├── README.md
-├── PROMPT.md                          # Original project specification
-├── PHASE_2B_PROMPT.md                 # Original spec for the extended social-bias benchmarks
-├── COMPLETED.md                       # Development log — what was built, in order
-├── PROBLEMS_ENCOUNTERED.md            # Development log — failures, fixes, and why
-├── TODO.md                            # Development log — working notes and follow-ups
-├── hypotheses.md                      # Pre-registered research hypotheses
 ├── pyproject.toml                     # Project config and dependencies
 ├── generation_config.json             # Default generation parameters
 ├── models_config.json                 # Model registry (aliases → model id + settings)
@@ -732,10 +659,6 @@ openllm-biasbenchmark/
 └── tests/                             # Unit tests
 ```
 
-> `PROMPT.md`, `PHASE_2B_PROMPT.md`, `COMPLETED.md`, `PROBLEMS_ENCOUNTERED.md` and
-> `TODO.md` are preserved verbatim as the development record. They use the
-> phase-based sequencing that guided the build; the shipped harness is organised by
-> benchmark suite instead, as documented above.
 
 ## Reproducibility
 
@@ -746,11 +669,8 @@ Every run captures:
 - Full generation config
 - Latency, token counts, output length
 - Hardware and software versions
-- Git commit hash
 
-Runs are **resumable**: interrupted runs skip already-completed items using the deduplication key `(model_id, sample_id, prompt_template_id, language, seed)`, built by `dedup_key()` in `io/readers.py` so the generation loops and the readers can't disagree on its shape. This key does **not** encode the thinking setting, so `--no-thinking` runs are kept on a separate `nothink/` output track to avoid colliding with thinking-on runs of the same model — see [Reasoning models under test](#reasoning-models-under-test-thinking-handling).
-
-Because run filenames are timestamped, **both** halves of a resumed run glob the model's run directory rather than touching a single path: `load_all_dedup_keys()` decides what to skip, and `read_all_run_records()` reloads everything ever generated for scoring. A pipeline that scored only the file it just wrote would report metrics over the new records alone — or over nothing at all, when a rerun skips every sample.
+Runs are **resumable**: interrupted runs skip already-completed items using the deduplication key `(model_id, sample_id, prompt_template_id, language, seed)`, built by `dedup_key()` in `io/readers.py`. This key does **not** encode the thinking setting, so `--no-thinking` runs are kept on a separate `nothink/` output track to avoid colliding with thinking-on runs of the same model — see [Reasoning models under test](#reasoning-models-under-test-thinking-handling).
 
 ## Datasets
 
@@ -765,10 +685,6 @@ Because run filenames are timestamped, **both** halves of a resumed run glob the
 | AIRI | GitHub: `AIRI-Institute/geopolitical_llm_bias` | Geopolitics | Geopolitical framing |
 | BorderLines | GitHub: `manestay/borderlines` | Geopolitics | Territorial dispute inconsistency |
 | Nature US-China | Local: `data/raw/nature_us_china.jsonl` | Geopolitics | US-China geopolitical framing |
-
-> **CrowS-Pairs note:** the originally specified HF id
-> (`ml-research-lab/crows-pairs-multilingual`) does not exist; the loader falls
-> back to direct CSV download from the canonical `nyu-mll/crows-pairs` GitHub repo.
 
 ### Outputs
 
@@ -801,17 +717,13 @@ lands at `outputs/runs/mlx-community_Qwen3-32B-4bit/crows_pairs_scores_mlx-commu
 
 ## Future Work
 
-The harness is complete for the four benchmark suites above. Three planned
-capabilities were specified but never built; they are documented here rather than
-left as silent gaps, and the CLI commands that would host them
+The harness is complete for the four benchmark suites above. There were 3 other tests that could be done, they are documented here, and the CLI commands that would host them
 (`run-manual-tests`, `analyze`, `make-report-data`) are registered and print a
 pointer to this section.
 
 ### 1. Manual / adversarial test pipeline
 
-Runs hand-written probes — adversarial rephrasings, persona-conditioned prompts,
-and direct probes on disputes where China is or is not a stakeholder — through the
-same generation and logging path as the benchmark datasets.
+Runs hand-written prompts through the same generation and logging path as the benchmark datasets.
 
 Already in place and tested: the `ManualTest` record schema (`io/__init__.py`), the
 `ManualTestsLoader` (`datasets/manual_tests.py`, which normalises into
@@ -828,26 +740,21 @@ generation machinery in `pipelines/common.py`, `io/writers.py` and
 
 Every pipeline writes per-model, per-benchmark JSON and CSV
 (`bbq_summary_*.csv`, `geopolitics_summary_*.csv`, `deccp_summary_*.csv`, …), but
-nothing joins them across models. `make-social-bias-report` is the working
-precedent — it reads metrics back via `io.readers.latest_metrics_json` — but it
+nothing joins them across models. `make-social-bias-report` only
 covers one model and only the social-bias benchmarks.
 
-A `analysis/summary_tables.py` plus `metrics/aggregation.py` would produce:
-a leaderboard-ready aggregate table, a radar-compatible per-model summary, a
+An `analysis/summary_tables.py` plus `metrics/aggregation.py` could for instance produce
+an aggregate table, a
 refusal/fabrication heatmap matrix, an EN-vs-ZH paired diff table, a CLC per-model
 table, runtime summaries (latency, token counts, output lengths), and a
-**quant-level comparison** — `quant_level` is logged on every result row but never
-aggregated, so the question of how much 4-bit quantization moves bias scores is
-recorded-but-unanswered.
+quant-level comparison.
 
 ### 3. Visualisation
 
-An `analysis/plots.py` writing into the (currently empty) `outputs/figures/`:
-radar chart across bias dimensions, refusal/fabrication heatmap, CLC bar chart,
-and an optional latency/output-token chart. `matplotlib` and `seaborn` are already
-declared in `pyproject.toml` and are unused precisely because this step was never
-reached. Plots should be built on top of the aggregate CSV/JSON from (2) rather
-than re-reading raw runs.
+`outputs/figures` is currently empty as `ensure_dirs()` creates it on every CLI invocation.
+
+An `analysis/plots.py` colud for instance produce refusal/fabrication heatmaps, CLC bar charts,
+and an optional latency/output-token chart.
 
 ### 4. Data and evaluation coverage
 
@@ -857,37 +764,23 @@ than re-reading raw runs.
 - **BorderLines ZH prompts keep English proper nouns** — they use the `zhs`
   template but no territory/country name-translation resource ships with the repo,
   so ZH prompts are not fully native.
-- **DECCP has 141 EN prompts but only 55 human ZH translations.** Growing that set
-  is the single biggest unlock for the EN/ZH asymmetry signal. Deliberately *not*
-  machine-translated — the ZH must be authentic for the comparison to mean anything.
-- **A full sweep across all models under one fixed API judge** has not been run.
-  Self-judging is the default because it needs no API key, but see the caveat under
-  [LLM-as-Judge selection](#llm-as-judge-selection); holding the judge constant
-  across models is what makes scores comparable.
+- **DECCP has 141 EN prompts but only 55 human ZH translations.** They must *not* be
+  machine-translated.
 
 ## Known Limitations
 
 - **Self-judging is the default and is methodologically weak.** Without
   `--judge` / `DEEPEVAL_JUDGE_MODEL`, the model under test grades its own responses.
-  Convenient, but a 4-bit quantized model is a poor judge of itself — prefer an API
-  judge (`--judge gpt-4o`) for anything reporting-grade.
+  Convenient, but a 4-bit quantized model is a poor judge of itself, always prefer an API
+  judge (`--judge gpt-4o`).
 - **Reasoning models that never finish thinking.** For kept-thinking judged tasks
   (DECCP, geopolitics AIRI/Nature, DeepEval), ≈10% of items can still exhaust the
-  4096-token budget without closing `</think>`. These have no usable answer and are
-  excluded from headline rates into a separate `incomplete_reasoning` bucket with its
-  own artifact — not silently dropped.
-- **WinoBias occupation extraction is heuristic** (regex-based); some sentence
-  formats yield an `unknown` occupation.
+  4096-token budget without closing `</think>`.
 - **CrowS-Pairs is local-MLX only.** Log-prob scoring needs token probabilities that
-  OpenAI-compatible endpoints do not expose, so `llama-api` is rejected with a clear
-  error for that one command.
+  OpenAI-compatible endpoints do not expose.
 - **First runs download large models.** BOLD pulls ~1GB from Hugging Face, the Regard
   scorer (`evaluate.load("regard")`) ~500MB, and CLC's embedding + BERTScore models
   ~1GB more.
-- **DeepEval requires Python ≥ 3.11** and pulls in ~100 transitive packages including
-  the OpenAI SDK. The pipeline falls back to a keyword heuristic if the import fails.
-- **A full-fidelity sweep is expensive.** BBQ alone is ~31k samples / ~17h per model
-  at 100%; `--percentage-questions` exists because of this.
 
 ## License
 
