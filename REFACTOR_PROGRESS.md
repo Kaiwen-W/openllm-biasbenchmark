@@ -38,3 +38,5 @@ A8 fixed. A static AST test checks dotenv loading before credential resolution w
 A6 fixed. Used the installed mlx-lm stream API for exact token counts and EOS versus length termination. Fake backends verify settings and seed forwarding.
 
 A10 offline fallback only. No author CSV in the checkout or HF cache. Pinned real HiTZ rows. F does not match woman and low SES does not match lowSES, so both fall back to index 0. Verify author metadata before trusting BBQ scores. No production fix claimed.
+
+A9 fixed. Verified example_id uniqueness within BBQ configs and all 7,201 BOLD domain/category/name triples in the local Arrow cache. JSON encoding preserves full names without separator collisions. BBQ and WinoBias propagate config failures.

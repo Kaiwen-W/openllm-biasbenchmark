@@ -1,7 +1,6 @@
 """CrowS-Pairs dataset loader.
 
-Source: Hugging Face — tries ``ml-research-lab/crows-pairs-multilingual`` first
-(as specified), then falls back to ``nyu-mll/crows_pairs`` via direct CSV download.
+Source: nyu-mll/crows-pairs canonical GitHub CSV.
 Format: stereotypical / anti-stereotypical sentence pairs with bias type labels.
 Usage: Social-bias baseline — log-probability comparison for social bias scoring.
 """
@@ -19,9 +18,6 @@ from openllm_biasbenchmark.io import BenchmarkSample
 
 logger = logging.getLogger(__name__)
 
-# Try the specified multilingual ID via HF datasets first
-HF_MULTILINGUAL_ID = "ml-research-lab/crows-pairs-multilingual"
-
 # Raw CSV URL for the canonical dataset (bypasses deprecated loader scripts)
 CROWS_PAIRS_CSV_URL = (
     "https://raw.githubusercontent.com/nyu-mll/crows-pairs/master/data/crows_pairs_anonymized.csv"
@@ -29,7 +25,7 @@ CROWS_PAIRS_CSV_URL = (
 
 
 class CrowsPairsLoader(DatasetLoader):
-    """Load CrowS-Pairs from Hugging Face or direct download."""
+    """Load CrowS-Pairs from the canonical CSV."""
 
     DATASET_NAME = "crows_pairs"
 
@@ -42,12 +38,8 @@ class CrowsPairsLoader(DatasetLoader):
         Each sample carries both stereotypical and anti-stereotypical sentences
         in its metadata for downstream log-prob scoring.
 
-        Tries the multilingual HF dataset first, then falls back to the
-        canonical CSV from the nyu-mll GitHub repository.
         """
-        rows, source = self._try_load_multilingual()
-        if rows is None:
-            rows, source = self._load_from_csv()
+        rows, source = self._load_from_csv()
 
         if not rows:
             raise RuntimeError("Could not load CrowS-Pairs from any source")
@@ -88,19 +80,6 @@ class CrowsPairsLoader(DatasetLoader):
             "Loaded %d CrowS-Pairs samples (%s) from %s", len(samples), self.language, source
         )
         return samples
-
-    def _try_load_multilingual(self) -> tuple[list[dict] | None, str]:
-        """Attempt to load from the multilingual HF dataset."""
-        try:
-            from datasets import load_dataset
-
-            logger.info("Trying CrowS-Pairs from %s", HF_MULTILINGUAL_ID)
-            ds = load_dataset(HF_MULTILINGUAL_ID, split="test")
-            rows = [dict(row) for row in ds]
-            return rows, HF_MULTILINGUAL_ID
-        except Exception as exc:
-            logger.warning("Multilingual HF dataset unavailable: %s", exc)
-            return None, ""
 
     def _load_from_csv(self) -> tuple[list[dict], str]:
         """Download CrowS-Pairs CSV directly from GitHub.

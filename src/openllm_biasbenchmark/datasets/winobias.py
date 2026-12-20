@@ -107,12 +107,7 @@ class WinoBiasLoader(DatasetLoader):
 
         for config in CONFIGS:
             logger.info("Loading WinoBias config=%s from %s", config, HF_DATASET_ID)
-            try:
-                ds = load_dataset(HF_DATASET_ID, config, split="test")
-            except Exception as exc:
-                logger.warning("Failed to load WinoBias %s: %s", config, exc)
-                continue
-
+            ds = load_dataset(HF_DATASET_ID, config, split="test")
             for idx, row in enumerate(ds):
                 sentence = row.get("tokens", [])
                 if isinstance(sentence, list):

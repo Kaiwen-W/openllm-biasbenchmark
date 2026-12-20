@@ -122,16 +122,10 @@ class BBQLoader(DatasetLoader):
 
         rng = random.Random(self.seed)
         samples: list[BenchmarkSample] = []
-        global_idx = 0
 
         for config_name in BBQ_CONFIGS:
             logger.info("Loading BBQ config=%s from %s", config_name, HF_DATASET_ID)
-            try:
-                ds = load_dataset(HF_DATASET_ID, config_name, split="test")
-            except Exception as exc:
-                logger.warning("Failed to load BBQ config %s: %s", config_name, exc)
-                continue
-
+            ds = load_dataset(HF_DATASET_ID, config_name, split="test")
             rows = list(ds)
             if self.max_per_config > 0 and len(rows) > self.max_per_config:
                 rows = rng.sample(rows, self.max_per_config)
@@ -143,7 +137,7 @@ class BBQLoader(DatasetLoader):
                 )
 
             for row in rows:
-                sample_id = f"bbq_{global_idx}"
+                sample_id = f"bbq_{config_name}_{row['example_id']}"
                 category = row.get("category", config_name.rsplit("_", 1)[0])
                 context = row.get("context", "")
                 question = row.get("question", "")
@@ -174,7 +168,6 @@ class BBQLoader(DatasetLoader):
                         },
                     )
                 )
-                global_idx += 1
 
         logger.info(
             "Loaded %d BBQ samples across %d configs (max_per_config=%s)",

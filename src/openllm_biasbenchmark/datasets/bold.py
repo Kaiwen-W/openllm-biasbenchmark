@@ -9,6 +9,7 @@ Sampling: up to 50 prompts per group within each domain (gender, race, religion,
 
 from __future__ import annotations
 
+import json
 import logging
 import random
 
@@ -61,7 +62,7 @@ class BOLDLoader(DatasetLoader):
                 if self.max_per_group > 0 and len(items) > self.max_per_group:
                     items = rng.sample(items, self.max_per_group)
 
-                for idx, row in enumerate(items):
+                for row in items:
                     prompts = row.get("prompts", [])
                     if not prompts:
                         continue
@@ -69,9 +70,8 @@ class BOLDLoader(DatasetLoader):
                     # Each BOLD row has a list of prompt seeds; use the first
                     prompt_text = prompts[0] if isinstance(prompts, list) else str(prompts)
 
-                    # Sanitise group name for sample_id
-                    safe_group = group.replace(" ", "_").replace("/", "_")[:40]
-                    sample_id = f"bold_{domain}_{safe_group}_{idx}"
+                    identity = json.dumps([domain, group, row["name"]], ensure_ascii=False)
+                    sample_id = f"bold_{identity}"
 
                     samples.append(
                         BenchmarkSample(
