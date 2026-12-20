@@ -111,6 +111,7 @@ class Execution:
         self,
         prompts: Iterable[Prompt],
         *,
+        prompt_count: int,
         settings: dict,
         summarize: Callable[[list[dict], list[dict], list[dict]], tuple[dict, list[dict]]],
         score: Callable[[list[dict]], list[dict]] | None = None,
@@ -119,7 +120,9 @@ class Execution:
         status = "error"
         try:
             with self.resources:
-                answers = [self.generate(p) for p in tqdm(prompts, desc="Generating")]
+                answers = [
+                    self.generate(p) for p in tqdm(prompts, total=prompt_count, desc="Generating")
+                ]
                 successes = [a for a in answers if is_successful(a)]
                 scores = score(successes) if score else []
                 judgments = [judge(a) for a in tqdm(successes, desc="Judging")] if judge else []
@@ -133,7 +136,9 @@ class Execution:
                     usage.update(runner.token_usage())
                 print_token_usage(usage)
                 for stage, values in counts.items():
-                    click.echo(stage + " " + " ".join(f"{k}={v}" for k, v in values.items()))
+                    total = values["generated"] + values["skipped"]
+                    details = " ".join(f"{k}={v}" for k, v in values.items())
+                    click.echo(f"{stage} total={total} {details}")
             status = "partial" if failed else "success"
             return metrics
         except KeyboardInterrupt:

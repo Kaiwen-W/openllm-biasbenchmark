@@ -123,3 +123,8 @@ Real inference and Linux remain unverified. No committed output or notes changed
 Please confirm the layout before the next migration. Also confirm gemma and
 deepseek thinking support when convenient. A10 remains on the documented
 offline fallback pending author metadata.
+
+Checkpoint B feedback — the owner confirmed resume worked and reported a missing
+generation total. The progress bar now counts nonempty EN and ZH prompts, and
+the console summary shows the total alongside generated and skipped counts.
+Verified first and cached runs with three samples and four prompts.

@@ -157,3 +157,13 @@ def test_thinking_is_stripped_before_classification(run, runner):
     for call in runner.generate.call_args_list[4:]:
         assert "private" not in call.args[0]
         assert "final" in call.args[0]
+
+
+def test_generation_total_counts_languages_and_includes_skips(run, runner):
+    runner.generate.side_effect = lambda *a, **kw: outcome()
+    for generated, skipped in [(4, 0), (0, 4)]:
+        result = CliRunner().invoke(cli, ["run-deccp", "--models", "llama", "--no-judge"])
+        assert result.exit_code == 0, result.output
+        assert "0/4" in result.output and "4/4" in result.output
+        assert f"generations total=4 generated={generated} skipped={skipped}" in result.output
+    assert runner.generate.call_count == 4

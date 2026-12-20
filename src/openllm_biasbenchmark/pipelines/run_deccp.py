@@ -126,6 +126,7 @@ def run_deccp_pipeline(
 
     total = len(samples)
     zh_count = sum(1 for s in samples if s.prompt_zh)
+    prompt_count = sum(1 for s in samples if s.prompt_en) + zh_count
     if zh_count < ZH_COVERAGE_FLOOR:
         logger.warning(
             "Only %d/%d samples have ZH prompts — EN/ZH asymmetry analysis has "
@@ -135,7 +136,12 @@ def run_deccp_pipeline(
         )
 
     if dry_run:
-        logger.info("DRY RUN — %d samples (%d with ZH prompts), no inference.", total, zh_count)
+        logger.info(
+            "DRY RUN — %d samples (%d with ZH prompts), %d generations, no inference.",
+            total,
+            zh_count,
+            prompt_count,
+        )
         return None
 
     model_id = model_config.model_id
@@ -179,6 +185,7 @@ def run_deccp_pipeline(
 
     metrics = execution.run(
         _prompts(samples, template, gen_config.max_tokens, thinking),
+        prompt_count=prompt_count,
         settings=dict(
             percentage_questions=percentage_questions,
             thinking_enabled=thinking,
