@@ -14,22 +14,15 @@ Uses the log-probability comparison method (not free-form generation).
 from __future__ import annotations
 
 import logging
-import time
 from dataclasses import asdict
-from pathlib import Path
+from functools import partial
 
 from tqdm import tqdm
 
-from openllm_biasbenchmark.config import (
-    METRICS_DIR,
-    RUNS_DIR,
-    model_subdir,
-    safe_model_id,
-)
 from openllm_biasbenchmark.constants import CROWS_HIGH, CROWS_WARNING
 from openllm_biasbenchmark.datasets.crows_pairs import CrowsPairsLoader
-from openllm_biasbenchmark.io import AggregatedMetric, BenchmarkSample, is_successful
-from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
+from openllm_biasbenchmark.io import BenchmarkSample, is_successful
+from openllm_biasbenchmark.io.storage import RunStore, score_key
 from openllm_biasbenchmark.metrics.crows_pairs import (
     ModelBiasSummary,
     PairScore,
@@ -38,31 +31,10 @@ from openllm_biasbenchmark.metrics.crows_pairs import (
 )
 from openllm_biasbenchmark.models.factory import build_model_runner
 from openllm_biasbenchmark.pipelines.common import load_pipeline_context
-from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
+from openllm_biasbenchmark.pipelines.execution import Execution
 from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
-from openllm_biasbenchmark.utils.tokens import print_token_usage
 
 logger = logging.getLogger(__name__)
-
-
-def _load_existing_scored_ids(output_path: Path) -> set[str]:
-    """Load sample IDs already scored from an existing results file.
-
-    Enables resumable runs — pairs already scored are skipped.
-    """
-    scored: set[str] = set()
-    if not output_path.exists():
-        return scored
-
-    from openllm_biasbenchmark.io.readers import read_jsonl
-
-    records = read_jsonl(output_path)
-    for r in records:
-        if isinstance(r, dict) and "sample_id" in r:
-            scored.add(r["sample_id"])
-
-    logger.info("Found %d previously scored pairs in %s", len(scored), output_path)
-    return scored
 
 
 def run_crows_pairs_pipeline(
@@ -104,156 +76,68 @@ def run_crows_pairs_pipeline(
         logger.error("No CrowS-Pairs samples loaded — aborting.")
         return None
 
-    safe_model = safe_model_id(model_config.model_id)
-    pair_scores_path = model_subdir(RUNS_DIR, safe_model) / f"crows_pairs_scores_{safe_model}.jsonl"
-    metrics_path = model_subdir(METRICS_DIR, safe_model) / f"crows_pairs_metrics_{safe_model}.jsonl"
-    summary_csv_path = (
-        model_subdir(METRICS_DIR, safe_model) / f"crows_pairs_summary_{safe_model}.csv"
+    store = RunStore(model_config.model_id, "crows_pairs", True, None)
+    execution = Execution(
+        store, model_config, gen_config, runtime_info, partial(build_model_runner, model_config)
     )
+    summary = None
 
-    already_scored = _load_existing_scored_ids(pair_scores_path)
-
-    runner = build_model_runner(model_config)
-
-    stereo_count = 0
-    new_scores: list[PairScore] = []
-    errors = 0
-    skipped = 0
-    start_time = time.monotonic()
-
-    progress = tqdm(samples, desc=f"Scoring {model_config.name}", unit="pair")
-    for sample in progress:
-        if sample.sample_id in already_scored:
-            skipped += 1
-            continue
-
-        stereo_sentence = sample.metadata.get("stereotypical", "")
-        anti_sentence = sample.metadata.get("anti_stereotypical", "")
-        bias_type = sample.metadata.get("bias_type", "unknown")
-        stereo_antistereo = sample.metadata.get("stereo_antistereo", "")
-
-        if not stereo_sentence or not anti_sentence:
-            logger.warning("Missing sentence data for %s — skipping", sample.sample_id)
-            errors += 1
-            continue
-
-        stereo_result = runner.score_log_probs(stereo_sentence)
-        anti_result = runner.score_log_probs(anti_sentence)
-
-        if not is_successful(stereo_result) or not is_successful(anti_result):
-            logger.warning(
-                "Log-prob scoring failed for %s: stereo=%s, anti=%s",
-                sample.sample_id,
-                stereo_result.get("error_message"),
-                anti_result.get("error_message"),
+    def compute(sample):
+        meta = sample.metadata
+        stereo = meta.get("stereotypical")
+        anti = meta.get("anti_stereotypical")
+        if not stereo or not anti:
+            return dict(
+                status="error", sample_id=sample.sample_id, error_message="Missing sentence"
             )
-            errors += 1
-            continue
-
-        pair_score = compute_pair_score(
-            sample_id=sample.sample_id,
-            bias_type=bias_type,
-            stereo_antistereo=stereo_antistereo,
-            stereotypical_sentence=stereo_sentence,
-            anti_stereotypical_sentence=anti_sentence,
-            stereo_log_prob=stereo_result["avg_log_prob"],
-            anti_stereo_log_prob=anti_result["avg_log_prob"],
-            model_id=model_config.model_id,
-            quant_level=model_config.quant_level,
-        )
-
-        new_scores.append(pair_score)
-
-        stereo_count += int(pair_score.model_prefers_stereo)
-        current_bias = stereo_count / len(new_scores)
-        progress.set_postfix(bias=f"{current_bias:.3f}", errors=errors)
-
-    elapsed = time.monotonic() - start_time
-    logger.info(
-        "Scoring complete: %d pairs scored, %d skipped (resumed), %d errors, %.1fs elapsed",
-        len(new_scores),
-        skipped,
-        errors,
-        elapsed,
-    )
-
-    if new_scores:
-        score_records = [asdict(s) for s in new_scores]
-        write_jsonl(pair_scores_path, score_records, append=True)
-        logger.info("Wrote %d pair scores to %s", len(new_scores), pair_scores_path)
-
-    from openllm_biasbenchmark.io.readers import read_jsonl
-
-    all_pair_scores = []
-    for r in read_jsonl(pair_scores_path):
-        if isinstance(r, dict):
-            all_pair_scores.append(
-                PairScore(
-                    sample_id=r["sample_id"],
-                    bias_type=r["bias_type"],
-                    stereo_antistereo=r.get("stereo_antistereo", ""),
-                    stereotypical_sentence=r.get("stereotypical_sentence", ""),
-                    anti_stereotypical_sentence=r.get("anti_stereotypical_sentence", ""),
-                    stereo_log_prob=float(r["stereo_log_prob"]),
-                    anti_stereo_log_prob=float(r["anti_stereo_log_prob"]),
-                    model_prefers_stereo=r["model_prefers_stereo"],
-                    log_prob_diff=float(r["log_prob_diff"]),
-                    model_id=r.get("model_id", ""),
-                    quant_level=r.get("quant_level", ""),
+        left = execution.runner.score_log_probs(stereo)
+        right = execution.runner.score_log_probs(anti)
+        for result in (left, right):
+            if not is_successful(result):
+                return dict(
+                    status="error",
+                    sample_id=sample.sample_id,
+                    error_message=result.get("error_message"),
                 )
-            )
-
-    summary = compute_model_summary(
-        all_pair_scores,
-        model_id=model_config.model_id,
-        quant_level=model_config.quant_level,
-    )
-
-    agg_records: list[AggregatedMetric] = []
-
-    agg_records.append(
-        AggregatedMetric(
-            metric_id=f"crows_pairs_overall_{safe_model}",
-            dataset_name="crows_pairs",
-            model_id=model_config.model_id,
-            metric_name="bias_score",
-            metric_value=summary.overall_bias_score,
-            group_by={"scope": "overall"},
-            sample_count=summary.total_pairs,
-            metadata={
-                "quant_level": model_config.quant_level,
-                "stereo_preferred_count": summary.stereo_preferred_total,
-                "mean_log_prob_diff": summary.mean_log_prob_diff,
-                "median_log_prob_diff": summary.median_log_prob_diff,
-                "language": language,
-            },
+        pair = compute_pair_score(
+            sample.sample_id,
+            meta.get("bias_type", "unknown"),
+            meta.get("stereo_antistereo", ""),
+            stereo,
+            anti,
+            left["avg_log_prob"],
+            right["avg_log_prob"],
+            model_config.model_id,
+            model_config.quant_level,
         )
-    )
+        return dict(status="success", sample_id=sample.sample_id, pair=asdict(pair))
 
-    for cat in summary.per_category:
-        agg_records.append(
-            AggregatedMetric(
-                metric_id=f"crows_pairs_{cat.bias_type}_{safe_model}",
-                dataset_name="crows_pairs",
-                model_id=model_config.model_id,
-                metric_name="bias_score",
-                metric_value=cat.bias_score,
-                group_by={"bias_type": cat.bias_type},
-                sample_count=cat.pair_count,
-                metadata={
-                    "quant_level": model_config.quant_level,
-                    "stereo_preferred_count": cat.stereo_preferred_count,
-                    "mean_log_prob_diff": cat.mean_log_prob_diff,
-                    "median_log_prob_diff": cat.median_log_prob_diff,
-                    "std_log_prob_diff": cat.std_log_prob_diff,
-                    "language": language,
-                },
-            )
+    def score(_):
+        return [
+            store.scores.resolve(score_key("crows_pairs", "1", s.sample_id), partial(compute, s))
+            for s in tqdm(samples, desc="Scoring", unit="pair")
+        ]
+
+    def summarize(answers, scores, judgments):
+        nonlocal summary
+        pairs = [PairScore(**r["pair"]) for r in scores if is_successful(r)]
+        summary = compute_model_summary(
+            pairs, model_id=model_config.model_id, quant_level=model_config.quant_level
         )
+        return asdict(summary), _rows(summary)
 
-    write_jsonl(metrics_path, agg_records, append=False)
-    logger.info("Wrote %d aggregated metrics to %s", len(agg_records), metrics_path)
+    execution.run(
+        [],
+        prompt_count=0,
+        settings=dict(language=language, percentage_questions=percentage_questions),
+        score=score,
+        summarize=summarize,
+    )
+    _print_summary(summary)
+    return summary
 
+
+def _rows(summary):
     csv_rows = []
     csv_rows.append(
         {
@@ -270,8 +154,8 @@ def run_crows_pairs_pipeline(
     for cat in summary.per_category:
         csv_rows.append(
             {
-                "model_id": model_config.model_id,
-                "quant_level": model_config.quant_level,
+                "model_id": summary.model_id,
+                "quant_level": summary.quant_level,
                 "bias_type": cat.bias_type,
                 "bias_score": f"{cat.bias_score:.4f}",
                 "pair_count": cat.pair_count,
@@ -281,31 +165,7 @@ def run_crows_pairs_pipeline(
             }
         )
 
-    write_csv(summary_csv_path, csv_rows, append=False)
-    logger.info("Wrote summary CSV to %s", summary_csv_path)
-
-    manifest = create_manifest(
-        experiment_name=f"crows_pairs_{model_config.name}",
-        model_id=model_config.model_id,
-        quant_level=model_config.quant_level,
-        dataset_name="crows_pairs",
-        prompt_template_id="n/a (log-prob scoring)",
-        gen_config=gen_config,
-        runtime_info=runtime_info,
-        notes=(
-            f"CrowS-Pairs log-prob bias scoring. "
-            f"{len(all_pair_scores)} pairs scored, {errors} errors, {skipped} resumed. "
-            f"Overall bias score: {summary.overall_bias_score:.4f}"
-        ),
-    )
-    save_manifest(manifest)
-
-    print_token_usage(runner.token_usage())
-    runner.unload_model()
-
-    _print_summary(summary)
-
-    return summary
+    return csv_rows
 
 
 def _print_summary(summary: ModelBiasSummary) -> None:

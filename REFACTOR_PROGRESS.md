@@ -142,3 +142,5 @@ DeepEval verdict keys include BiasMetric and its installed package version. Fail
 WinoBias now resumes each selected answer, reports successful resolutions by config and occupation type, and feeds the combined report.
 
 BOLD caches regard results by answer run ID and scorer version. The classifier loads only on a score miss. Scoring exceptions abort before writing a fallback.
+
+CrowS now resumes completed pair scores and reports just the requested selection. Replaced whole-file tests with interrupted, resumed and smaller-subset checks.

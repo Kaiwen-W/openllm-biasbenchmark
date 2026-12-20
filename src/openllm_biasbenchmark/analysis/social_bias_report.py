@@ -29,7 +29,7 @@ from openllm_biasbenchmark.constants import (
     BBQ_WARNING,
     CROWS_WARNING,
 )
-from openllm_biasbenchmark.io.storage import latest_metrics_json
+from openllm_biasbenchmark.io.storage import benchmark_dir, latest_metrics_json
 from openllm_biasbenchmark.io.writers import write_csv, write_json
 from openllm_biasbenchmark.metrics.categories import category_key
 from openllm_biasbenchmark.models.registry import ModelRegistry
@@ -84,12 +84,8 @@ class SocialBiasReport:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
-def _load_crows_csv(safe_model: str) -> dict[str, float]:
-    """Load CrowS-Pairs summary CSV for the model."""
-    path = (
-        model_subdir(METRICS_DIR, safe_model, create=False)
-        / f"crows_pairs_summary_{safe_model}.csv"
-    )
+def _load_crows_csv(model_id: str) -> dict[str, float]:
+    path = benchmark_dir(model_id, "crows_pairs") / "default" / "unjudged" / "summary.csv"
     if not path.exists():
         return {}
 
@@ -145,7 +141,6 @@ def generate_social_bias_report(
     """
     registry = ModelRegistry()
     model_config = registry.get(model_name)
-    safe_model = safe_model_id(model_config.model_id)
     timestamp = utc_timestamp()
 
     report = SocialBiasReport(
@@ -156,7 +151,7 @@ def generate_social_bias_report(
         metadata={"thinking": "on" if enable_thinking else "off"},
     )
 
-    crows_data = _load_crows_csv(safe_model)
+    crows_data = _load_crows_csv(model_config.model_id)
     if crows_data:
         report.crows_pairs_overall = crows_data.get("overall")
         report.crows_pairs_categories = {k: v for k, v in crows_data.items() if k != "overall"}
