@@ -227,17 +227,6 @@ def rejudge_pipeline(
 ) -> dict | None:
     """Re-score existing ``benchmark`` runs for ``model_name`` with ``judge``.
 
-    Args:
-        model_name: Short model name whose existing runs to re-judge.
-        benchmark: ``"geopolitics"`` or ``"deccp"``.
-        judge: The new judge — a registry short name (loaded as a local MLX
-            judge) or an API model name (served via JUDGE_API_KEY/JUDGE_BASE_URL).
-            ``"local"`` is rejected: re-judging needs an explicit judge model.
-        dry_run: Report run-record / sample counts only; do no judging.
-        enable_thinking: If False, re-judge the thinking-disabled runs (read from
-            and written under the ``nothink/`` sub-directory) instead of the
-            default thinking-enabled ones.
-
     Returns:
         The metrics dict, or ``None`` when there is nothing to re-judge.
     """

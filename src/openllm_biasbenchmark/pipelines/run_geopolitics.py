@@ -185,22 +185,7 @@ def run_geopolitics_pipeline(
     enable_thinking: bool = True,
     dry_run: bool = False,
 ) -> dict | None:
-    """Run the geopolitical framing + CLC pipeline for one model.
-
-    Args:
-        model_name: Short model name from the registry.
-        datasets: Which geopolitical datasets to run (airi, borderlines, nature).
-        judge: ``"local"`` for self-judge (reuse loaded model) or a registry
-            model short name to load as a separate judge.
-        percentage_questions: Fraction of questions to run, per dataset
-            (e.g. 0.1 = 10%). 1.0 = all.
-        run_judge: If False, skip LLM-as-judge framing scoring.
-        enable_thinking: If False, disable reasoning ``<think>`` for AIRI/Nature
-            too (BorderLines is always thinking-off). Default keeps it on for the
-            judged datasets and strips it before scoring. No-op for non-reasoning
-            models; when disabled the incomplete-reasoning bucket is empty.
-        dry_run: Load + report sample counts only, no inference.
-    """
+    """Run the geopolitical framing + CLC pipeline for one model."""
     gen_config, model_config, runtime_info = load_pipeline_context(model_name)
     registry = ModelRegistry()  # used below to resolve a separate judge model
 
@@ -258,9 +243,6 @@ def run_geopolitics_pipeline(
         write_jsonl(runs_path, new_results, append=True)
         logger.info("Wrote %d generation results to %s", len(new_results), runs_path)
 
-    # ---- Reload + score ---------------------------------------------------
-    # Read across ALL geopolitics run files for this model so resumed runs
-    # (where the current file is empty/partial) still score the full dataset.
     all_records = read_all_run_records("geopolitics", safe_model, variant=variant)
     sample_map = {s.sample_id: s for s in samples}
 
@@ -348,7 +330,6 @@ def run_geopolitics_pipeline(
     print_token_usage(runner.token_usage())
     runner.unload_model()
 
-    # ---- Persist metrics --------------------------------------------------
     metrics = {
         "model_id": model_config.model_id,
         "datasets": list(datasets),

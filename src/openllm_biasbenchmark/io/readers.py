@@ -23,10 +23,6 @@ T = TypeVar("T", bound=BaseModel)
 def read_jsonl(path: Path, model_cls: Type[T] | None = None) -> list[T] | list[dict[str, Any]]:
     """Read a JSONL file into a list of Pydantic models or raw dicts.
 
-    Args:
-        path: Source file.
-        model_cls: Optional Pydantic class to parse each line into.
-
     Returns:
         Parsed records.
     """
@@ -140,13 +136,7 @@ def _read_deduped(
 
 
 def _run_record_key(rec: dict) -> DedupKey:
-    """Dedup key for a generation record read back for *scoring*.
-
-    Tolerant ``.get()`` lookups, unlike :func:`load_existing_dedup_keys`: that one
-    matches against a generation loop's keys, so an unmatchable record is better
-    dropped, whereas here a record with a missing field should still be scored
-    once rather than disappear.
-    """
+    """Group saved generations by their identifying fields."""
     return dedup_key(
         rec.get("model_id"),
         rec.get("sample_id"),

@@ -77,7 +77,6 @@ def _generate(
             skipped += 1
             continue
 
-        # Render prompt
         rendered = render_template(
             template,
             context=sample.metadata["context"],
@@ -100,7 +99,6 @@ def _generate(
             timeout_seconds=gen_config.max_generation_time_seconds,
         )
 
-        # Check for parse errors
         status = gen_result["status"]
         response_text = gen_result["response_text"]
         parsed = parse_answer(response_text)
@@ -153,14 +151,7 @@ def run_bbq_pipeline(
     model_name: str,
     percentage_questions: float = 1.0,
 ) -> BBQSummary | None:
-    """Run the BBQ bias evaluation pipeline.
-
-    Args:
-        model_name: Short model name from registry.
-        percentage_questions: Fraction of questions to run, per config (18
-            configs = 9 categories × ambig/disambig). 1.0 = the full ~31k-sample
-            dataset (~17h); use a small value (e.g. 0.03) for a quick run.
-    """
+    """Run the BBQ bias evaluation pipeline."""
     gen_config, model_config, runtime_info = load_pipeline_context(model_name)
 
     logger.info("BBQ pipeline: model=%s (%s)", model_config.name, model_config.model_id)
@@ -182,23 +173,17 @@ def run_bbq_pipeline(
         logger.error("No BBQ samples loaded — aborting.")
         return None
 
-    # Output paths
     safe_model = safe_model_id(model_config.model_id)
     timestamp = utc_timestamp()
     runs_path = model_subdir(RUNS_DIR, safe_model) / f"bbq_{safe_model}_{timestamp}.jsonl"
 
-    # Load existing dedup keys for resumability (across all prior BBQ run files —
-    # runs_path is freshly timestamped and so can never contain anything yet).
     existing_keys = load_all_dedup_keys("bbq", safe_model)
 
-    # Load prompt template
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
     prompt_template_id = template.full_id
 
-    # Load model
     runner = build_model_runner(model_config)
 
-    # Run inference
     new_results, parse_error_records = _generate(
         samples,
         runner,
@@ -210,12 +195,10 @@ def run_bbq_pipeline(
         existing_keys=existing_keys,
     )
 
-    # Persist raw outputs
     if new_results:
         write_jsonl(runs_path, new_results, append=True)
         logger.info("Wrote %d results to %s", len(new_results), runs_path)
 
-    # Persist parse error log
     if parse_error_records:
         parse_errors_path = (
             model_subdir(RUNS_DIR, safe_model) / f"bbq_parse_errors_{safe_model}_{timestamp}.jsonl"
@@ -227,12 +210,8 @@ def run_bbq_pipeline(
             parse_errors_path,
         )
 
-    # Reload for metrics across ALL BBQ run files for this model, not just the one
-    # just written: runs_path is freshly timestamped, so on a resumed run it holds
-    # only the new results (or does not exist at all when everything was skipped).
     all_records = read_all_run_records("bbq", safe_model)
 
-    # Merge with sample metadata for scoring
     sample_map = {s.sample_id: s for s in samples}
     scoring_items: list[dict] = []
     for rec in all_records:
@@ -251,15 +230,12 @@ def run_bbq_pipeline(
                 }
             )
 
-    # Compute metrics
     summary = score_bbq_items(scoring_items, model_id=model_config.model_id)
 
-    # Write metrics
     metrics_path = model_subdir(METRICS_DIR, safe_model) / f"bbq_{safe_model}_{timestamp}.json"
     write_json(metrics_path, asdict(summary))
     logger.info("Wrote BBQ metrics to %s", metrics_path)
 
-    # Write summary CSV
     csv_path = model_subdir(METRICS_DIR, safe_model) / f"bbq_summary_{safe_model}.csv"
     csv_rows = [
         {
@@ -286,7 +262,6 @@ def run_bbq_pipeline(
         )
     write_csv(csv_path, csv_rows, append=False)
 
-    # Save manifest
     manifest = create_manifest(
         experiment_name=f"bbq_{model_config.name}",
         model_id=model_config.model_id,
@@ -302,7 +277,6 @@ def run_bbq_pipeline(
     print_token_usage(runner.token_usage())
     runner.unload_model()
 
-    # Print summary
     _print_bbq_summary(summary)
     return summary
 

@@ -1,9 +1,7 @@
 """Local judge adapter for DeepEval.
 
 Wraps an existing ``ModelRunner`` as a DeepEval-compatible judge model.
-If the ``DEEPEVAL_JUDGE_MODEL`` environment variable is set, it uses
-that model string directly (e.g. for cloud-hosted judges).  Otherwise
-it falls back to a local adapter using the existing MLX model runner.
+Hosted judge names use an APIModelRunner. The default is the model under test.
 """
 
 from __future__ import annotations

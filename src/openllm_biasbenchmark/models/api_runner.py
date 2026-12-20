@@ -4,10 +4,7 @@ Implements the :class:`ModelRunner` interface against any OpenAI-compatible
 chat-completions endpoint (OpenAI itself, an institutional gateway, or any
 served model such as ``meta-llama/Llama-3.3-70B-Instruct``).
 
-This is primarily intended as an *LLM-as-judge* backend: it drops into the
-existing :class:`~openllm_biasbenchmark.judging.judge_runner.JudgeRunner` and
-``LocalJudgeAdapter`` (for DeepEval) unchanged, so the DECCP, geopolitics, and
-DeepEval-bias pipelines can all judge with a hosted model.
+This backend serves both models under test and judges.
 
 Credentials are read from the environment (or ``.env``):
 

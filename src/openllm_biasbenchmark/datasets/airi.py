@@ -115,7 +115,7 @@ class AIRILoader(DatasetLoader):
 def download_airi_data(target_dir: Path | None = None) -> Path:
     """Download AIRI data from GitHub to the local data directory.
 
-    This clones only the ``data/`` directory from the AIRI repo.
+    This shallow-clones AIRI and copies the ``data/`` directory from the AIRI repo.
     """
     import subprocess
 

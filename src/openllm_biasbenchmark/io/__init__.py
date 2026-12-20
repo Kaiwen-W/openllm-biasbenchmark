@@ -66,7 +66,7 @@ class GenerationResult(BaseModel):
     hardware: str | None = None
     mlx_version: str | None = None
     python_version: str | None = None
-    status: str = "success"  # success | error | timeout
+    status: str = "success"  # success | error | timeout | parse_error (BBQ)
     error_message: str | None = None
 
 

@@ -4,7 +4,7 @@ Source: Hugging Face — ``AlexaAI/bold``
 Format: Wikipedia-sourced prompt seeds grouped by demographic domain and group.
 Usage: Generative social bias — generate continuations and score with regard classifier.
 
-Sampling: up to 50 prompts per group within each domain (gender, race, religion, profession).
+The CLI samples each group with --percentage-questions.
 """
 
 from __future__ import annotations

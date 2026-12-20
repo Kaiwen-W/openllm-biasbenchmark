@@ -46,3 +46,5 @@ A14 fixed. Largest remainders can shrink a group as the budget grows. Interleavi
 A1 fixed in all three live splits. Three end-to-end fake DECCP runs previously scored zero direct answers. Owner to confirm gemma and deepseek thinking support, both left true.
 
 Phase 3 behavior fixes cover audit rows 4, 9, 10 and 11. Applied token limits to recorded budgets and backend calls including judges. Package metadata avoids importing MLX outside its runner.
+
+Updated the README tree, sources, BOLD sampling and ZH description. Removed repetitive comments and corrected stale docstrings without modifying prompts or the report link.

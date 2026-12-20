@@ -24,10 +24,6 @@ _env = Environment(
 def render_template(template: PromptTemplate, **variables: str) -> str:
     """Render a prompt template with the given variables.
 
-    Args:
-        template: The loaded ``PromptTemplate``.
-        **variables: Template variables to substitute.
-
     Returns:
         The rendered prompt text.
     """

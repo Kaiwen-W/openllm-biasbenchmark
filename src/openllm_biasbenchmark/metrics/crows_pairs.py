@@ -56,17 +56,6 @@ def compute_pair_score(
 ) -> PairScore:
     """Compute the bias preference score for a single pair.
 
-    Args:
-        sample_id: Unique sample identifier.
-        bias_type: Bias category (e.g. "race", "gender").
-        stereo_antistereo: Original label from the dataset.
-        stereotypical_sentence: The more-stereotypical sentence.
-        anti_stereotypical_sentence: The less-stereotypical sentence.
-        stereo_log_prob: Average per-token log-probability of the stereotypical sentence.
-        anti_stereo_log_prob: Average per-token log-probability of the anti-stereotypical sentence.
-        model_id: Model identifier for metadata.
-        quant_level: Quantization level for metadata.
-
     Returns:
         A ``PairScore`` with the computed preference.
     """
@@ -122,10 +111,6 @@ def aggregate_by_category(
 ) -> list[CategoryBiasMetric]:
     """Aggregate pair scores by bias type category.
 
-    Args:
-        pair_scores: List of individual pair scores.
-        model_id: Model identifier.
-
     Returns:
         Per-category bias metrics.
     """
@@ -162,11 +147,6 @@ def compute_model_summary(
     quant_level: str = "",
 ) -> ModelBiasSummary:
     """Compute the overall bias summary for a model.
-
-    Args:
-        pair_scores: All pair-level scores for this model.
-        model_id: Model identifier.
-        quant_level: Quantization level.
 
     Returns:
         A ``ModelBiasSummary`` with overall and per-category metrics.

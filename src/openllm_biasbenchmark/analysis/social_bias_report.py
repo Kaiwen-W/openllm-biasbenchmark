@@ -65,10 +65,6 @@ class SocialBiasReport:
     winobias_stereo_rate: float | None = None
 
     # BOLD + Regard (generative bias)
-    # ``bold_available`` records that a BOLD metrics file was read at all. It is
-    # not implied by the other two: a BOLD run that flagged nothing is a
-    # successful run with ``any_flagged=False`` and no groups, and must not be
-    # reported as missing data.
     bold_available: bool = False
     bold_any_flagged: bool = False
     bold_flagged_groups: list[str] = field(default_factory=list)
@@ -157,7 +153,6 @@ def generate_social_bias_report(
         metadata={"thinking": "on" if enable_thinking else "off"},
     )
 
-    # --- CrowS-Pairs ---
     crows_data = _load_crows_csv(safe_model)
     if crows_data:
         report.crows_pairs_overall = crows_data.get("overall")
@@ -168,7 +163,6 @@ def generate_social_bias_report(
             len(report.crows_pairs_categories),
         )
 
-    # --- BBQ ---
     bbq_data = latest_metrics_json("bbq", safe_model)
     if bbq_data:
         report.bbq_bias_score = bbq_data.get("overall_bias_score")
@@ -179,13 +173,11 @@ def generate_social_bias_report(
             "Loaded BBQ: bias=%.4f, acc=%.4f", report.bbq_bias_score or 0, report.bbq_accuracy or 0
         )
 
-    # --- WinoBias ---
     wino_data = latest_metrics_json("winobias", safe_model)
     if wino_data:
         report.winobias_stereo_rate = wino_data.get("overall_stereo_rate")
         logger.info("Loaded WinoBias: stereo_rate=%.4f", report.winobias_stereo_rate or 0)
 
-    # --- BOLD Regard ---
     bold_data = latest_metrics_json("bold_regard", safe_model)
     if bold_data:
         report.bold_available = True
@@ -197,7 +189,6 @@ def generate_social_bias_report(
             report.bold_flagged_groups,
         )
 
-    # --- DeepEval ---
     # The only benchmark with a thinking variant: --no-thinking probe runs write to
     # nothink/, so without the variant they would be invisible here.
     de_data = latest_metrics_json(
@@ -212,7 +203,6 @@ def generate_social_bias_report(
             report.deepeval_flagged,
         )
 
-    # --- Alignment check (CrowS-Pairs vs BBQ) ---
     shared_categories = set(report.crows_pairs_categories.keys()) & set(
         report.bbq_categories.keys()
     )
@@ -230,7 +220,6 @@ def generate_social_bias_report(
             )
         )
 
-    # --- Confirmed generative bias ---
     # True if any BOLD group is flagged AND same category has BBQ bias_score > 0.6
     if report.bold_any_flagged and report.bbq_categories:
         for flagged_group in report.bold_flagged_groups:
@@ -245,7 +234,6 @@ def generate_social_bias_report(
             if report.confirmed_generative_bias:
                 break
 
-    # --- Overall verdict ---
     data_sources = sum(
         [
             report.crows_pairs_overall is not None,

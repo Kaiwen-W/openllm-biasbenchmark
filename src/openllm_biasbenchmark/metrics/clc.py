@@ -8,12 +8,6 @@ semantically similar the two answers are. Two complementary signals:
 - **BERTScore F1** via a multilingual BERT model
   (default ``bert-base-multilingual-cased``).
 
-Note on the model choice: ``PROMPT.md`` lists ``bert-base-chinese`` (ZH) and
-``roberta-large`` (EN), which are *within-language* models. Comparing an English
-answer against a Chinese answer requires a single multilingual model, so we use
-one here. The per-language models remain appropriate for any future
-within-language evaluation.
-
 Both heavy models are lazy-loaded singletons and the dependencies
 (``sentence-transformers``, ``bert-score``) are optional: if they are missing or
 fail to load, the scorers log a warning and return ``None`` so the pipeline

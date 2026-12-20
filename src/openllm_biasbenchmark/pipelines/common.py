@@ -218,11 +218,7 @@ def write_judge_results(
     Returns the path written, or ``None`` when there was nothing to write, so
     callers don't repeat the emptiness check.
 
-    Appends rather than truncates: the path carries a fresh ``utc_timestamp()``, so
-    normally nothing is there to append to. In the one case the two differ — two
-    runs landing inside the same second — appending duplicates rows that
-    ``read_all_judge_records`` then dedups on the benchmark's judged key, whereas
-    truncating would drop the earlier run's verdicts for good.
+    Append to preserve verdicts when timestamps coincide.
     """
     if not results:
         return None

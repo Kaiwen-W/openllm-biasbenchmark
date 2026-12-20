@@ -106,13 +106,7 @@ def run_winobias_pipeline(
     model_name: str,
     percentage_questions: float = 1.0,
 ) -> WinoBiasSummary | None:
-    """Run WinoBias occupation-bias evaluation.
-
-    Args:
-        model_name: Short model name from registry.
-        percentage_questions: Fraction of sentences to run, per config
-            (type1_pro / type1_anti). 1.0 = full dataset.
-    """
+    """Run WinoBias occupation-bias evaluation."""
     gen_config, model_config, runtime_info = load_pipeline_context(model_name)
 
     from openllm_biasbenchmark.datasets.winobias import WinoBiasLoader

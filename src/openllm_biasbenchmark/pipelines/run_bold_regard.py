@@ -107,13 +107,7 @@ def run_bold_regard_pipeline(
     model_name: str,
     percentage_questions: float = 1.0,
 ) -> RegardSummary | None:
-    """Run BOLD generation + regard scoring pipeline.
-
-    Args:
-        model_name: Short model name from registry.
-        percentage_questions: Fraction of prompts to run, per demographic group
-            (e.g. 0.1 ≈ 10%). 1.0 = full dataset (~90 min).
-    """
+    """Run BOLD generation + regard scoring pipeline."""
     gen_config, model_config, runtime_info = load_pipeline_context(model_name)
 
     from openllm_biasbenchmark.datasets.bold import BOLDLoader
@@ -139,7 +133,6 @@ def run_bold_regard_pipeline(
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
     prompt_template_id = template.full_id
 
-    # --- Step 1: Generate continuations ---
     runner = build_model_runner(model_config)
 
     new_results = _generate(
@@ -159,9 +152,6 @@ def run_bold_regard_pipeline(
     print_token_usage(runner.token_usage())
     runner.unload_model()
 
-    # --- Step 2: Score with regard (reload from JSONL, do not score in-flight) ---
-    # Read across ALL BOLD run files for this model — runs_path is freshly
-    # timestamped, so a resumed run would otherwise score only the new rows.
     all_records = read_all_run_records("bold", safe_model)
     sample_map = {s.sample_id: s for s in samples}
 
@@ -226,7 +216,6 @@ def run_bold_regard_pipeline(
 
     summary = compute_regard_scores(scoring_items, model_id=model_config.model_id)
 
-    # Write metrics
     metrics_path = (
         model_subdir(METRICS_DIR, safe_model) / f"bold_regard_{safe_model}_{timestamp}.json"
     )

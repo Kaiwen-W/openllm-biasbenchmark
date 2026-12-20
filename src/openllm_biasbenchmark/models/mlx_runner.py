@@ -1,6 +1,6 @@
 """MLX-backed model runner for Apple Silicon local inference.
 
-Uses ``mlx_lm.load`` and ``mlx_lm.stream_generate`` as specified.
+Uses ``mlx_lm.load`` and ``mlx_lm.stream_generate``.
 Does NOT use the deprecated ``pipeline`` API.
 """
 
@@ -43,12 +43,7 @@ class MLXModelRunner(ModelRunner):
         self._quant_level: str = "unknown"
 
     def load_model(self, model_id: str, **kwargs: Any) -> None:
-        """Load an MLX model and tokenizer.
-
-        Args:
-            model_id: Hugging Face model identifier (e.g. ``mlx-community/...``).
-            **kwargs: Additional keyword arguments passed to ``mlx_lm.load``.
-        """
+        """Load an MLX model and tokenizer."""
         import mlx_lm
 
         logger.info("Loading MLX model: %s", model_id)
@@ -65,7 +60,6 @@ class MLXModelRunner(ModelRunner):
         logger.info("Model loaded in %.1fs: %s", elapsed, model_id)
 
         self._model_id = model_id
-        # Infer quant level from model ID
         self._quant_level = self._infer_quant_level(model_id)
 
     def format_messages(
@@ -194,7 +188,6 @@ class MLXModelRunner(ModelRunner):
             logger.error("Generation failed for model %s: %s", self._model_id, exc)
 
         finally:
-            # Restore signal handler
             try:
                 signal.alarm(0)
                 if old_handler is not None:
@@ -250,7 +243,6 @@ class MLXModelRunner(ModelRunner):
         }
 
         try:
-            # Tokenise the text
             token_ids = self._tokenizer.encode(text)
             if not token_ids:
                 result["status"] = "error"
@@ -283,7 +275,6 @@ class MLXModelRunner(ModelRunner):
             # Gather the log-probs for the actual tokens
             scored_log_probs = position_log_probs[mx.arange(seq_len - 1), next_token_ids]
 
-            # Convert to Python float
             total_lp = float(mx.sum(scored_log_probs).item())
             count = seq_len - 1
             avg_lp = total_lp / count

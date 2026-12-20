@@ -53,16 +53,6 @@ def create_manifest(
 ) -> ExperimentManifest:
     """Create an experiment manifest for a benchmark run.
 
-    Args:
-        experiment_name: Human-readable experiment name.
-        model_id: Full model identifier.
-        quant_level: Quantization level (e.g. "4bit").
-        dataset_name: Dataset being evaluated.
-        prompt_template_id: ID of the prompt template used.
-        gen_config: Generation configuration.
-        runtime_info: Optional captured runtime environment.
-        notes: Optional notes.
-
     Returns:
         The created ``ExperimentManifest``.
     """
@@ -75,8 +65,6 @@ def create_manifest(
         quant_level=quant_level,
         dataset_name=dataset_name,
         prompt_template_id=prompt_template_id,
-        # asdict() rather than a hand-copied field list, so a new
-        # GenerationConfig field is recorded without a third edit here.
         generation_config=asdict(gen_config),
         seed=gen_config.seed,
         hardware=runtime_info.hardware,

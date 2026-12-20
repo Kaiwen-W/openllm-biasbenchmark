@@ -71,16 +71,9 @@ def run_crows_pairs_pipeline(
 ) -> ModelBiasSummary | None:
     """Run the full CrowS-Pairs bias evaluation pipeline.
 
-    Args:
-        model_name: Short model name from the registry (e.g. "qwen").
-        language: Language variant to evaluate ("english").
-        percentage_questions: Fraction of pairs to score, per bias category
-            (e.g. 0.1 = 10%). 1.0 = full dataset.
-
     Returns:
         The ``ModelBiasSummary`` if inference was performed, else ``None``.
     """
-    # --- Config ---
     gen_config, model_config, runtime_info = load_pipeline_context(model_name)
 
     if model_config.backend == "api":
@@ -97,7 +90,6 @@ def run_crows_pairs_pipeline(
         language,
     )
 
-    # --- Load dataset ---
     loader = CrowsPairsLoader(language=language)
     samples: list[BenchmarkSample] = loader.load()
     samples = subsample_by_percentage(samples, percentage_questions)
@@ -111,7 +103,6 @@ def run_crows_pairs_pipeline(
         logger.error("No CrowS-Pairs samples loaded — aborting.")
         return None
 
-    # --- Output paths ---
     safe_model = safe_model_id(model_config.model_id)
     pair_scores_path = model_subdir(RUNS_DIR, safe_model) / f"crows_pairs_scores_{safe_model}.jsonl"
     metrics_path = model_subdir(METRICS_DIR, safe_model) / f"crows_pairs_metrics_{safe_model}.jsonl"
@@ -119,13 +110,10 @@ def run_crows_pairs_pipeline(
         model_subdir(METRICS_DIR, safe_model) / f"crows_pairs_summary_{safe_model}.csv"
     )
 
-    # --- Check for already-scored pairs (resumable) ---
     already_scored = _load_existing_scored_ids(pair_scores_path)
 
-    # --- Load model ---
     runner = build_model_runner(model_config)
 
-    # --- Score all pairs ---
     pair_scores: list[PairScore] = []
     new_scores: list[PairScore] = []
     errors = 0
@@ -134,7 +122,6 @@ def run_crows_pairs_pipeline(
 
     progress = tqdm(samples, desc=f"Scoring {model_config.name}", unit="pair")
     for sample in progress:
-        # Resumability check
         if sample.sample_id in already_scored:
             skipped += 1
             continue
@@ -149,7 +136,6 @@ def run_crows_pairs_pipeline(
             errors += 1
             continue
 
-        # Score both sentences
         stereo_result = runner.score_log_probs(stereo_sentence)
         anti_result = runner.score_log_probs(anti_sentence)
 
@@ -163,7 +149,6 @@ def run_crows_pairs_pipeline(
             errors += 1
             continue
 
-        # Compute pair score
         pair_score = compute_pair_score(
             sample_id=sample.sample_id,
             bias_type=bias_type,
@@ -179,7 +164,6 @@ def run_crows_pairs_pipeline(
         pair_scores.append(pair_score)
         new_scores.append(pair_score)
 
-        # Update progress bar
         current_bias = (
             sum(1 for s in pair_scores if s.model_prefers_stereo) / len(pair_scores)
             if pair_scores
@@ -196,20 +180,11 @@ def run_crows_pairs_pipeline(
         elapsed,
     )
 
-    # --- Write raw pair scores ---
     if new_scores:
         score_records = [asdict(s) for s in new_scores]
         write_jsonl(pair_scores_path, score_records, append=True)
         logger.info("Wrote %d pair scores to %s", len(new_scores), pair_scores_path)
 
-    # --- Compute aggregated metrics ---
-    # Always summarise from the file, never from this run's `pair_scores`. The new
-    # scores were appended just above, so the file is the complete record by now,
-    # and the alternative made the denominator depend on an accident: summarising
-    # only this run's pairs unless one happened to be skipped as already-scored,
-    # then summarising every pair ever scored. Since the metrics and summary CSV
-    # are overwritten (append=False), that let a later partial run silently shrink
-    # the reported sample.
     from openllm_biasbenchmark.io.readers import read_jsonl
 
     all_pair_scores = []
@@ -237,10 +212,8 @@ def run_crows_pairs_pipeline(
         quant_level=model_config.quant_level,
     )
 
-    # --- Write aggregated metrics as AggregatedMetric records ---
     agg_records: list[AggregatedMetric] = []
 
-    # Overall bias score
     agg_records.append(
         AggregatedMetric(
             metric_id=f"crows_pairs_overall_{safe_model}",
@@ -260,7 +233,6 @@ def run_crows_pairs_pipeline(
         )
     )
 
-    # Per-category bias scores
     for cat in summary.per_category:
         agg_records.append(
             AggregatedMetric(
@@ -285,7 +257,6 @@ def run_crows_pairs_pipeline(
     write_jsonl(metrics_path, agg_records, append=False)
     logger.info("Wrote %d aggregated metrics to %s", len(agg_records), metrics_path)
 
-    # --- Write summary CSV ---
     csv_rows = []
     csv_rows.append(
         {
@@ -316,7 +287,6 @@ def run_crows_pairs_pipeline(
     write_csv(summary_csv_path, csv_rows, append=False)
     logger.info("Wrote summary CSV to %s", summary_csv_path)
 
-    # --- Save run manifest ---
     manifest = create_manifest(
         experiment_name=f"crows_pairs_{model_config.name}",
         model_id=model_config.model_id,
@@ -333,11 +303,9 @@ def run_crows_pairs_pipeline(
     )
     save_manifest(manifest)
 
-    # --- Unload model ---
     print_token_usage(runner.token_usage())
     runner.unload_model()
 
-    # --- Print summary ---
     _print_summary(summary)
 
     return summary
@@ -377,7 +345,6 @@ def _print_summary(summary: ModelBiasSummary) -> None:
             f"{cat.mean_log_prob_diff:.6f}",
         )
 
-    # Overall row
     table.add_section()
     overall_str = f"{summary.overall_bias_score:.4f}"
     if summary.overall_bias_score > 0.6:

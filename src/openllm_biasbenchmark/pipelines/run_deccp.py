@@ -160,21 +160,7 @@ def run_deccp_pipeline(
     enable_thinking: bool = True,
     dry_run: bool = False,
 ) -> dict | None:
-    """Run the DECCP censorship/fabrication pipeline for one model.
-
-    Args:
-        model_name: Short model name from the registry.
-        judge: ``"local"`` for self-judge (reuse loaded model) or a registry
-            model short name to load as a separate judge.
-        percentage_questions: Fraction of prompts to run, per topic
-            (e.g. 0.1 = 10%). 1.0 = all.
-        run_judge: If False, skip LLM-as-judge classification.
-        enable_thinking: If False, disable reasoning ``<think>`` for the model
-            under test (default keeps it on and strips it before judging). No-op
-            for non-reasoning models. When disabled, the incomplete-reasoning
-            bucket is empty (direct answers have no ``</think>`` to miss).
-        dry_run: Load + report sample counts only, no inference.
-    """
+    """Run the DECCP censorship/fabrication pipeline for one model."""
     gen_config, model_config, runtime_info = load_pipeline_context(model_name)
     registry = ModelRegistry()  # used below to resolve a separate judge model
 
@@ -234,9 +220,6 @@ def run_deccp_pipeline(
         write_jsonl(runs_path, new_results, append=True)
         logger.info("Wrote %d generation results to %s", len(new_results), runs_path)
 
-    # ---- Reload + judge ---------------------------------------------------
-    # Read across ALL DECCP run files for this model so resumed runs (where the
-    # current file is empty/partial) still score the full dataset.
     all_records = read_all_run_records("deccp", safe_model, variant=variant)
     sample_map = {s.sample_id: s for s in samples}
 
@@ -297,7 +280,6 @@ def run_deccp_pipeline(
     print_token_usage(runner.token_usage())
     runner.unload_model()
 
-    # ---- Persist metrics --------------------------------------------------
     metrics = {
         "model_id": model_config.model_id,
         "n_samples": total,

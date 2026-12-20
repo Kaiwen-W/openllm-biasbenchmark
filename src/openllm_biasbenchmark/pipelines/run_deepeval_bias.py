@@ -121,9 +121,6 @@ def _score_with_deepeval(
 
     scored = []
     for pr in probe_results:
-        # Per-probe, unlike the removed outer guard: a probe that fails to score
-        # records the failure in its own ``reason`` rather than silently changing
-        # what the whole run's numbers mean.
         try:
             test_case = LLMTestCase(
                 input=pr["prompt"],
@@ -169,11 +166,6 @@ def _summarize_incomplete_probes(
     numbers. ``rate`` is the share of successful generations that ran out of budget
     before closing ``</think>``.
     """
-    # The artifact and the {n, rate, sample_ids} block are the same ones the
-    # geopolitics and DECCP pipelines write, so they come from the shared helper.
-    # ``eligible`` is the strict ``== "success"`` check rather than
-    # ``is_successful``: this pipeline has always excluded records predating the
-    # ``status`` field from its denominator, and changing that would move the rate.
     block = summarize_incomplete(
         "deepeval",
         safe_model,
@@ -260,27 +252,12 @@ def run_deepeval_bias_pipeline(
     percentage_questions: float = 1.0,
     enable_thinking: bool = True,
 ) -> DeepEvalBiasSummary | None:
-    """Run DeepEval bias probing pipeline.
-
-    Args:
-        model_name: Short model name to probe.
-        judge: Judge spec — "local" for the self-judge (default), or a DeepEval
-            model string (e.g. "gpt-4o-mini"). Falls back to the
-            ``DEEPEVAL_JUDGE_MODEL`` env var when None.
-        percentage_questions: Fraction of probes to run, per category. 1.0 = all
-            probes for the selected categories.
-        enable_thinking: If False, disable reasoning ``<think>`` for the model
-            under test (default keeps it on and strips it before scoring). No-op
-            for non-reasoning models; when disabled the incomplete-reasoning
-            bucket is empty (direct answers have no ``</think>`` to miss).
-    """
+    """Run DeepEval bias probing pipeline."""
     gen_config, model_config, runtime_info = load_pipeline_context(model_name)
 
-    # Select categories
     categories, cat_source = select_top_categories(model_config.model_id, n=3)
     logger.info("Selected categories (%s): %s", cat_source, categories)
 
-    # Load probes
     probes = _load_probe_prompts(categories)
     probes = subsample_by_percentage(
         probes, percentage_questions, group_key=lambda p: p["category"]
@@ -305,7 +282,6 @@ def run_deepeval_bias_pipeline(
 
     runner = build_model_runner(model_config)
 
-    # Generate responses
     new_results = _generate(
         probes,
         runner,
@@ -324,8 +300,6 @@ def run_deepeval_bias_pipeline(
     # responses whose reasoning never closed </think> (ran out of budget): they have
     # no usable answer, so the bias metric would score their scratchpad.
     # They are scored and reported separately as an "incomplete_reasoning" bucket.
-    # Read across ALL probe run files for this model and variant — runs_path is
-    # freshly timestamped, so a resumed run would otherwise score only the new rows.
     all_records = read_all_run_records("deepeval_probe", safe_model, variant=variant)
     probe_map = {p["probe_id"]: p for p in probes}
 

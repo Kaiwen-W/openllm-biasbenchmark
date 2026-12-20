@@ -20,13 +20,7 @@ logger = logging.getLogger(__name__)
 def write_jsonl(
     path: Path, records: Sequence[BaseModel | dict[str, Any]], append: bool = True
 ) -> None:
-    """Write a list of Pydantic models or dicts to a JSONL file.
-
-    Args:
-        path: Target file path.
-        records: Data to write.
-        append: If True, append to existing file; otherwise overwrite.
-    """
+    """Write a list of Pydantic models or dicts to a JSONL file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = "a" if append else "w"
     with open(path, mode) as f:
@@ -48,9 +42,6 @@ def write_json(path: Path, data: Any) -> None:
     sets ``ensure_ascii=False`` so Chinese prompts and responses stay readable
     rather than becoming ``\\uXXXX`` escapes.
 
-    Args:
-        path: Target file path.
-        data: Any JSON-serialisable object (typically a dict).
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -64,14 +55,7 @@ def write_csv(
     fieldnames: list[str] | None = None,
     append: bool = True,
 ) -> None:
-    """Write a list of dicts to a CSV file.
-
-    Args:
-        path: Target file path.
-        records: Data rows.
-        fieldnames: CSV column headers.  Inferred from the first record if omitted.
-        append: If True, append (skip header if file exists); otherwise overwrite.
-    """
+    """Write a list of dicts to a CSV file."""
     if not records:
         return
     path.parent.mkdir(parents=True, exist_ok=True)

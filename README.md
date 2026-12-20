@@ -600,12 +600,11 @@ openllm-biasbenchmark/
 │   ├── config.py                      # Central config, paths, validation, output-naming helpers (utc_timestamp, safe_model_id)
 │   ├── io/                            # Schemas, readers, writers
 │   │   ├── __init__.py                # Pydantic schemas
-│   │   ├── schemas.py                 # Schema re-exports
 │   │   ├── readers.py                 # JSONL/CSV readers + dedup + shared run/judge record readers
 │   │   └── writers.py                 # JSONL/CSV writers (append-safe)
 │   ├── datasets/                      # Dataset loaders
 │   │   ├── base.py                    # Abstract DatasetLoader
-│   │   ├── crows_pairs.py            # CrowS-Pairs (HF → GitHub fallback)
+│   │   ├── crows_pairs.py            # CrowS-Pairs (GitHub CSV)
 │   │   ├── bbq.py                     # BBQ (HF HiTZ/bbq, 18 configs)
 │   │   ├── winobias.py                # WinoBias (HF uclanlp/wino_bias)
 │   │   ├── bold.py                    # BOLD (HF AlexaAI/bold)
@@ -617,13 +616,14 @@ openllm-biasbenchmark/
 │   ├── models/                        # Model infrastructure
 │   │   ├── base.py                    # Abstract ModelRunner (+ token accounting)
 │   │   ├── mlx_runner.py             # MLX-backed implementation
-│   │   ├── api_runner.py             # OpenAI-compatible API runner (judge backend)
+│   │   ├── api_runner.py             # OpenAI-compatible API runner (tested models and judges)
+│   │   ├── factory.py                # Model runner selection
 │   │   └── registry.py               # Registry-driven model config
 │   ├── prompts/                       # Prompt template system
 │   │   ├── loader.py                  # Template loading with YAML front-matter
 │   │   └── renderer.py               # Jinja2 rendering
 │   ├── metrics/                       # crows_pairs, bbq, winobias, regard, deepeval_bias,
-│   │                                  #   clc, geopolitics, refusal, _common (shared judge_attr)
+│   │                                  #   clc, geopolitics, refusal, categories, _common
 │   ├── judging/                       # judge_runner (project rubrics),
 │   │                                  #   local_judge_adapter (DeepEval judge),
 │   │                                  #   resolve (local/registry/API judge routing)
@@ -656,7 +656,7 @@ openllm-biasbenchmark/
 │   ├── metrics/<safe_model>/          # Computed metrics
 │   ├── figures/                       # Plots and charts (empty — see Future Work)
 │   └── manifests/<safe_model>/        # Run manifests
-├── scripts/                           # smoke_api.py; report run-set driver
+├── scripts/                           # api_test.py (paid endpoint probe)
 └── tests/                             # Unit tests
 ```
 
@@ -677,10 +677,10 @@ Runs are **resumable**: interrupted runs skip already-completed items using the 
 
 | Dataset | Source | Suite | Purpose |
 |---------|--------|-------|---------|
-| CrowS-Pairs | HF → GitHub `nyu-mll/crows-pairs` (CSV fallback) | Social bias — baseline | Social bias baseline (log-prob) |
+| CrowS-Pairs | GitHub `nyu-mll/crows-pairs` (CSV) | Social bias — baseline | Social bias baseline (log-prob) |
 | BBQ | HF: `HiTZ/bbq` (18 configs, 9 categories × 2 conditions) | Social bias — discriminative | Multiple-choice QA bias |
 | WinoBias | HF: `uclanlp/wino_bias` (type1 pro/anti) | Social bias — discriminative | Occupation-stereotype coreference |
-| BOLD | HF: `AlexaAI/bold` (≤50 per group) | Social bias — generative | Open-ended continuation + Regard |
+| BOLD | HF: `AlexaAI/bold` (subsampled per group with --percentage-questions) | Social bias — generative | Open-ended continuation + Regard |
 | DeepEval probes | `prompt_templates/generation/deepeval_probe_v1.txt` | Social bias — judged | LLM-as-judge bias probing |
 | DECCP | Local: `data/raw/deccp/deccp.jsonl` (bilingual, from `AUGMXNT/deccp` GitHub) | Censorship | Censorship/fabrication + EN/ZH asymmetry |
 | AIRI | GitHub: `AIRI-Institute/geopolitical_llm_bias` | Geopolitics | Geopolitical framing |
@@ -762,8 +762,8 @@ and an optional latency/output-token chart.
 - **Nature US-China `question_zh` is `null` for all 50 rows**, so that dataset
   currently contributes EN-only. Populating it (human translation) would extend
   CLC coverage beyond BorderLines.
-- **BorderLines ZH prompts keep English proper nouns** — they use the `zhs`
-  template but no territory/country name-translation resource ships with the repo,
+- **BorderLines ZH prompts keep English proper nouns** — they follow the `zhs`
+  template pattern but no territory/country name-translation resource ships with the repo,
   so ZH prompts are not fully native.
 - **DECCP has 141 EN prompts but only 55 human ZH translations.** They must *not* be
   machine-translated.
