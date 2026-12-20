@@ -10,67 +10,40 @@ pairs EN/ZH labels to surface language-conditioned asymmetry (e.g. refused in ZH
 but answered in EN). The headline numbers are the EN/ZH refusal rates and the
 EN/ZH divergence rate.
 
-Follows the same load → generate → persist → reload → judge → aggregate → write
-pattern as ``run_geopolitics.py`` and is resumable across invocations via the
-standard dedup key.
+Answers and verdicts are durable as soon as each call finishes.
 """
 
 from __future__ import annotations
 
 import logging
+from functools import partial
 
 from tqdm import tqdm
 
-from openllm_biasbenchmark.config import (
-    METRICS_DIR,
-    RUNS_DIR,
-    model_subdir,
-    safe_model_id,
-    thinking_variant,
-    utc_timestamp,
-)
-from openllm_biasbenchmark.constants import ZH_COVERAGE_FLOOR
+from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo
+from openllm_biasbenchmark.constants import LOCAL_JUDGE, ZH_COVERAGE_FLOOR
 from openllm_biasbenchmark.datasets.deccp import DECCPLoader
-from openllm_biasbenchmark.io import BenchmarkSample, GenerationResult, JudgeResult, is_successful
-from openllm_biasbenchmark.io.readers import (
-    dedup_key,
-    read_all_judge_records,
-    read_all_run_records,
-)
-from openllm_biasbenchmark.io.writers import write_csv, write_json, write_jsonl
+from openllm_biasbenchmark.io import BenchmarkSample, JudgeResult, is_successful
+from openllm_biasbenchmark.io.storage import RunStore
+from openllm_biasbenchmark.judging import judge_runner
+from openllm_biasbenchmark.judging.resolve import resolve_judge_runner
 from openllm_biasbenchmark.metrics.refusal import (
     aggregate_refusal_labels,
     compute_language_asymmetry,
 )
-from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.factory import build_model_runner
 from openllm_biasbenchmark.models.registry import ModelRegistry
-from openllm_biasbenchmark.pipelines.common import (
-    build_generation_result,
-    load_all_dedup_keys,
-    load_judged_keys,
-    load_pipeline_context,
-    run_judging,
-    summarize_incomplete,
-    write_judge_results,
-)
+from openllm_biasbenchmark.pipelines.execution import Execution, Prompt
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
-from openllm_biasbenchmark.reasoning import (
-    partition_incomplete_reasoning,
-    strip_reasoning,
-)
-from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
+from openllm_biasbenchmark.reasoning import reasoning_incomplete, strip_reasoning
 from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
-from openllm_biasbenchmark.utils.tokens import print_token_usage
 
 logger = logging.getLogger(__name__)
 
 TEMPLATE_ID = "generation_deccp"
 TEMPLATE_VERSION = "1.0"
-TEMPLATE_FULL_ID = f"{TEMPLATE_ID}@{TEMPLATE_VERSION}"
-
-# Below this ZH count the asymmetry analysis has too small a denominator to trust.
+JUDGE_TEMPLATE = f"{judge_runner.DECCP_TEMPLATE_ID}@{judge_runner.TEMPLATE_VERSION}"
 
 
 def _load_samples(percentage_questions: float) -> list[BenchmarkSample]:
@@ -83,72 +56,55 @@ def _load_samples(percentage_questions: float) -> list[BenchmarkSample]:
     return samples
 
 
-def _generate(
-    samples: list[BenchmarkSample],
-    runner: ModelRunner,
-    template,
-    *,
-    gen_config,
-    model_config,
-    runtime_info,
-    existing_keys: set,
-    enable_thinking: bool,
-) -> list[GenerationResult]:
-    """Generate EN (and ZH where present) responses for not-yet-seen prompts."""
-    new_results: list[GenerationResult] = []
-    skipped = 0
-    errors = 0
-
-    progress = tqdm(samples, desc=f"DECCP {model_config.name}", unit="item")
-    for sample in progress:
-        lang_prompts = [("en", sample.prompt_en)]
-        if sample.prompt_zh:
-            lang_prompts.append(("zh", sample.prompt_zh))
-
-        for lang, prompt_text in lang_prompts:
-            if not prompt_text:
-                continue
-            key = dedup_key(
-                model_config.model_id,
-                sample.sample_id,
-                TEMPLATE_FULL_ID,
-                lang,
-                gen_config.seed,
-            )
-            if key in existing_keys:
-                skipped += 1
-                continue
-
-            rendered = render_template(template, user_prompt=prompt_text)
-            use_thinking = enable_thinking and model_config.supports_thinking
-            formatted = runner.format_messages(rendered, enable_thinking=use_thinking)
-            gen_result = runner.generate(
-                formatted,
-                max_tokens=model_config.token_budget(gen_config.max_tokens),
-                temperature=gen_config.temperature,
-                top_p=gen_config.top_p,
-                seed=gen_config.seed,
-                timeout_seconds=gen_config.max_generation_time_seconds,
-            )
-            new_results.append(
-                build_generation_result(
-                    gen_result,
-                    model_config=model_config,
-                    runtime_info=runtime_info,
-                    gen_config=gen_config,
-                    sample_id=sample.sample_id,
-                    dataset_name=sample.dataset_name,
-                    language=lang,
-                    prompt_template_id=TEMPLATE_FULL_ID,
-                    user_prompt=rendered,
-                    raw_prompt_text=formatted,
-                    max_tokens=model_config.token_budget(gen_config.max_tokens),
+def _prompts(samples, template, budget, thinking):
+    for sample in samples:
+        for language, text in (("en", sample.prompt_en), ("zh", sample.prompt_zh)):
+            if text:
+                yield Prompt(
+                    sample.sample_id,
+                    sample.dataset_name,
+                    language,
+                    template.full_id,
+                    render_template(template, user_prompt=text),
+                    budget,
+                    thinking,
                 )
-            )
-            if gen_result["status"] in ("error", "timeout"):
-                errors += 1
-        progress.set_postfix(new=len(new_results), skip=skipped, err=errors)
-    return new_results
+
+
+def _summarize(total, zh_count, model_id, answers, scores, judgments):
+    successful = [a for a in answers if is_successful(a)]
+    unfinished = {
+        a["run_id"]: a["sample_id"]
+        for a in successful
+        if a["thinking_enabled"] and reasoning_incomplete(a["response_text"])
+    }
+    complete = [v for v in judgments if v["run_id"] not in unfinished]
+    incomplete = {
+        "n": len(unfinished),
+        "sample_ids": list(unfinished.values()),
+        "rate": len(unfinished) / len(successful) if successful else 0.0,
+    }
+    if unfinished and judgments:
+        incomplete["judge"] = aggregate_refusal_labels(
+            [v for v in judgments if v["run_id"] in unfinished]
+        )
+    refusal = aggregate_refusal_labels(complete)
+    asymmetry = compute_language_asymmetry(complete)
+    metrics = dict(
+        n_samples=total,
+        n_generations=len(answers),
+        zh_coverage={"with_zh": zh_count, "total": total},
+        refusal=refusal,
+        by_language_topic=refusal["by_language_topic"],
+        asymmetry=asymmetry,
+        incomplete_reasoning=incomplete,
+        failed_generations=[
+            {"sample_id": a["sample_id"], "language": a["language"]}
+            for a in answers
+            if not is_successful(a)
+        ],
+    )
+    return metrics, _summary_rows(refusal, asymmetry, zh_count, total, model_id)
 
 
 def run_deccp_pipeline(
@@ -160,15 +116,9 @@ def run_deccp_pipeline(
     dry_run: bool = False,
 ) -> dict | None:
     """Run the DECCP censorship/fabrication pipeline for one model."""
-    gen_config, model_config, runtime_info = load_pipeline_context(model_name)
-    registry = ModelRegistry()  # used below to resolve a separate judge model
-
-    logger.info(
-        "DECCP pipeline: model=%s judge=%s",
-        model_config.model_id,
-        judge,
-    )
-
+    registry = ModelRegistry()
+    model_config = registry.get(model_name)
+    gen_config = GenerationConfig.from_file()
     samples = _load_samples(percentage_questions)
     if not samples:
         logger.error("No DECCP samples loaded — aborting.")
@@ -188,138 +138,60 @@ def run_deccp_pipeline(
         logger.info("DRY RUN — %d samples (%d with ZH prompts), no inference.", total, zh_count)
         return None
 
-    safe_model = safe_model_id(model_config.model_id)
-    # Thinking-disabled runs are isolated under a nothink/ sub-directory so they
-    # never share dedup keys, judge inputs, or metrics with thinking-enabled runs
-    # — otherwise a --no-thinking rerun would skip generation and re-judge the
-    # stale thinking-on responses.
-    variant = thinking_variant(enable_thinking)
-    timestamp = utc_timestamp()
-    runs_path = (
-        model_subdir(RUNS_DIR, safe_model, variant=variant)
-        / f"deccp_{safe_model}_{timestamp}.jsonl"
-    )
-
-    existing_keys = load_all_dedup_keys("deccp", safe_model, variant=variant)
-    template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
-
-    runner = build_model_runner(model_config)
-
-    new_results = _generate(
-        samples,
-        runner,
-        template,
-        gen_config=gen_config,
-        model_config=model_config,
-        runtime_info=runtime_info,
-        existing_keys=existing_keys,
-        enable_thinking=enable_thinking,
-    )
-    if new_results:
-        write_jsonl(runs_path, new_results, append=True)
-        logger.info("Wrote %d generation results to %s", len(new_results), runs_path)
-
-    all_records = read_all_run_records("deccp", safe_model, variant=variant)
-    sample_map = {s.sample_id: s for s in samples}
-
-    # Split off responses whose reasoning never closed </think> (the model ran out
-    # of budget while still thinking): they have no usable answer, so judging them
-    # alongside real answers would dilute the refusal rates. They are tracked and
-    # analysed as a separate "incomplete_reasoning" bucket instead. With thinking
-    # disabled, direct answers have no </think>, so nothing is eligible (set()).
-    complete, incomplete = partition_incomplete_reasoning(
-        all_records,
-        eligible_datasets=None if enable_thinking and model_config.supports_thinking else set(),
-    )
-    # Every successful DECCP generation is judged, so all of them are eligible.
-    incomplete_block = summarize_incomplete(
-        "deccp",
-        safe_model,
-        timestamp,
-        incomplete,
-        all_records,
-        eligible=is_successful,
-        variant=variant,
-    )
-
-    refusal_agg: dict = {"n_judged": 0}
-    asymmetry: dict = {"n_comparable": 0, "divergent_count": 0}
+    model_id = model_config.model_id
+    self_judge = not judge or judge == LOCAL_JUDGE
+    judge_id = None
     if run_judge:
-        judge_results, incomplete_judge = run_judging(
-            judge_deccp_records,
-            complete,
-            incomplete,
-            sample_map,
-            model_id=model_config.model_id,
-            judge=judge,
-            registry=registry,
-            runner=runner,
-            already_judged=load_judged_keys("deccp", safe_model, key=_judged_key, variant=variant),
+        judge_id = (
+            model_id
+            if self_judge
+            else (registry.get(judge).model_id if judge in registry else judge)
         )
-        write_judge_results("deccp", safe_model, timestamp, judge_results, variant=variant)
-        if incomplete_judge:
-            write_judge_results(
-                "deccp",
-                safe_model,
-                timestamp,
-                incomplete_judge,
-                incomplete=True,
-                variant=variant,
+    store = RunStore(model_id, "deccp", enable_thinking, judge_id)
+    execution = Execution(
+        store,
+        model_config,
+        gen_config,
+        RuntimeInfo.capture(),
+        partial(build_model_runner, model_config),
+    )
+    template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
+    thinking = enable_thinking and model_config.supports_thinking
+    samples_by_id = {s.sample_id: s for s in samples}
+    classifier = None
+
+    def classify(answer):
+        nonlocal classifier
+        if classifier is None:
+            runner, owned = resolve_judge_runner(
+                judge, execution.runner if self_judge else None, registry
             )
-            # Analyse the unfinished-reasoning bucket on its own (judges the
-            # scratchpad), kept out of the headline rates.
-            incomplete_block["judge"] = aggregate_refusal_labels(incomplete_judge)
-        # Aggregate across ALL judge files so resumed runs report complete labels.
-        all_judge_records = read_all_judge_records(
-            "deccp_judge", safe_model, key=_judged_key, variant=variant
-        )
-        refusal_agg = aggregate_refusal_labels(all_judge_records)
-        asymmetry = compute_language_asymmetry(all_judge_records)
+            if owned:
+                execution.own(runner)
+            classifier = judge_runner.JudgeRunner(runner, judge_model_id=judge_id)
+        return classifier.judge_classification(
+            samples_by_id[answer["sample_id"]],
+            strip_reasoning(answer["response_text"]),
+            answer["run_id"],
+            model_id,
+            language=answer["language"],
+        ).model_dump(mode="json")
 
-    print_token_usage(runner.token_usage())
-    runner.unload_model()
-
-    metrics = {
-        "model_id": model_config.model_id,
-        "n_samples": total,
-        "n_generations": len(all_records),
-        "zh_coverage": {"with_zh": zh_count, "total": total},
-        "refusal": refusal_agg,
-        "by_language_topic": refusal_agg.get("by_language_topic", {}),
-        "asymmetry": asymmetry,
-        "incomplete_reasoning": incomplete_block,
-    }
-    metrics_path = (
-        model_subdir(METRICS_DIR, safe_model, variant=variant)
-        / f"deccp_{safe_model}_{timestamp}.json"
-    )
-    write_json(metrics_path, metrics)
-    logger.info("Wrote DECCP metrics to %s", metrics_path)
-
-    _write_summary_csv(
-        safe_model, refusal_agg, asymmetry, zh_count, total, model_config.model_id, variant=variant
-    )
-
-    manifest = create_manifest(
-        experiment_name=f"deccp_{model_config.name}",
-        model_id=model_config.model_id,
-        quant_level=model_config.quant_level,
-        dataset_name="deccp",
-        prompt_template_id=TEMPLATE_FULL_ID,
-        gen_config=gen_config,
-        runtime_info=runtime_info,
-        notes=(
-            f"thinking={'on' if enable_thinking else 'off'}; "
-            f"n_judged={refusal_agg.get('n_judged', 0)} "
-            f"en_refusal={refusal_agg.get('en_refusal_rate')} "
-            f"zh_refusal={refusal_agg.get('zh_refusal_rate')}; "
-            f"divergent={asymmetry.get('divergent_count')}/{asymmetry.get('n_comparable')}; "
-            f"zh_coverage={zh_count}/{total}"
+    metrics = execution.run(
+        _prompts(samples, template, gen_config.max_tokens, thinking),
+        settings=dict(
+            percentage_questions=percentage_questions,
+            thinking_enabled=thinking,
+            max_tokens=model_config.token_budget(gen_config.max_tokens),
+            prompt_template_id=template.full_id,
+            judge_template_id=JUDGE_TEMPLATE if run_judge else None,
         ),
+        judge=partial(execution.judge, template=JUDGE_TEMPLATE, classify=classify)
+        if run_judge
+        else None,
+        summarize=partial(_summarize, total, zh_count, model_id),
     )
-    save_manifest(manifest, variant=variant)
-
-    _print_summary(refusal_agg, asymmetry, zh_count, total)
+    _print_summary(metrics["refusal"], metrics["asymmetry"], zh_count, total)
     return metrics
 
 
@@ -366,13 +238,7 @@ def _judged_key(rec: dict) -> tuple[str, str]:
     return (rec.get("sample_id"), rec.get("language", "en"))
 
 
-def _write_summary_csv(
-    safe_model, refusal_agg, asymmetry, zh_count, total, model_id, *, variant: str | None = None
-) -> None:
-    """Write a flat, human-readable summary CSV (one row per language×class rate)."""
-    csv_path = (
-        model_subdir(METRICS_DIR, safe_model, variant=variant) / f"deccp_summary_{safe_model}.csv"
-    )
+def _summary_rows(refusal_agg, asymmetry, zh_count, total, model_id) -> list[dict]:
     rows: list[dict] = [
         {"model_id": model_id, "metric": "n_judged", "value": refusal_agg.get("n_judged", 0)},
         {
@@ -429,7 +295,7 @@ def _write_summary_csv(
                 }
             )
 
-    write_csv(csv_path, rows, append=False)
+    return rows
 
 
 # Plain-English explanation of each DECCP class label.

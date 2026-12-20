@@ -53,7 +53,7 @@ def _generation_error(result: dict[str, Any], raw: str) -> str | None:
     token budget was entirely consumed by hidden reasoning). Either way the
     judge produced no verdict to classify.
     """
-    if result.get("status") == "error":
+    if result.get("status") in {"error", "timeout"}:
         return str(result.get("error_message") or "judge generation error")
     if not raw.strip():
         return f"empty judge response (finish_reason={result.get('finish_reason')})"

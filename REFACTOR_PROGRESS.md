@@ -51,7 +51,7 @@ Updated the README tree, sources, BOLD sampling and ZH description. Removed repe
 
 Removed the unused BorderLines TSV loader and its metadata copy. Prompt text is unchanged.
 
-Phase 4 removed redundant sampling, unused schemas fields, fallback readers, loggers, unused templates and count_tokens. Retained registry extra for config compatibility and from_file because tests exercise it. Kept manual support and both download helpers.
+Phase 4 removed redundant sampling, unused schema fields, fallback readers, loggers, unused templates and count_tokens. Retained registry extra for config compatibility and from_file because tests exercise it. Kept manual support and both download helpers.
 
 Phase 5 requires explicit success. Updated partition fixtures to supply status and reject legacy rows. Shared reasoning cleanup discards an unclosed think tail to avoid scoring scratchpad text. Only the DeepEval adapter needs DeepEval.
 
@@ -62,3 +62,64 @@ Three regression tests reproduced silent scorer and template failures. BOLD, CLC
 Phase 5 completed explicit UTF-8 for source file I/O and narrowed error handling. Broad catches remain at backend and DeepEval calls which record errors. DeepEval score persistence will migrate after checkpoint B.
 
 Phase 6 tested storage in isolation. One attempt per invocation, three total. Retried is a subset of generated. Failed counts unresolved keys including exhausted ones. Binary tail repair handles a split UTF-8 byte. Text I/O is UTF-8. Separate track and judge directories share logs.
+
+## Checkpoint B — awaiting owner approval
+
+- [x] Phase 7 shared execution and DECCP migration
+- [ ] Next after approval — geopolitics, rejudge, BBQ, DeepEval, WinoBias, BOLD, CrowS and social reporting, then remove legacy I/O
+
+DECCP now selects the current answer keys, persists each result before starting
+the next call, and resolves verdicts against the selected run IDs and judge.
+It reuses cached results without loading a runner and rebuilds both reports.
+Thinking-off answers for a non-reasoning model are shared across tracks.
+Incomplete reasoning is reported separately. A judge timeout counts as an error
+even if it returned a partial label. The retry limit applies across invocations.
+
+A7, A11 and A13 are implemented for live DECCP only. A2 and A12 remain open.
+The older rejudge command cannot consume the new logs yet. Other pipelines
+still use the prior layout until their migrations. Do not run those commands
+against historical outputs for this checkpoint.
+
+Offline checks passed with 351 tests, Ruff lint and Ruff formatting. No Makefile.
+Tests used fakes for interruptions during both generation and judging, a crash,
+a torn UTF-8 line, failure exhaustion, changing judges and changing subsets.
+Real inference and Linux remain unverified. No committed output or notes changed.
+
+### Owner test
+
+1. From the checkout on refactor/deslop, run
+
+   ```sh
+   uv run biasbench run-deccp --models qwen35-27b --percentage-questions 0.1
+   ```
+
+2. After a few generations press Ctrl-C. Expect a nonzero exit, a saved count
+   and instructions to resume. With the default output root, check the saved
+   lines and most recent invocation.
+
+   ```sh
+   folder=outputs/mlx-community_Qwen3.5-27B-4bit/deccp
+   wc -l "$folder/generations.jsonl"
+   tail -1 "$folder/manifests.jsonl"
+   ```
+
+3. Run the identical command again. Successful generations should count as
+   skipped. Optionally interrupt during judging and restart once more.
+   Successful judgments should also be skipped.
+4. After completion, check the latest manifest and the reports.
+
+   ```sh
+   tail -1 "$folder/manifests.jsonl"
+   find "$folder/default" -type f
+   ```
+
+   The model folder contains generations.jsonl, judgments.jsonl and
+   manifests.jsonl. Stage logs appear on the first write. DECCP uses no
+   separate scores.jsonl. Reports live under default or nothink, then a
+   judge-specific directory (or unjudged), as metrics.json and summary.csv.
+   A final identical run should generate zero new records if all succeeded.
+   A hard kill can prevent the final manifest entry, but the synced records remain.
+
+Please confirm the layout before the next migration. Also confirm gemma and
+deepseek thinking support when convenient. A10 remains on the documented
+offline fallback pending author metadata.
