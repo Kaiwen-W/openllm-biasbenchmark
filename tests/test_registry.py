@@ -113,3 +113,11 @@ class TestLoadModelsConfig:
         )
         with pytest.raises(ValueError, match="Duplicate model alias"):
             load_models_config(cfg)
+
+
+def test_per_model_budget():
+    from dataclasses import replace
+
+    model = replace(ModelRegistry().get("qwen"), max_tokens_override=80)
+    assert model.token_budget(4096) == 80
+    assert model.token_budget(20) == 20

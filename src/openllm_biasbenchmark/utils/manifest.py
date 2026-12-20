@@ -14,6 +14,7 @@ from openllm_biasbenchmark.config import (
     GenerationConfig,
     RuntimeInfo,
     model_subdir,
+    package_version,
     safe_model_id,
     utc_timestamp,
 )
@@ -21,6 +22,23 @@ from openllm_biasbenchmark.io import ExperimentManifest
 from openllm_biasbenchmark.io.writers import write_json
 
 logger = logging.getLogger(__name__)
+
+
+def package_versions() -> dict[str, str]:
+    packages = (
+        "openllm-biasbenchmark",
+        "mlx",
+        "mlx-lm",
+        "datasets",
+        "transformers",
+        "sentence-transformers",
+        "bert-score",
+        "evaluate",
+        "deepeval",
+        "pydantic",
+        "openai",
+    )
+    return {name: v for name in packages if (v := package_version(name)) is not None}
 
 
 def create_manifest(
@@ -66,6 +84,7 @@ def create_manifest(
         mlx_version=runtime_info.mlx_version,
         mlx_lm_version=runtime_info.mlx_lm_version,
         git_commit=runtime_info.git_commit,
+        package_versions=package_versions(),
         notes=notes,
     )
 

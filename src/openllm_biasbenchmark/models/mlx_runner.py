@@ -159,7 +159,7 @@ class MLXModelRunner(ModelRunner):
                 self._model,
                 self._tokenizer,
                 prompt=prompt,
-                max_tokens=max_tokens,
+                max_tokens=min(max_tokens, self.max_tokens_override or max_tokens),
                 sampler=make_sampler(temp=temperature, top_p=top_p),
             )
             parts = []

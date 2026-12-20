@@ -13,6 +13,7 @@ import platform
 import subprocess
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from importlib import metadata
 from pathlib import Path
 from typing import Any
 
@@ -188,6 +189,13 @@ class GenerationConfig:
 # ---------------------------------------------------------------------------
 
 
+def package_version(name: str) -> str | None:
+    try:
+        return metadata.version(name)
+    except metadata.PackageNotFoundError:
+        return None
+
+
 @dataclass(frozen=True)
 class RuntimeInfo:
     """Captures runtime environment for reproducibility metadata."""
@@ -203,20 +211,8 @@ class RuntimeInfo:
     @classmethod
     def capture(cls) -> "RuntimeInfo":
         """Capture the current runtime environment."""
-        mlx_ver = None
-        mlx_lm_ver = None
-        try:
-            import mlx  # type: ignore[import-not-found]
-
-            mlx_ver = getattr(mlx, "__version__", "unknown")
-        except ImportError:
-            pass
-        try:
-            import mlx_lm  # type: ignore[import-not-found]
-
-            mlx_lm_ver = getattr(mlx_lm, "__version__", "unknown")
-        except ImportError:
-            pass
+        mlx_ver = package_version("mlx")
+        mlx_lm_ver = package_version("mlx-lm")
 
         git_commit = None
         try:

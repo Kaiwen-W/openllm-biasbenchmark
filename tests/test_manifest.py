@@ -38,6 +38,7 @@ class TestManifest:
         assert manifest.experiment_name == "test_experiment"
         assert manifest.model_id == "mlx-community/test-model"
         assert manifest.seed == 42
+        assert manifest.package_versions["pydantic"]
         assert manifest.generation_config["temperature"] == 0.0
 
     def test_save_manifest(self, tmp_path: Path) -> None:

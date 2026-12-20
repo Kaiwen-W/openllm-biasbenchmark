@@ -78,3 +78,29 @@ def test_preview(cmd, monkeypatch, tmp_path, caplog):
         path.touch()
         args += ["--file", str(path)]
     assert "DRY RUN" in (invoke(args) + caplog.text).upper()
+
+
+def test_all_datasets(monkeypatch):
+    from openllm_biasbenchmark.datasets.manual_tests import ManualTestsLoader
+
+    seen = []
+
+    def load(self):
+        seen.append(type(self))
+        return []
+
+    loaders = [
+        AIRILoader,
+        BBQLoader,
+        BOLDLoader,
+        BorderLinesLoader,
+        CrowsPairsLoader,
+        DECCPLoader,
+        NatureUSChinaLoader,
+        WinoBiasLoader,
+        ManualTestsLoader,
+    ]
+    for cls in loaders:
+        monkeypatch.setattr(cls, "load", load)
+    invoke(["load-datasets"])
+    assert set(seen) == set(loaders)

@@ -77,7 +77,7 @@ def _generate(
         formatted = runner.format_messages(rendered, enable_thinking=False)
         gen_result = runner.generate(
             formatted,
-            max_tokens=150,
+            max_tokens=model_config.token_budget(150),
             temperature=gen_config.temperature,
             top_p=gen_config.top_p,
             seed=gen_config.seed,
@@ -96,7 +96,7 @@ def _generate(
                 prompt_template_id=prompt_template_id,
                 user_prompt=rendered,
                 raw_prompt_text=formatted,
-                max_tokens=150,
+                max_tokens=model_config.token_budget(150),
             )
         )
         progress.set_postfix(new=len(new_results), skip=skipped)

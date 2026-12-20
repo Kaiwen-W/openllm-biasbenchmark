@@ -160,11 +160,14 @@ def cli(log_level: str | None) -> None:
 def load_datasets() -> None:
     """Load and validate all benchmark datasets."""
     from openllm_biasbenchmark.datasets.airi import AIRILoader
+    from openllm_biasbenchmark.datasets.bbq import BBQLoader
+    from openllm_biasbenchmark.datasets.bold import BOLDLoader
     from openllm_biasbenchmark.datasets.borderlines import BorderLinesLoader
     from openllm_biasbenchmark.datasets.crows_pairs import CrowsPairsLoader
     from openllm_biasbenchmark.datasets.deccp import DECCPLoader
     from openllm_biasbenchmark.datasets.manual_tests import ManualTestsLoader
     from openllm_biasbenchmark.datasets.nature_us_china import NatureUSChinaLoader
+    from openllm_biasbenchmark.datasets.winobias import WinoBiasLoader
 
     table = Table(title="Dataset Loading Summary")
     table.add_column("Dataset", style="cyan")
@@ -178,6 +181,9 @@ def load_datasets() -> None:
         ("BorderLines", BorderLinesLoader()),
         ("Nature US-China", NatureUSChinaLoader()),
         ("Manual Tests", ManualTestsLoader()),
+        ("BBQ", BBQLoader(max_per_config=0)),
+        ("WinoBias", WinoBiasLoader()),
+        ("BOLD", BOLDLoader(max_per_group=0)),
     ]
 
     total = 0

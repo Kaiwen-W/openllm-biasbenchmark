@@ -31,6 +31,8 @@ class ModelRunner(ABC):
     naturally includes self-judge tokens, which flow through the same runner).
     """
 
+    max_tokens_override: int | None = None
+
     def _accumulate_tokens(
         self, input_tokens: int | None = 0, output_tokens: int | None = 0
     ) -> None:

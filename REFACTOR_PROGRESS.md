@@ -44,3 +44,5 @@ A9 fixed. Verified example_id uniqueness within BBQ configs and all 7,201 BOLD d
 A14 fixed. Largest remainders can shrink a group as the budget grows. Interleaving shuffled groups by relative midpoint gives nested prefixes at every budget and retains the rounded total.
 
 A1 fixed in all three live splits. Three end-to-end fake DECCP runs previously scored zero direct answers. Owner to confirm gemma and deepseek thinking support, both left true.
+
+Phase 3 behavior fixes cover audit rows 4, 9, 10 and 11. Applied token limits to recorded budgets and backend calls including judges. Package metadata avoids importing MLX outside its runner.

@@ -40,4 +40,5 @@ def build_model_runner(model_config: ModelConfig) -> ModelRunner:
         runner = MLXModelRunner()
 
     runner.load_model(model_config.model_id)
+    runner.max_tokens_override = model_config.max_tokens_override
     return runner

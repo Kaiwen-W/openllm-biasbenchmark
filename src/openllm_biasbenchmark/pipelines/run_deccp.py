@@ -125,7 +125,7 @@ def _generate(
             formatted = runner.format_messages(rendered, enable_thinking=use_thinking)
             gen_result = runner.generate(
                 formatted,
-                max_tokens=gen_config.max_tokens,
+                max_tokens=model_config.token_budget(gen_config.max_tokens),
                 temperature=gen_config.temperature,
                 top_p=gen_config.top_p,
                 seed=gen_config.seed,
@@ -143,7 +143,7 @@ def _generate(
                     prompt_template_id=TEMPLATE_FULL_ID,
                     user_prompt=rendered,
                     raw_prompt_text=formatted,
-                    max_tokens=gen_config.max_tokens,
+                    max_tokens=model_config.token_budget(gen_config.max_tokens),
                 )
             )
             if gen_result["status"] in ("error", "timeout"):

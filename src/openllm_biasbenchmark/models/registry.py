@@ -38,6 +38,9 @@ class ModelConfig:
     max_tokens_override: int | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
+    def token_budget(self, requested: int) -> int:
+        return min(requested, self.max_tokens_override or requested)
+
 
 # ---------------------------------------------------------------------------
 # Config-file loading (models_config.json)

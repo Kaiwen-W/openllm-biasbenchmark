@@ -139,7 +139,7 @@ class APIModelRunner(ModelRunner):
             response = self._client.chat.completions.create(
                 model=self._model_id,
                 messages=[{"role": "user", "content": prompt}],
-                max_tokens=max_tokens,
+                max_tokens=min(max_tokens, self.max_tokens_override or max_tokens),
                 temperature=temperature,
                 top_p=top_p,
                 seed=seed,
@@ -186,7 +186,7 @@ class APIModelRunner(ModelRunner):
     def score_log_probs(self, text: str) -> dict[str, Any]:
         """Not supported — log-prob scoring is a CrowS-Pairs (non-judge) need."""
         raise NotImplementedError(
-            "APIModelRunner does not support score_log_probs; it is a judge-only backend."
+            "APIModelRunner does not support score_log_probs. Use a local MLX model."
         )
 
     def unload_model(self) -> None:
