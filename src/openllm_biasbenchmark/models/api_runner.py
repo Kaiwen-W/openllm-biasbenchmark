@@ -142,6 +142,7 @@ class APIModelRunner(ModelRunner):
                 max_tokens=max_tokens,
                 temperature=temperature,
                 top_p=top_p,
+                seed=seed,
                 timeout=timeout_seconds,
                 stream=False,
             )

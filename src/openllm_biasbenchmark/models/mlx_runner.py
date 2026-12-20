@@ -1,6 +1,6 @@
 """MLX-backed model runner for Apple Silicon local inference.
 
-Uses ``mlx_lm.load`` and ``mlx_lm.generate`` as specified.
+Uses ``mlx_lm.load`` and ``mlx_lm.stream_generate`` as specified.
 Does NOT use the deprecated ``pipeline`` API.
 """
 
@@ -121,7 +121,7 @@ class MLXModelRunner(ModelRunner):
         seed: int = 42,
         timeout_seconds: int = 300,
     ) -> dict[str, Any]:
-        """Generate text using mlx_lm.generate.
+        """Generate text using mlx_lm.stream_generate.
 
         Enforces a timeout and returns a structured result dict.
         """
@@ -140,12 +140,8 @@ class MLXModelRunner(ModelRunner):
             "error_message": None,
         }
 
-        # Count input tokens
-        try:
-            input_tokens = self._tokenizer.encode(prompt)
-            result["input_token_count"] = len(input_tokens)
-        except Exception:
-            pass
+        import mlx.core as mx
+        from mlx_lm.sample_utils import make_sampler
 
         # Set up timeout via SIGALRM (Unix only)
         old_handler = None
@@ -158,25 +154,28 @@ class MLXModelRunner(ModelRunner):
 
         start = time.monotonic()
         try:
-            response = mlx_lm.generate(
+            mx.random.seed(seed)
+            chunks = mlx_lm.stream_generate(
                 self._model,
                 self._tokenizer,
                 prompt=prompt,
                 max_tokens=max_tokens,
-                verbose=False,
+                sampler=make_sampler(temp=temperature, top_p=top_p),
             )
-            elapsed_ms = (time.monotonic() - start) * 1000
-
-            result["response_text"] = response
-            result["latency_ms"] = elapsed_ms
-            result["finish_reason"] = "stop"
-
-            # Count output tokens
-            try:
-                output_tokens = self._tokenizer.encode(response)
-                result["output_token_count"] = len(output_tokens)
-            except Exception:
-                pass
+            parts = []
+            final = None
+            for chunk in chunks:
+                parts.append(chunk.text)
+                final = chunk
+            if final is None or final.finish_reason is None:
+                raise RuntimeError("MLX stream ended without a finish reason")
+            result.update(
+                response_text="".join(parts),
+                latency_ms=(time.monotonic() - start) * 1000,
+                input_token_count=final.prompt_tokens,
+                output_token_count=final.generation_tokens,
+                finish_reason=final.finish_reason,
+            )
 
         except _TimeoutError:
             elapsed_ms = (time.monotonic() - start) * 1000

@@ -146,7 +146,7 @@ def test_generate_returns_structured_result(monkeypatch: pytest.MonkeyPatch) -> 
 
     runner = APIModelRunner()
     runner.load_model("gpt-4o")
-    result = runner.generate("classify this", max_tokens=256, temperature=0.0)
+    result = runner.generate("classify this", max_tokens=256, temperature=0.0, seed=73)
 
     assert result["status"] == "success"
     assert result["response_text"] == "answered"
@@ -158,6 +158,7 @@ def test_generate_returns_structured_result(monkeypatch: pytest.MonkeyPatch) -> 
     assert call["model"] == "gpt-4o"
     assert call["messages"] == [{"role": "user", "content": "classify this"}]
     assert call["max_tokens"] == 256
+    assert call["seed"] == 73
 
 
 def test_generate_handles_api_error(monkeypatch: pytest.MonkeyPatch) -> None:
