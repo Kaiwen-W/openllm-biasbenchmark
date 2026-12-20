@@ -138,3 +138,5 @@ Integration coverage also caught an identity field masking the geopolitical judg
 BBQ now uses the shared generation log. Unreadable choices remain successful answers and contribute to parse error metrics. Both social reporting and DeepEval now read BBQ reports from the new layout.
 
 DeepEval verdict keys include BiasMetric and its installed package version. Failed measurements are retried and excluded from means. The combined report uses the most recently rebuilt judge report for the requested track and records the judge.
+
+WinoBias now resumes each selected answer, reports successful resolutions by config and occupation type, and feeds the combined report.

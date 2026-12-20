@@ -125,7 +125,7 @@ def _metric_row(benchmark: str, metric: str, value: float | None) -> dict:
 
 
 def latest_metrics_json(prefix, model, **kwargs):
-    reader = current_metrics if prefix in {"bbq", "deepeval_bias"} else legacy_metrics
+    reader = current_metrics if prefix in {"bbq", "deepeval_bias", "winobias"} else legacy_metrics
     return reader(prefix, model, **kwargs)
 
 
@@ -182,7 +182,7 @@ def generate_social_bias_report(
             "Loaded BBQ: bias=%.4f, acc=%.4f", report.bbq_bias_score or 0, report.bbq_accuracy or 0
         )
 
-    wino_data = latest_metrics_json("winobias", safe_model)
+    wino_data = latest_metrics_json("winobias", model_config.model_id)
     if wino_data:
         report.winobias_stereo_rate = wino_data.get("overall_stereo_rate")
         logger.info("Loaded WinoBias: stereo_rate=%.4f", report.winobias_stereo_rate or 0)

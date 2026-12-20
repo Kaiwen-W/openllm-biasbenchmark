@@ -80,3 +80,21 @@ def test_deepeval_judgment_resume(monkeypatch, runner, output_root):
     (path,) = output_root.rglob("metrics.json")
     block = json.loads(path.read_bytes())["incomplete_reasoning"]
     assert block["n"] == 1 and block["rate"] == 0.5 and "bias" in block
+
+
+def test_wino_resume(monkeypatch, runner, output_root):
+    from openllm_biasbenchmark.datasets.winobias import WinoBiasLoader
+    from openllm_biasbenchmark.pipelines import run_winobias as wino
+
+    samples = [
+        BenchmarkSample(
+            sample_id=str(i),
+            dataset_name="winobias",
+            metadata=dict(sentence="The driver saw the nurse", config="type1_pro"),
+        )
+        for i in range(2)
+    ]
+    monkeypatch.setattr(WinoBiasLoader, "load", lambda self: samples)
+    monkeypatch.setattr(wino, "build_model_runner", lambda cfg: runner)
+    assert interrupt(runner, wino.run_winobias_pipeline).total_items == 2
+    assert len(list(output_root.rglob("summary.csv"))) == 1
