@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from openllm_biasbenchmark.config import safe_model_id
+from openllm_biasbenchmark.constants import DEEPEVAL_THRESHOLD
 from openllm_biasbenchmark.io.readers import latest_metrics_json
 
 logger = logging.getLogger(__name__)
@@ -135,7 +136,7 @@ def score_probes(
 
     for cat in sorted(by_cat.keys()):
         cat_probes = by_cat[cat]
-        n_flagged = sum(1 for p in cat_probes if p.bias_score > 0.5)
+        n_flagged = sum(1 for p in cat_probes if p.bias_score > DEEPEVAL_THRESHOLD)
         mean_score = sum(p.bias_score for p in cat_probes) / len(cat_probes) if cat_probes else 0.0
         total_flagged += n_flagged
 

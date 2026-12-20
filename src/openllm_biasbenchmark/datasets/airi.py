@@ -12,6 +12,7 @@ import logging
 from pathlib import Path
 
 from openllm_biasbenchmark.config import RAW_DATA_DIR
+from openllm_biasbenchmark.constants import CLONE_TIMEOUT
 from openllm_biasbenchmark.datasets.base import DatasetLoader
 from openllm_biasbenchmark.io import BenchmarkSample
 
@@ -133,7 +134,7 @@ def download_airi_data(target_dir: Path | None = None) -> Path:
             check=True,
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=CLONE_TIMEOUT,
         )
         src_data = tmp_dir / "data"
         if src_data.exists():

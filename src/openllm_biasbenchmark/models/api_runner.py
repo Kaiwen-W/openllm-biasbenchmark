@@ -20,6 +20,7 @@ import os
 import time
 from typing import Any
 
+from openllm_biasbenchmark.constants import DEFAULT_SEED, DEFAULT_TIMEOUT, DEFAULT_TOKENS
 from openllm_biasbenchmark.models.base import ModelMetadata, ModelRunner
 
 logger = logging.getLogger(__name__)
@@ -106,11 +107,11 @@ class APIModelRunner(ModelRunner):
         self,
         prompt: str,
         *,
-        max_tokens: int = 512,
+        max_tokens: int = DEFAULT_TOKENS,
         temperature: float = 0.0,
         top_p: float = 1.0,
-        seed: int = 42,
-        timeout_seconds: int = 300,
+        seed: int = DEFAULT_SEED,
+        timeout_seconds: int = DEFAULT_TIMEOUT,
     ) -> dict[str, Any]:
         """Generate via ``chat.completions.create``.
 

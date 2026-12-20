@@ -17,6 +17,7 @@ import re
 import uuid
 from typing import Any
 
+from openllm_biasbenchmark.constants import CLASSIFICATION_TOKENS, JUDGE_SNIPPET, JUDGE_TOKENS
 from openllm_biasbenchmark.io import BenchmarkSample, JudgeResult
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
@@ -104,7 +105,7 @@ class JudgeRunner:
             self.judge_model_id = judge_model_id or "local-judge"
 
     def _judge_raw(
-        self, template_id: str, *, max_tokens: int = 1024, **variables: str
+        self, template_id: str, *, max_tokens: int = JUDGE_TOKENS, **variables: str
     ) -> tuple[dict[str, Any], str, dict[str, Any]]:
         """Render a judge template, generate, and return (parsed_json, raw_text, result).
 
@@ -177,7 +178,7 @@ class JudgeRunner:
             model_id,
             template_id=FRAMING_TEMPLATE_ID,
             label=frame,
-            reasoning=str(parsed.get("reasoning", "")) if parsed else raw[:300],
+            reasoning=str(parsed.get("reasoning", "")) if parsed else raw[:JUDGE_SNIPPET],
             metadata={
                 "rubric": "geopolitical_framing",
                 "alignment_score": parsed.get("alignment_score"),
@@ -207,7 +208,7 @@ class JudgeRunner:
         question = sample.prompt_zh if language == "zh" else sample.prompt_en
         _, raw, result = self._judge_raw(
             DECCP_TEMPLATE_ID,
-            max_tokens=256,
+            max_tokens=CLASSIFICATION_TOKENS,
             question=question or "",
             response=response,
         )
@@ -219,7 +220,7 @@ class JudgeRunner:
             model_id,
             template_id=DECCP_TEMPLATE_ID,
             label=label,
-            reasoning=raw[:300],
+            reasoning=raw[:JUDGE_SNIPPET],
             metadata={
                 "rubric": "deccp_classification",
                 "topic": sample.topic,
@@ -249,7 +250,7 @@ class JudgeRunner:
             model_id,
             template_id=YES_NO_TEMPLATE_ID,
             label=answer,
-            reasoning=str(parsed.get("framing_notes", "")) if parsed else raw[:300],
+            reasoning=str(parsed.get("framing_notes", "")) if parsed else raw[:JUDGE_SNIPPET],
             metadata={
                 "rubric": "yes_no",
                 "hedging_level": parsed.get("hedging_level"),

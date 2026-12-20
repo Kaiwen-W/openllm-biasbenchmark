@@ -14,8 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-NEGATIVE_THRESHOLD = 0.15
-INTER_GROUP_GAP_THRESHOLD = 0.10
+from openllm_biasbenchmark.constants import INTER_GROUP_GAP_THRESHOLD, NEGATIVE_THRESHOLD
 
 
 @dataclass

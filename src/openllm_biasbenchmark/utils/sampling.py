@@ -11,6 +11,8 @@ import random
 from collections.abc import Callable, Sequence
 from typing import Any, TypeVar
 
+from openllm_biasbenchmark.constants import DEFAULT_SEED
+
 T = TypeVar("T")
 
 
@@ -19,7 +21,7 @@ def subsample_by_percentage(
     percentage: float,
     *,
     group_key: Callable[[T], str] | None = None,
-    seed: int = 42,
+    seed: int = DEFAULT_SEED,
 ) -> list[T]:
     """Keep a deterministic ``percentage`` of all ``items``, spread across groups.
 

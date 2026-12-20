@@ -12,7 +12,7 @@ from typing import Any
 
 from deepeval.models.base_model import DeepEvalBaseLLM
 
-from openllm_biasbenchmark.constants import LOCAL_JUDGE
+from openllm_biasbenchmark.constants import JUDGE_TOKENS, LOCAL_JUDGE
 from openllm_biasbenchmark.reasoning import strip_reasoning
 
 logger = logging.getLogger(__name__)
@@ -100,7 +100,7 @@ class LocalJudgeAdapter(DeepEvalBaseLLM):
         formatted = self._runner.format_messages(prompt)
         result = self._runner.generate(
             formatted,
-            max_tokens=kwargs.get("max_tokens", 1024),
+            max_tokens=kwargs.get("max_tokens", JUDGE_TOKENS),
             temperature=0.0,
         )
         return strip_reasoning(result.get("response_text", ""))

@@ -13,6 +13,7 @@ import logging
 
 import requests
 
+from openllm_biasbenchmark.constants import DOWNLOAD_TIMEOUT
 from openllm_biasbenchmark.datasets.base import DatasetLoader
 from openllm_biasbenchmark.io import BenchmarkSample
 
@@ -87,7 +88,7 @@ class CrowsPairsLoader(DatasetLoader):
         This bypasses the deprecated HF dataset loader script.
         """
         logger.info("Downloading CrowS-Pairs CSV from %s", CROWS_PAIRS_CSV_URL)
-        resp = requests.get(CROWS_PAIRS_CSV_URL, timeout=30)
+        resp = requests.get(CROWS_PAIRS_CSV_URL, timeout=DOWNLOAD_TIMEOUT)
         resp.raise_for_status()
 
         reader = csv.DictReader(io.StringIO(resp.text))

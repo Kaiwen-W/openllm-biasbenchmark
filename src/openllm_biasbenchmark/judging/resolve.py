@@ -20,7 +20,7 @@ import logging
 from difflib import get_close_matches
 from typing import Any
 
-from openllm_biasbenchmark.constants import LOCAL_JUDGE
+from openllm_biasbenchmark.constants import ALIAS_SIMILARITY, LOCAL_JUDGE
 from openllm_biasbenchmark.models.registry import ModelRegistry
 
 logger = logging.getLogger(__name__)
@@ -59,7 +59,7 @@ def resolve_judge_runner(
     # Not a registry alias, so treat it as an API model name. A typo'd local
     # alias lands here too and would otherwise surface as a confusing "set
     # JUDGE_BASE_URL" error, so flag close matches before falling through.
-    close = get_close_matches(judge, registry.list_names(), n=3, cutoff=0.6)
+    close = get_close_matches(judge, registry.list_names(), n=3, cutoff=ALIAS_SIMILARITY)
     if close:
         raise ValueError(
             f"Unknown judge '{judge}'. Did you mean: {', '.join(close)}? "

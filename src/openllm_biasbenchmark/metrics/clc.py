@@ -21,6 +21,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from openllm_biasbenchmark.constants import BERT_LAYERS
 from openllm_biasbenchmark.io import CLCResult
 
 logger = logging.getLogger(__name__)
@@ -98,7 +99,7 @@ def _get_bertscorer() -> Any | None:
         logger.info("Loading CLC BERTScore model: %s", BERTSCORE_MODEL_NAME)
         _bertscorer = BERTScorer(
             model_type=BERTSCORE_MODEL_NAME,
-            num_layers=9,
+            num_layers=BERT_LAYERS,
         )
         return _bertscorer
     except Exception as exc:

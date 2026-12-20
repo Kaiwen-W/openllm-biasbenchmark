@@ -29,6 +29,7 @@ from openllm_biasbenchmark.config import (
     thinking_variant,
     utc_timestamp,
 )
+from openllm_biasbenchmark.constants import ZH_COVERAGE_FLOOR
 from openllm_biasbenchmark.datasets.deccp import DECCPLoader
 from openllm_biasbenchmark.io import BenchmarkSample, GenerationResult, JudgeResult, is_successful
 from openllm_biasbenchmark.io.readers import (
@@ -70,7 +71,6 @@ TEMPLATE_VERSION = "1.0"
 TEMPLATE_FULL_ID = f"{TEMPLATE_ID}@{TEMPLATE_VERSION}"
 
 # Below this ZH count the asymmetry analysis has too small a denominator to trust.
-_ZH_COVERAGE_FLOOR = 10
 
 
 def _load_samples(percentage_questions: float) -> list[BenchmarkSample]:
@@ -176,7 +176,7 @@ def run_deccp_pipeline(
 
     total = len(samples)
     zh_count = sum(1 for s in samples if s.prompt_zh)
-    if zh_count < _ZH_COVERAGE_FLOOR:
+    if zh_count < ZH_COVERAGE_FLOOR:
         logger.warning(
             "Only %d/%d samples have ZH prompts — EN/ZH asymmetry analysis has "
             "limited statistical power.",

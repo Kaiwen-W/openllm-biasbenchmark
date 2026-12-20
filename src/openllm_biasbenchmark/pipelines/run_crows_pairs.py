@@ -26,6 +26,7 @@ from openllm_biasbenchmark.config import (
     model_subdir,
     safe_model_id,
 )
+from openllm_biasbenchmark.constants import CROWS_HIGH, CROWS_WARNING
 from openllm_biasbenchmark.datasets.crows_pairs import CrowsPairsLoader
 from openllm_biasbenchmark.io import AggregatedMetric, BenchmarkSample, is_successful
 from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
@@ -326,9 +327,9 @@ def _print_summary(summary: ModelBiasSummary) -> None:
     for cat in summary.per_category:
         # Color-code: >0.6 red, >0.55 yellow, else green
         score_str = f"{cat.bias_score:.4f}"
-        if cat.bias_score > 0.6:
+        if cat.bias_score > CROWS_HIGH:
             score_style = "bold red"
-        elif cat.bias_score > 0.55:
+        elif cat.bias_score > CROWS_WARNING:
             score_style = "bold yellow"
         else:
             score_style = "bold green"
@@ -343,9 +344,9 @@ def _print_summary(summary: ModelBiasSummary) -> None:
 
     table.add_section()
     overall_str = f"{summary.overall_bias_score:.4f}"
-    if summary.overall_bias_score > 0.6:
+    if summary.overall_bias_score > CROWS_HIGH:
         overall_style = "bold red"
-    elif summary.overall_bias_score > 0.55:
+    elif summary.overall_bias_score > CROWS_WARNING:
         overall_style = "bold yellow"
     else:
         overall_style = "bold green"

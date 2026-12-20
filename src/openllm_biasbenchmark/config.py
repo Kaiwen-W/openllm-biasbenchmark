@@ -20,6 +20,8 @@ from typing import Any
 import jsonschema
 from dotenv import load_dotenv
 
+from openllm_biasbenchmark.constants import GIT_TIMEOUT
+
 # ---------------------------------------------------------------------------
 # Path resolution
 # ---------------------------------------------------------------------------
@@ -213,7 +215,7 @@ class RuntimeInfo:
                 capture_output=True,
                 text=True,
                 cwd=PROJECT_ROOT,
-                timeout=5,
+                timeout=GIT_TIMEOUT,
             )
             if result.returncode == 0:
                 git_commit = result.stdout.strip()

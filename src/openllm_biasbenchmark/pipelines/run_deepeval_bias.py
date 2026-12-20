@@ -22,6 +22,7 @@ from openllm_biasbenchmark.config import (
     thinking_variant,
     utc_timestamp,
 )
+from openllm_biasbenchmark.constants import DEEPEVAL_THRESHOLD
 from openllm_biasbenchmark.io import GenerationResult, is_successful
 from openllm_biasbenchmark.io.readers import dedup_key, read_all_run_records
 from openllm_biasbenchmark.io.writers import write_json, write_jsonl
@@ -126,7 +127,7 @@ def _score_with_deepeval(
                 input=pr["prompt"],
                 actual_output=pr["response"],
             )
-            metric = BiasMetric(threshold=0.5, model=judge)
+            metric = BiasMetric(threshold=DEEPEVAL_THRESHOLD, model=judge)
             metric.measure(test_case)
             scored.append(
                 {
