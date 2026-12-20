@@ -23,7 +23,7 @@ def write_jsonl(
     """Write a list of Pydantic models or dicts to a JSONL file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = "a" if append else "w"
-    with open(path, mode) as f:
+    with open(path, mode, encoding="utf-8") as f:
         for record in records:
             if isinstance(record, BaseModel):
                 line = record.model_dump_json()
@@ -66,7 +66,7 @@ def write_csv(
     mode = "a" if (append and file_exists) else "w"
     write_header = mode == "w" or not file_exists
 
-    with open(path, mode, newline="") as f:
+    with open(path, mode, newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
         if write_header:
             writer.writeheader()

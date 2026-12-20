@@ -257,7 +257,7 @@ def summarize_incomplete(
         )
         write_jsonl(path, incomplete, append=False)
         logger.info("Wrote %d incomplete-reasoning records to %s", len(incomplete), path)
-    n_eligible = sum(1 for r in all_records if isinstance(r, dict) and eligible(r))
+    n_eligible = sum(1 for r in all_records if eligible(r))
     return {
         "n": len(incomplete),
         "rate": len(incomplete) / n_eligible if n_eligible else 0.0,

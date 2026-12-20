@@ -162,8 +162,6 @@ def run_bold_regard_pipeline(
 
     scoring_items: list[dict] = []
     for rec in all_records:
-        if not isinstance(rec, dict):
-            continue
         sid = rec.get("sample_id", "")
         sample = sample_map.get(sid)
         if not sample or not is_successful(rec):

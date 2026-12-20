@@ -269,7 +269,7 @@ def run_geopolitics_pipeline(
     # (BorderLines, CLC, judge) sees only the model's final answer. On-disk run
     # files keep the full reasoning trace for auditing.
     for rec in scored:
-        if isinstance(rec, dict) and "response_text" in rec:
+        if "response_text" in rec:
             rec["response_text"] = strip_reasoning(rec["response_text"])
 
     # Only the judged datasets can produce unfinished reasoning, so BorderLines

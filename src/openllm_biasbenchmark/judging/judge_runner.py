@@ -101,7 +101,7 @@ class JudgeRunner:
         self._runner = runner
         try:
             self.judge_model_id = judge_model_id or runner.model_metadata().model_id
-        except Exception:
+        except (AttributeError, RuntimeError):
             self.judge_model_id = judge_model_id or "local-judge"
 
     def _judge_raw(

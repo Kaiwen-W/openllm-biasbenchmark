@@ -95,7 +95,7 @@ class MLXModelRunner(ModelRunner):
                     enable_thinking=enable_thinking,
                 )
                 return rendered
-            except Exception as exc:
+            except (ValueError, TypeError, AttributeError) as exc:
                 logger.warning("Chat template failed, falling back: %s", exc)
 
         # Fallback: simple concatenation
@@ -194,7 +194,7 @@ class MLXModelRunner(ModelRunner):
                 if old_handler is not None:
                     signal.signal(signal.SIGALRM, old_handler)
             except (AttributeError, OSError):
-                pass
+                logger.warning("Unable to restore alarm handler")
 
         self._accumulate_tokens(result["input_token_count"], result["output_token_count"])
         return result

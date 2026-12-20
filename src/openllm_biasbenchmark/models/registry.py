@@ -92,7 +92,7 @@ def load_models_config(path: Path | None = None) -> dict[str, ModelConfig]:
     if not path.exists():
         raise FileNotFoundError(f"Models config not found: {path}")
 
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         raw = json.load(f)
 
     jsonschema.validate(instance=raw, schema=MODELS_CONFIG_SCHEMA)

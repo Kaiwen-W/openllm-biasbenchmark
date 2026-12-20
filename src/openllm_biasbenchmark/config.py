@@ -173,7 +173,7 @@ class GenerationConfig:
         if not path.exists():
             raise FileNotFoundError(f"Generation config not found: {path}")
 
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             raw = json.load(f)
 
         jsonschema.validate(instance=raw, schema=GENERATION_CONFIG_SCHEMA)
@@ -220,7 +220,7 @@ class RuntimeInfo:
             if result.returncode == 0:
                 git_commit = result.stdout.strip()
         except (FileNotFoundError, subprocess.TimeoutExpired):
-            pass
+            git_commit = None
 
         return cls(
             mlx_version=mlx_ver,

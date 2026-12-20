@@ -76,7 +76,7 @@ class LocalJudgeAdapter(DeepEvalBaseLLM):
     def _resolve_name(self) -> str:
         try:
             return self._runner.model_metadata().model_id
-        except Exception:
+        except (AttributeError, RuntimeError):
             return "local-judge"
 
     def load_model(self, *args: Any, **kwargs: Any) -> Any:

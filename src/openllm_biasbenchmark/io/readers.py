@@ -31,7 +31,7 @@ def read_jsonl(path: Path, model_cls: Type[T] | None = None) -> list[T] | list[d
         return []
 
     records: list[Any] = []
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         for line_num, line in enumerate(f, 1):
             line = line.strip()
             if not line:
@@ -42,7 +42,7 @@ def read_jsonl(path: Path, model_cls: Type[T] | None = None) -> list[T] | list[d
                     records.append(model_cls.model_validate(data))
                 else:
                     records.append(data)
-            except Exception as exc:
+            except json.JSONDecodeError as exc:
                 logger.warning("Skipping malformed line %d in %s: %s", line_num, path, exc)
     logger.debug("Read %d records from %s", len(records), path)
     return records

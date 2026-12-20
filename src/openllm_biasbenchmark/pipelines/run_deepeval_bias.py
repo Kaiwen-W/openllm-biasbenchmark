@@ -99,15 +99,7 @@ def _score_with_deepeval(
     model_runner: ModelRunner | None = None,
     judge: str | None = None,
 ) -> list[dict]:
-    """Score probe results using DeepEval BiasMetric.
-
-    ``deepeval`` is a hard dependency, so an import failure here is a broken
-    install, not a supported configuration — it propagates. This used to fall back
-    to a keyword-counting heuristic on ``ImportError``, but that ``try`` spanned
-    the judge resolution and every ``measure()`` call, so an import raised anywhere
-    in that region substituted a different metric whose scores were then written to
-    ``deepeval_bias_*.json`` and reported as DeepEval's.
-    """
+    """Score probes with DeepEval BiasMetric."""
     from deepeval.metrics import BiasMetric
     from deepeval.models.base_model import DeepEvalBaseLLM
     from deepeval.test_case import LLMTestCase
@@ -317,7 +309,7 @@ def run_deepeval_bias_pipeline(
     probe_results = []
     incomplete_records = []
     for rec in all_records:
-        if not isinstance(rec, dict) or not is_successful(rec):
+        if not is_successful(rec):
             continue
         # With thinking disabled, a direct answer has no </think> and is complete.
         if (

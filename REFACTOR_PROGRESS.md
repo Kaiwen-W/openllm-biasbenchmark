@@ -5,7 +5,7 @@
 - [x] 2 Independent fixes (A5, A4, A8, A6, A10, A9, A14, A1)
 - [x] 3 Documentation and discrepancies
 - [x] 4 Dead code
-- [ ] 5 Shared helpers and constants
+- [x] 5 Shared helpers and constants
 - [ ] 6 Storage
 - [ ] 7 Pipelines (A2, A7, A11, A12, A13). Pause after DECCP for checkpoint B.
 - [ ] 8 Judge routing (A3)
@@ -58,3 +58,5 @@ Phase 5 requires explicit success. Updated partition fixtures to supply status a
 Moved token limits, timeouts, thresholds, truncation lengths and seeds to constants.py. Preserved tuned values and the configurable generation budget.
 
 Three regression tests reproduced silent scorer and template failures. BOLD, CLC and prompt loading now propagate errors. Cached scorer construction retries after failure.
+
+Phase 5 completed explicit UTF-8 for source file I/O and narrowed error handling. Broad catches remain at backend and DeepEval calls which record errors. DeepEval score persistence will migrate after checkpoint B.

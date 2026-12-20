@@ -155,8 +155,6 @@ def run_winobias_pipeline(
     sample_map = {s.sample_id: s for s in samples}
     scoring_items = []
     for rec in all_records:
-        if not isinstance(rec, dict):
-            continue
         sid = rec.get("sample_id", "")
         sample = sample_map.get(sid)
         if sample:

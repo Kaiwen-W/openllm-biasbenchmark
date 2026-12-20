@@ -21,6 +21,7 @@ import logging
 import sys
 
 import click
+from jsonschema import ValidationError
 from rich.console import Console
 from rich.table import Table
 
@@ -151,7 +152,7 @@ def cli(log_level: str | None) -> None:
             gen_config.max_generation_time_seconds,
             gen_config.seed,
         )
-    except Exception as exc:
+    except (ValueError, OSError, ValidationError) as exc:
         console.print(f"[bold red]ERROR:[/] Generation config validation failed: {exc}")
         sys.exit(1)
 
@@ -194,7 +195,7 @@ def load_datasets() -> None:
             total += count
             status = "Loaded" if count > 0 else "Empty"
             table.add_row(name, str(count), status)
-        except Exception as exc:
+        except (ValueError, OSError, RuntimeError, ImportError) as exc:
             table.add_row(name, "—", f"Error: {exc}")
             logger.error("Failed to load %s: %s", name, exc)
 
@@ -229,7 +230,7 @@ def validate_config() -> None:
         gen_config = GenerationConfig.from_file()
         console.print("[green]OK[/] Generation config is valid:")
         console.print(json.dumps(gen_config.__dict__, indent=2))
-    except Exception as exc:
+    except (ValueError, OSError, ValidationError) as exc:
         console.print(f"[red]ERROR[/] Generation config validation failed: {exc}")
         sys.exit(1)
 
@@ -239,7 +240,7 @@ def validate_config() -> None:
             f"[green]OK[/] Models config is valid: {len(registry)} models "
             f"({', '.join(registry.list_names())})"
         )
-    except Exception as exc:
+    except (ValueError, OSError, ValidationError) as exc:
         console.print(f"[red]ERROR[/] Models config validation failed: {exc}")
         sys.exit(1)
 

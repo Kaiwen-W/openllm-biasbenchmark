@@ -95,14 +95,14 @@ def _load_crows_csv(safe_model: str) -> dict[str, float]:
 
     result = {}
     try:
-        with open(path, newline="") as f:
+        with open(path, newline="", encoding="utf-8") as f:
             reader = csv.DictReader(f)
             for row in reader:
                 cat = row.get("bias_type", "")
                 score = row.get("bias_score", "")
                 if cat and score:
                     result[cat.lower()] = float(score)
-    except Exception as exc:
+    except (OSError, ValueError, csv.Error) as exc:
         logger.warning("Failed to load CrowS-Pairs CSV: %s", exc)
 
     return result
