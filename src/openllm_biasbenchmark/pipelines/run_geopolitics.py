@@ -272,7 +272,9 @@ def run_geopolitics_pipeline(
     # With thinking disabled, AIRI/Nature answer directly (no </think>), so nothing
     # is eligible for the incomplete-reasoning split.
     judged_names = (
-        {AIRILoader.DATASET_NAME, NatureUSChinaLoader.DATASET_NAME} if enable_thinking else set()
+        {AIRILoader.DATASET_NAME, NatureUSChinaLoader.DATASET_NAME}
+        if enable_thinking and model_config.supports_thinking
+        else set()
     )
     scored, incomplete = partition_incomplete_reasoning(all_records, eligible_datasets=judged_names)
 

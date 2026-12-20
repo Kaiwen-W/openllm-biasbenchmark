@@ -246,7 +246,8 @@ def run_deccp_pipeline(
     # analysed as a separate "incomplete_reasoning" bucket instead. With thinking
     # disabled, direct answers have no </think>, so nothing is eligible (set()).
     complete, incomplete = partition_incomplete_reasoning(
-        all_records, eligible_datasets=None if enable_thinking else set()
+        all_records,
+        eligible_datasets=None if enable_thinking and model_config.supports_thinking else set(),
     )
     # Every successful DECCP generation is judged, so all of them are eligible.
     incomplete_block = summarize_incomplete(

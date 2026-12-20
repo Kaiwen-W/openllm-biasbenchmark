@@ -2,7 +2,7 @@
 
 - [x] 0 Baseline and dependency setup
 - [x] 1 Test scaffolding
-- [ ] 2 Independent fixes (A5, A4, A8, A6, A10, A9, A14, A1)
+- [x] 2 Independent fixes (A5, A4, A8, A6, A10, A9, A14, A1)
 - [ ] 3 Documentation and discrepancies
 - [ ] 4 Dead code
 - [ ] 5 Shared helpers and constants
@@ -42,3 +42,5 @@ A10 offline fallback only. No author CSV in the checkout or HF cache. Pinned rea
 A9 fixed. Verified example_id uniqueness within BBQ configs and all 7,201 BOLD domain/category/name triples in the local Arrow cache. JSON encoding preserves full names without separator collisions. BBQ and WinoBias propagate config failures.
 
 A14 fixed. Largest remainders can shrink a group as the budget grows. Interleaving shuffled groups by relative midpoint gives nested prefixes at every budget and retains the rounded total.
+
+A1 fixed in all three live splits. Three end-to-end fake DECCP runs previously scored zero direct answers. Owner to confirm gemma and deepseek thinking support, both left true.

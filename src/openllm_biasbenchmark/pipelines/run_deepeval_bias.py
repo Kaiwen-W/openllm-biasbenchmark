@@ -345,7 +345,11 @@ def run_deepeval_bias_pipeline(
         if not isinstance(rec, dict) or rec.get("status") != "success":
             continue
         # With thinking disabled, a direct answer has no </think> and is complete.
-        if enable_thinking and reasoning_incomplete(rec.get("response_text", "")):
+        if (
+            enable_thinking
+            and model_config.supports_thinking
+            and reasoning_incomplete(rec.get("response_text", ""))
+        ):
             incomplete_records.append(rec)
             continue
         # Score the model's final answer, not its <think> scratchpad.
