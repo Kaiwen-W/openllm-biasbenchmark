@@ -39,11 +39,11 @@ from openllm_biasbenchmark.config import (
     thinking_variant,
     utc_timestamp,
 )
+from openllm_biasbenchmark.constants import LOCAL_JUDGE
 from openllm_biasbenchmark.io import BenchmarkSample, JudgeResult
 from openllm_biasbenchmark.io.readers import read_all_judge_records, read_all_run_records
 from openllm_biasbenchmark.io.writers import write_csv, write_json, write_jsonl
 from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
-from openllm_biasbenchmark.judging.local_judge_adapter import LOCAL_JUDGE
 from openllm_biasbenchmark.judging.resolve import resolve_judge_runner
 from openllm_biasbenchmark.metrics.geopolitics import aggregate_judge_labels
 from openllm_biasbenchmark.metrics.refusal import (

@@ -27,7 +27,7 @@ from openllm_biasbenchmark.config import (
     safe_model_id,
 )
 from openllm_biasbenchmark.datasets.crows_pairs import CrowsPairsLoader
-from openllm_biasbenchmark.io import AggregatedMetric, BenchmarkSample
+from openllm_biasbenchmark.io import AggregatedMetric, BenchmarkSample, is_successful
 from openllm_biasbenchmark.io.writers import write_csv, write_jsonl
 from openllm_biasbenchmark.metrics.crows_pairs import (
     ModelBiasSummary,
@@ -139,7 +139,7 @@ def run_crows_pairs_pipeline(
         stereo_result = runner.score_log_probs(stereo_sentence)
         anti_result = runner.score_log_probs(anti_sentence)
 
-        if stereo_result["status"] != "success" or anti_result["status"] != "success":
+        if not is_successful(stereo_result) or not is_successful(anti_result):
             logger.warning(
                 "Log-prob scoring failed for %s: stereo=%s, anti=%s",
                 sample.sample_id,

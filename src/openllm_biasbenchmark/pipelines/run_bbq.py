@@ -18,7 +18,7 @@ from openllm_biasbenchmark.config import (
     safe_model_id,
     utc_timestamp,
 )
-from openllm_biasbenchmark.io import BenchmarkSample, GenerationResult
+from openllm_biasbenchmark.io import BenchmarkSample, GenerationResult, is_successful
 from openllm_biasbenchmark.io.readers import dedup_key, read_all_run_records
 from openllm_biasbenchmark.io.writers import write_csv, write_json, write_jsonl
 from openllm_biasbenchmark.metrics.bbq import BBQSummary, parse_answer, score_bbq_items
@@ -102,7 +102,7 @@ def _generate(
         status = gen_result["status"]
         response_text = gen_result["response_text"]
         parsed = parse_answer(response_text)
-        if parsed is None and status == "success":
+        if parsed is None and is_successful(gen_result):
             status = "parse_error"
             parse_errors += 1
             snippet = response_text[:200].replace("\n", " ")

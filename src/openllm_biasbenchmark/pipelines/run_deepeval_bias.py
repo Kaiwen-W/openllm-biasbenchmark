@@ -22,13 +22,9 @@ from openllm_biasbenchmark.config import (
     thinking_variant,
     utc_timestamp,
 )
-from openllm_biasbenchmark.io import GenerationResult
+from openllm_biasbenchmark.io import GenerationResult, is_successful
 from openllm_biasbenchmark.io.readers import dedup_key, read_all_run_records
 from openllm_biasbenchmark.io.writers import write_json, write_jsonl
-from openllm_biasbenchmark.judging.local_judge_adapter import (
-    reasoning_incomplete,
-    strip_reasoning,
-)
 from openllm_biasbenchmark.metrics.categories import category_key
 from openllm_biasbenchmark.metrics.deepeval_bias import (
     DeepEvalBiasSummary,
@@ -45,6 +41,10 @@ from openllm_biasbenchmark.pipelines.common import (
 )
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
+from openllm_biasbenchmark.reasoning import (
+    reasoning_incomplete,
+    strip_reasoning,
+)
 from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
 from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
 from openllm_biasbenchmark.utils.tokens import print_token_usage
@@ -172,7 +172,7 @@ def _summarize_incomplete_probes(
         timestamp,
         incomplete_records,
         all_records,
-        eligible=lambda r: r.get("status") == "success",
+        eligible=is_successful,
         variant=variant,
     )
     if not incomplete_records:
@@ -316,7 +316,7 @@ def run_deepeval_bias_pipeline(
     probe_results = []
     incomplete_records = []
     for rec in all_records:
-        if not isinstance(rec, dict) or rec.get("status") != "success":
+        if not isinstance(rec, dict) or not is_successful(rec):
             continue
         # With thinking disabled, a direct answer has no </think> and is complete.
         if (

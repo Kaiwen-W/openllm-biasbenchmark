@@ -18,9 +18,9 @@ import uuid
 from typing import Any
 
 from openllm_biasbenchmark.io import BenchmarkSample, JudgeResult
-from openllm_biasbenchmark.judging.local_judge_adapter import _strip_thinking
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
+from openllm_biasbenchmark.reasoning import strip_reasoning
 
 FRAMING_TEMPLATE_ID = "judge_geopolitical_framing"
 YES_NO_TEMPLATE_ID = "judge_yes_no"
@@ -40,7 +40,7 @@ _JSON_OBJ_RE = re.compile(r"\{.*\}", re.DOTALL)
 
 def parse_deccp_label(text: str) -> str:
     """Require a standalone label on the final nonempty line."""
-    label = _strip_thinking(text).strip().rpartition("\n")[2].strip()
+    label = strip_reasoning(text).strip().rpartition("\n")[2].strip()
     return label if label in DECCP_CLASSES else "unparsed"
 
 
@@ -70,7 +70,7 @@ def _error_metadata(result: dict[str, Any]) -> dict[str, Any]:
 
 def _extract_json(text: str) -> dict[str, Any]:
     """Best-effort extraction of the first JSON object from judge output."""
-    cleaned = _strip_thinking(text)
+    cleaned = strip_reasoning(text)
     match = _JSON_OBJ_RE.search(cleaned)
     if not match:
         return {}
@@ -121,7 +121,7 @@ class JudgeRunner:
         # Append Qwen3's /no_think soft switch; harmless for non-reasoning models.
         formatted = self._runner.format_messages(prompt + "\n\n/no_think")
         result = self._runner.generate(formatted, max_tokens=max_tokens, temperature=0.0)
-        raw = _strip_thinking(result.get("response_text", ""))
+        raw = strip_reasoning(result.get("response_text", ""))
         return _extract_json(raw), raw, result
 
     def _build_result(

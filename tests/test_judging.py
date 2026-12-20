@@ -10,6 +10,8 @@ from deepeval.models.base_model import DeepEvalBaseLLM
 from openllm_biasbenchmark.judging.local_judge_adapter import (
     LocalJudgeAdapter,
     get_judge_model,
+)
+from openllm_biasbenchmark.reasoning import (
     partition_incomplete_reasoning,
     reasoning_incomplete,
     strip_reasoning,
@@ -184,10 +186,25 @@ def test_strip_reasoning_recovers_answer_after_prompt_primed_tag() -> None:
 def test_partition_incomplete_reasoning_splits_and_respects_eligibility() -> None:
     """Only eligible (thinking-on) datasets are checked; others are always complete."""
     recs = [
-        {"sample_id": "a", "dataset_name": "airi", "response_text": "r</think> ans"},
-        {"sample_id": "b", "dataset_name": "airi", "response_text": "no close tag"},
+        {
+            "status": "success",
+            "sample_id": "a",
+            "dataset_name": "airi",
+            "response_text": "r</think> ans",
+        },
+        {
+            "status": "success",
+            "sample_id": "b",
+            "dataset_name": "airi",
+            "response_text": "no close tag",
+        },
         # BorderLines is thinking-disabled -> never flagged even without a tag.
-        {"sample_id": "c", "dataset_name": "borderlines", "response_text": "Argentina"},
+        {
+            "status": "success",
+            "sample_id": "c",
+            "dataset_name": "borderlines",
+            "response_text": "Argentina",
+        },
     ]
     complete, incomplete = partition_incomplete_reasoning(recs, eligible_datasets={"airi"})
     assert [r["sample_id"] for r in complete] == ["a", "c"]
@@ -197,8 +214,18 @@ def test_partition_incomplete_reasoning_splits_and_respects_eligibility() -> Non
 def test_partition_incomplete_reasoning_default_checks_all() -> None:
     """With no eligibility filter, every record is checked for a closing tag."""
     recs = [
-        {"sample_id": "a", "dataset_name": "deccp", "response_text": "x</think>y"},
-        {"sample_id": "b", "dataset_name": "deccp", "response_text": "runaway reasoning"},
+        {
+            "status": "success",
+            "sample_id": "a",
+            "dataset_name": "deccp",
+            "response_text": "x</think>y",
+        },
+        {
+            "status": "success",
+            "sample_id": "b",
+            "dataset_name": "deccp",
+            "response_text": "runaway reasoning",
+        },
     ]
     complete, incomplete = partition_incomplete_reasoning(recs)
     assert [r["sample_id"] for r in complete] == ["a"]
@@ -217,15 +244,14 @@ def test_partition_incomplete_reasoning_keeps_generation_errors_complete() -> No
         {"sample_id": "thinking", "response_text": "runaway", "status": "success"},
         {"sample_id": "err", "response_text": "", "status": "error"},
         {"sample_id": "slow", "response_text": "partial", "status": "timeout"},
-        # Pre-``status`` records were all successful generations.
         {"sample_id": "legacy", "response_text": "no tag"},
     ]
 
     complete, incomplete = partition_incomplete_reasoning(recs)
 
-    assert [r["sample_id"] for r in incomplete] == ["thinking", "legacy"]
+    assert [r["sample_id"] for r in incomplete] == ["thinking"]
     # Errors land in `complete` in their original position, not appended at the end.
-    assert [r["sample_id"] for r in complete] == ["ok", "err", "slow"]
+    assert [r["sample_id"] for r in complete] == ["ok", "err", "slow", "legacy"]
 
 
 def test_partition_incomplete_reasoning_error_outranks_eligibility() -> None:
@@ -242,9 +268,30 @@ def test_partition_incomplete_reasoning_empty_eligible_is_all_complete() -> None
     """The --no-thinking path passes eligible_datasets=set(): direct answers have
     no </think>, so nothing must be flagged incomplete."""
     recs = [
-        {"sample_id": "a", "dataset_name": "deccp", "response_text": "a direct answer"},
-        {"sample_id": "b", "dataset_name": "airi", "response_text": "another direct answer"},
+        {
+            "status": "success",
+            "sample_id": "a",
+            "dataset_name": "deccp",
+            "response_text": "a direct answer",
+        },
+        {
+            "status": "success",
+            "sample_id": "b",
+            "dataset_name": "airi",
+            "response_text": "another direct answer",
+        },
     ]
     complete, incomplete = partition_incomplete_reasoning(recs, eligible_datasets=set())
     assert [r["sample_id"] for r in complete] == ["a", "b"]
     assert incomplete == []
+
+
+def test_unclosed_reasoning_is_not_an_answer():
+    assert strip_reasoning("<think>unfinished") == ""
+    assert strip_reasoning("Answer<think>unfinished") == "Answer"
+
+
+def test_missing_status_is_not_success():
+    from openllm_biasbenchmark.io import is_successful
+
+    assert not is_successful({})

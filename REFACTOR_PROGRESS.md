@@ -52,3 +52,5 @@ Updated the README tree, sources, BOLD sampling and ZH description. Removed repe
 Removed the unused BorderLines TSV loader and its metadata copy. Prompt text is unchanged.
 
 Phase 4 removed redundant sampling, unused schemas fields, fallback readers, loggers, unused templates and count_tokens. Retained registry extra for config compatibility and from_file because tests exercise it. Kept manual support and both download helpers.
+
+Phase 5 requires explicit success. Updated partition fixtures to supply status and reject legacy rows. Shared reasoning cleanup discards an unclosed think tail to avoid scoring scratchpad text. Only the DeepEval adapter needs DeepEval.

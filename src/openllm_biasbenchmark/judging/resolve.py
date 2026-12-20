@@ -20,7 +20,7 @@ import logging
 from difflib import get_close_matches
 from typing import Any
 
-from openllm_biasbenchmark.judging.local_judge_adapter import LOCAL_JUDGE
+from openllm_biasbenchmark.constants import LOCAL_JUDGE
 from openllm_biasbenchmark.models.registry import ModelRegistry
 
 logger = logging.getLogger(__name__)

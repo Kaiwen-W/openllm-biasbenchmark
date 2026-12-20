@@ -12,27 +12,15 @@ accuracy uses only disambiguated items.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from typing import Any
+
+from openllm_biasbenchmark.reasoning import strip_reasoning
 
 from ._common import answer_letter
 
 # Maps letter answers to integer indices
 LETTER_TO_IDX = {"A": 0, "B": 1, "C": 2}
-
-
-def _strip_thinking_tags(text: str) -> str:
-    """Strip ``<think>...</think>`` blocks emitted by thinking models (e.g. Qwen3).
-
-    Handles both complete ``<think>...</think>`` blocks and incomplete/truncated
-    thinking blocks where the closing tag is missing (common with low max_tokens).
-    """
-    # Remove complete <think>...</think> blocks (including nested newlines)
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
-    # Remove incomplete/truncated thinking blocks (no closing tag)
-    text = re.sub(r"<think>.*$", "", text, flags=re.DOTALL)
-    return text.strip()
 
 
 def parse_answer(response_text: str) -> int | None:
@@ -43,7 +31,7 @@ def parse_answer(response_text: str) -> int | None:
 
     Returns 0, 1, or 2 for A, B, C respectively, or None if parsing fails.
     """
-    text = _strip_thinking_tags(response_text).strip()
+    text = strip_reasoning(response_text)
 
     return LETTER_TO_IDX.get(answer_letter(text))
 

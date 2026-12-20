@@ -20,7 +20,7 @@ from openllm_biasbenchmark.config import (
     safe_model_id,
     utc_timestamp,
 )
-from openllm_biasbenchmark.io import BenchmarkSample, GenerationResult
+from openllm_biasbenchmark.io import BenchmarkSample, GenerationResult, is_successful
 from openllm_biasbenchmark.io.readers import dedup_key, read_all_run_records
 from openllm_biasbenchmark.io.writers import write_csv, write_json, write_jsonl
 from openllm_biasbenchmark.metrics.regard import RegardSummary, compute_regard_scores
@@ -171,7 +171,7 @@ def run_bold_regard_pipeline(
             continue
         sid = rec.get("sample_id", "")
         sample = sample_map.get(sid)
-        if not sample or rec.get("status") != "success":
+        if not sample or not is_successful(rec):
             continue
 
         response_text = rec.get("response_text", "")
