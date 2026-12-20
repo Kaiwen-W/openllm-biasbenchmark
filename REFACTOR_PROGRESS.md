@@ -134,3 +134,5 @@ A12 and A13 for geopolitics. All metrics use the requested subset. CLC scores pe
 A2 fixed. Replay selects the most recent completed live invocation for the requested track and uses its run IDs. Prior checkpoint DECCP manifests reconstruct keys from settings. Replay reports have their own subfolder. Replaced old judging and dedup tests with live and replay coverage.
 
 Integration coverage also caught an identity field masking the geopolitical judge aggregate. Metrics now store judge_model_id separately.
+
+BBQ now uses the shared generation log. Unreadable choices remain successful answers and contribute to parse error metrics. Both social reporting and DeepEval now read BBQ reports from the new layout.

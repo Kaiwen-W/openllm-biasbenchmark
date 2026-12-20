@@ -127,14 +127,29 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def benchmark_dir(model_id: str, benchmark: str) -> Path:
+    # Escape literal underscores first so a/b and a_b cannot share reports.
+    model = quote(model_id, safe="").replace("_", "%5F").replace("%2F", "_")
+    if model in {"", ".", "..", "runs", "judge", "metrics", "manifests", "figures"}:
+        model = "%00" + model
+    return config.OUTPUT_DIR / model / benchmark
+
+
+def latest_metrics_json(
+    benchmark: str, model_id: str, *, variant: str | None = None
+) -> dict | None:
+    """Use the most recently rebuilt report for one track, never combine judges."""
+    folder = benchmark_dir(model_id, benchmark) / (variant or "default")
+    path = max(folder.glob("*/metrics.json"), key=lambda p: p.stat().st_mtime_ns, default=None)
+    if path is None:
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 class RunStore:
     def __init__(self, model_id: str, benchmark: str, enable_thinking: bool, judge: str | None):
         self.started = now()
-        # Escape literal underscores first so a/b and a_b cannot share reports.
-        model = quote(model_id, safe="").replace("_", "%5F").replace("%2F", "_")
-        if model in {"", ".", "..", "runs", "judge", "metrics", "manifests", "figures"}:
-            model = "%00" + model
-        self.folder = config.OUTPUT_DIR / model / benchmark
+        self.folder = benchmark_dir(model_id, benchmark)
         track = "default" if enable_thinking else "nothink"
         judge_dir = "judge-" + quote(judge, safe="") if judge else "unjudged"
         self.report_dir = self.folder / track / judge_dir

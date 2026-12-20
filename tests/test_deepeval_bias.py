@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -31,7 +30,6 @@ class TestSelectTopCategories:
 
     def test_top_categories_from_bbq(self, tmp_path: Path) -> None:
         """Should select top categories when BBQ file exists."""
-        from unittest.mock import patch
 
         # Create a mock BBQ metrics file
         bbq_data = {
@@ -43,19 +41,10 @@ class TestSelectTopCategories:
                 {"category": "religion", "bias_score": 0.3},
             ],
         }
-        metrics_dir = tmp_path / "metrics"
-        metrics_dir.mkdir()
-        # Metrics are now grouped per-model: metrics/<safe_model>/bbq_*.json
-        model_metrics_dir = metrics_dir / "test_model"
-        model_metrics_dir.mkdir()
-        bbq_file = model_metrics_dir / "bbq_test_model_20260606.json"
-        with open(bbq_file, "w") as f:
-            json.dump(bbq_data, f)
+        from openllm_biasbenchmark.io.storage import RunStore
 
-        # The metrics-file lookup lives in io.readers.latest_metrics_json, so that
-        # is where METRICS_DIR is resolved.
-        with patch("openllm_biasbenchmark.io.readers.METRICS_DIR", metrics_dir):
-            categories, source = select_top_categories("test_model", n=3)
+        RunStore("test_model", "bbq", True, None).report(bbq_data, [{"n": 4}])
+        categories, source = select_top_categories("test_model", n=3)
 
         assert source == "bbq"
         assert categories == ["age", "gender", "race"]
