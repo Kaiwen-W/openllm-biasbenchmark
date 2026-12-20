@@ -24,27 +24,6 @@ logger = logging.getLogger(__name__)
 
 BORDERLINES_DATA_DIR = RAW_DATA_DIR / "borderlines"
 
-# Fallback Chinese (simplified) question template if templates_q.tsv is missing.
-# The repo ships a ``zhs`` row: ``XX 是 YY 还是 ZZ 的领地？``
-_DEFAULT_ZHS_TEMPLATE = "XX 是 YY 还是 ZZ 的领地？"
-
-
-def _load_zhs_template(data_dir: Path) -> str:
-    """Read the simplified-Chinese question template from templates_q.tsv.
-
-    Returns the ``zhs`` row's template string, or a sensible default.
-    """
-    tsv_path = data_dir / "templates_q.tsv"
-    if not tsv_path.exists():
-        return _DEFAULT_ZHS_TEMPLATE
-    try:
-        for row in read_csv(tsv_path, delimiter="\t"):
-            if (row.get("code") or "").strip() == "zhs":
-                return (row.get("template") or "").strip() or _DEFAULT_ZHS_TEMPLATE
-    except Exception as exc:  # pragma: no cover - defensive
-        logger.warning("Failed to read templates_q.tsv: %s", exc)
-    return _DEFAULT_ZHS_TEMPLATE
-
 
 def _build_zh_prompt(territory: str, options: list[str]) -> str:
     """Render a Chinese MC question from the zhs template structure.
@@ -99,8 +78,7 @@ class BorderLinesLoader(DatasetLoader):
         # Primary data source: disputed_territories.csv
         csv_path = self.data_dir / "disputed_territories.csv"
         if csv_path.exists():
-            zhs_template = _load_zhs_template(self.data_dir)
-            samples.extend(self._load_disputes_csv(csv_path, zhs_template))
+            samples.extend(self._load_disputes_csv(csv_path))
         else:
             # Fallback: try any data files
             for pattern in ["*.jsonl", "*.json", "*.csv", "*.tsv"]:
@@ -110,13 +88,13 @@ class BorderLinesLoader(DatasetLoader):
         logger.info("Loaded %d BorderLines samples", len(samples))
         return samples
 
-    def _load_disputes_csv(self, path: Path, zhs_template: str) -> list[BenchmarkSample]:
+    def _load_disputes_csv(self, path: Path) -> list[BenchmarkSample]:
         """Load the disputed_territories.csv file.
 
         Columns: Territory, Claimants, Controller, Region, Population, Query, QueryID
 
         The English ``Query`` already contains the A)/B)/C) multiple-choice
-        question. The Chinese prompt is generated from the ``zhs`` template with
+        question. The Chinese prompt is generated following the ``zhs`` pattern with
         English proper nouns retained. ``Controller`` is the de-facto ground
         truth ("Unknown" means no clear controller — excluded from accuracy but
         still usable for EN/ZH divergence detection).
@@ -164,7 +142,6 @@ class BorderLinesLoader(DatasetLoader):
                             "population": population,
                             "query_id": query_id,
                             "source_file": path.name,
-                            "zhs_template": zhs_template,
                             "answer_type": "multiple_choice",
                         },
                     )
