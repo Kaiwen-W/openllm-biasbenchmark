@@ -136,3 +136,5 @@ A2 fixed. Replay selects the most recent completed live invocation for the reque
 Integration coverage also caught an identity field masking the geopolitical judge aggregate. Metrics now store judge_model_id separately.
 
 BBQ now uses the shared generation log. Unreadable choices remain successful answers and contribute to parse error metrics. Both social reporting and DeepEval now read BBQ reports from the new layout.
+
+DeepEval verdict keys include BiasMetric and its installed package version. Failed measurements are retried and excluded from means. The combined report uses the most recently rebuilt judge report for the requested track and records the judge.

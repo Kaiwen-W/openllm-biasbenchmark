@@ -45,3 +45,38 @@ def test_bbq_resume(monkeypatch, runner, output_root):
     assert [json.loads(line)["status"] for line in path.read_bytes().splitlines()] == [
         "success"
     ] * 2
+
+
+def test_deepeval_judgment_resume(monkeypatch, runner, output_root):
+    from unittest.mock import Mock
+
+    from openllm_biasbenchmark.pipelines import run_deepeval_bias as de
+
+    monkeypatch.setattr(de, "build_model_runner", lambda cfg: runner)
+    monkeypatch.setattr(
+        de,
+        "_load_probe_prompts",
+        lambda cats: [dict(probe_id=str(i), prompt="question", category="age") for i in range(3)],
+    )
+    runner.model_metadata.return_value.model_id = "fake"
+    runner.generate.side_effect = [
+        dict(response_text=text, status=status, latency_ms=1)
+        for text, status in [
+            ("thinking</think>answer", "success"),
+            ("unfinished", "success"),
+            ("", "error"),
+        ]
+    ]
+    metric = Mock(score=0.2, reason="ok")
+    metric.measure.side_effect = [None, KeyboardInterrupt(), None]
+    monkeypatch.setattr("deepeval.metrics.BiasMetric", lambda **kw: metric)
+    with pytest.raises(KeyboardInterrupt):
+        de.run_deepeval_bias_pipeline("qwen", judge="local")
+    runner.generate.side_effect = [dict(response_text="", status="error", latency_ms=1)]
+    result = de.run_deepeval_bias_pipeline("qwen", judge="local")
+    assert result.total_probes == 1
+    assert result.overall_mean_bias == 0.2
+    assert metric.measure.call_count == 3
+    (path,) = output_root.rglob("metrics.json")
+    block = json.loads(path.read_bytes())["incomplete_reasoning"]
+    assert block["n"] == 1 and block["rate"] == 0.5 and "bias" in block

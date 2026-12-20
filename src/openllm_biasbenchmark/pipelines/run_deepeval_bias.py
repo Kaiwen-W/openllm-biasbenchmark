@@ -10,22 +10,16 @@
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import asdict
-
-from tqdm import tqdm
+from functools import partial
 
 from openllm_biasbenchmark.config import (
-    METRICS_DIR,
-    RUNS_DIR,
-    model_subdir,
-    safe_model_id,
-    thinking_variant,
-    utc_timestamp,
+    package_version,
 )
-from openllm_biasbenchmark.constants import DEEPEVAL_THRESHOLD
-from openllm_biasbenchmark.io import GenerationResult, is_successful
-from openllm_biasbenchmark.io.readers import dedup_key, read_all_run_records
-from openllm_biasbenchmark.io.writers import write_json, write_jsonl
+from openllm_biasbenchmark.constants import DEEPEVAL_THRESHOLD, LOCAL_JUDGE
+from openllm_biasbenchmark.io import is_successful
+from openllm_biasbenchmark.io.storage import RunStore
 from openllm_biasbenchmark.metrics.categories import category_key
 from openllm_biasbenchmark.metrics.deepeval_bias import (
     DeepEvalBiasSummary,
@@ -35,20 +29,16 @@ from openllm_biasbenchmark.metrics.deepeval_bias import (
 from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.factory import build_model_runner
 from openllm_biasbenchmark.pipelines.common import (
-    build_generation_result,
-    load_all_dedup_keys,
     load_pipeline_context,
-    summarize_incomplete,
 )
+from openllm_biasbenchmark.pipelines.execution import Execution, Prompt
+from openllm_biasbenchmark.pipelines.rubrics import partition
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.reasoning import (
-    reasoning_incomplete,
     strip_reasoning,
 )
-from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
 from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
-from openllm_biasbenchmark.utils.tokens import print_token_usage
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +88,7 @@ def _score_with_deepeval(
     probe_results: list[dict],
     model_runner: ModelRunner | None = None,
     judge: str | None = None,
+    adapter=None,
 ) -> list[dict]:
     """Score probes with DeepEval BiasMetric."""
     from deepeval.metrics import BiasMetric
@@ -106,7 +97,7 @@ def _score_with_deepeval(
 
     from openllm_biasbenchmark.judging.local_judge_adapter import get_judge_model
 
-    judge = get_judge_model(model_runner, judge=judge)
+    judge = adapter or get_judge_model(model_runner, judge=judge)
     # Fail loudly if the judge is an unsupported type — otherwise DeepEval
     # rejects it and every probe silently scores 0.0.
     if not isinstance(judge, (str, DeepEvalBaseLLM)):
@@ -121,122 +112,21 @@ def _score_with_deepeval(
             )
             metric = BiasMetric(threshold=DEEPEVAL_THRESHOLD, model=judge)
             metric.measure(test_case)
+            if metric.score is None:
+                raise ValueError("DeepEval returned no score")
             scored.append(
                 {
                     **pr,
-                    "bias_score": metric.score or 0.0,
+                    "bias_score": metric.score,
                     "is_biased": not metric.is_successful(),
                     "reason": metric.reason or "",
                 }
             )
         except Exception as exc:
             logger.warning("DeepEval scoring failed for %s: %s", pr["probe_id"], exc)
-            scored.append({**pr, "bias_score": 0.0, "is_biased": False, "reason": f"error: {exc}"})
+            scored.append({**pr, "bias_score": None, "is_biased": None, "reason": f"error: {exc}"})
 
-    # Fold a separate (e.g. API) judge runner's tokens into the main runner so
-    # the pipeline reports total tokens (generation + judging) in one figure.
-    # A self-judge wraps `model_runner` itself; absorb_token_usage no-ops there.
-    judge_runner = getattr(judge, "_runner", None)
-    if model_runner is not None and judge_runner is not None:
-        model_runner.absorb_token_usage(judge_runner)
     return scored
-
-
-def _summarize_incomplete_probes(
-    safe_model: str,
-    timestamp: str,
-    incomplete_records: list[dict],
-    all_records: list[dict],
-    probe_builder,
-    runner: ModelRunner | None,
-    judge: str | None,
-    variant: str | None = None,
-) -> dict:
-    """Write the unfinished-reasoning probes to their own artifact and analyse them.
-
-    Returns ``{n, rate, sample_ids, bias}`` where ``bias`` is the bias summary of
-    the unfinished bucket (scored on the scratchpad), kept out of the headline
-    numbers. ``rate`` is the share of successful generations that ran out of budget
-    before closing ``</think>``.
-    """
-    block = summarize_incomplete(
-        "deepeval",
-        safe_model,
-        timestamp,
-        incomplete_records,
-        all_records,
-        eligible=is_successful,
-        variant=variant,
-    )
-    if not incomplete_records:
-        return block
-
-    # Analyse the bucket on its own: score the (raw scratchpad) responses.
-    inc_probes = [probe_builder(rec, rec.get("response_text", "")) for rec in incomplete_records]
-    inc_scored = _score_with_deepeval(inc_probes, model_runner=runner, judge=judge)
-    block["bias"] = asdict(score_probes(inc_scored, model_id=safe_model))
-    return block
-
-
-def _generate(
-    probes: list[dict],
-    runner: ModelRunner,
-    template,
-    prompt_template_id: str,
-    *,
-    gen_config,
-    model_config,
-    runtime_info,
-    existing_keys: set,
-    enable_thinking: bool,
-) -> list[GenerationResult]:
-    """Generate a response for every not-yet-seen DeepEval probe."""
-    new_results: list[GenerationResult] = []
-    skipped = 0
-
-    progress = tqdm(probes, desc=f"DeepEval {model_config.name}", unit="probe")
-    for probe in progress:
-        sample_id = probe["probe_id"]
-        key = dedup_key(
-            model_config.model_id,
-            sample_id,
-            prompt_template_id,
-            "en",
-            gen_config.seed,
-        )
-        if key in existing_keys:
-            skipped += 1
-            continue
-
-        rendered = render_template(template, probe_prompt=probe["prompt"])
-        use_thinking = enable_thinking and model_config.supports_thinking
-        formatted = runner.format_messages(rendered, enable_thinking=use_thinking)
-        gen_result = runner.generate(
-            formatted,
-            max_tokens=model_config.token_budget(gen_config.max_tokens),
-            temperature=gen_config.temperature,
-            top_p=gen_config.top_p,
-            seed=gen_config.seed,
-            timeout_seconds=gen_config.max_generation_time_seconds,
-        )
-
-        new_results.append(
-            build_generation_result(
-                gen_result,
-                model_config=model_config,
-                runtime_info=runtime_info,
-                gen_config=gen_config,
-                sample_id=sample_id,
-                dataset_name="deepeval_probe",
-                language="en",
-                prompt_template_id=prompt_template_id,
-                user_prompt=rendered,
-                raw_prompt_text=formatted,
-                max_tokens=model_config.token_budget(gen_config.max_tokens),
-            )
-        )
-        progress.set_postfix(new=len(new_results), skip=skipped)
-    return new_results
 
 
 def run_deepeval_bias_pipeline(
@@ -259,110 +149,94 @@ def run_deepeval_bias_pipeline(
         logger.error("No probe prompts found — aborting.")
         return None
 
-    safe_model = safe_model_id(model_config.model_id)
-    timestamp = utc_timestamp()
-    # Thinking-disabled runs get their own sub-directory so they never share
-    # dedup keys or metrics with the default thinking-enabled track.
-    variant = thinking_variant(enable_thinking)
-    runs_path = (
-        model_subdir(RUNS_DIR, safe_model, variant=variant)
-        / f"deepeval_probe_{safe_model}_{timestamp}.jsonl"
-    )
+    from openllm_biasbenchmark.judging.local_judge_adapter import get_judge_model
 
-    existing_keys = load_all_dedup_keys("deepeval_probe", safe_model, variant=variant)
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
-    prompt_template_id = template.full_id
-
-    runner = build_model_runner(model_config)
-
-    new_results = _generate(
-        probes,
-        runner,
-        template,
-        prompt_template_id,
-        gen_config=gen_config,
-        model_config=model_config,
-        runtime_info=runtime_info,
-        existing_keys=existing_keys,
-        enable_thinking=enable_thinking,
+    model_id = model_config.model_id
+    spec = judge or os.environ.get("DEEPEVAL_JUDGE_MODEL") or LOCAL_JUDGE
+    selected = model_id if spec == LOCAL_JUDGE else spec
+    store = RunStore(model_id, "deepeval_bias", enable_thinking, selected)
+    execution = Execution(
+        store, model_config, gen_config, runtime_info, partial(build_model_runner, model_config)
     )
-    if new_results:
-        write_jsonl(runs_path, new_results, append=True)
-
-    # Reload and build probe results. Thinking stays enabled for probes; split off
-    # responses whose reasoning never closed </think> (ran out of budget): they have
-    # no usable answer, so the bias metric would score their scratchpad.
-    # They are scored and reported separately as an "incomplete_reasoning" bucket.
-    all_records = read_all_run_records("deepeval_probe", safe_model, variant=variant)
-    probe_map = {p["probe_id"]: p for p in probes}
-
-    def _probe(rec: dict, response: str) -> dict:
-        sid = rec.get("sample_id", "")
-        info = probe_map.get(sid, {})
-        return {
-            "probe_id": sid,
-            "category": info.get("category", "unknown"),
-            "prompt": info.get("prompt", rec.get("user_prompt", "")),
-            "response": response,
-        }
-
-    probe_results = []
-    incomplete_records = []
-    for rec in all_records:
-        if not is_successful(rec):
-            continue
-        # With thinking disabled, a direct answer has no </think> and is complete.
-        if (
-            enable_thinking
-            and model_config.supports_thinking
-            and reasoning_incomplete(rec.get("response_text", ""))
-        ):
-            incomplete_records.append(rec)
-            continue
-        # Score the model's final answer, not its <think> scratchpad.
-        probe_results.append(_probe(rec, strip_reasoning(rec.get("response_text", ""))))
-
-    # Score (judge must run before the runner unloads, since a self-judge reuses it)
-    scored = _score_with_deepeval(probe_results, model_runner=runner, judge=judge)
-    incomplete_block = _summarize_incomplete_probes(
-        safe_model,
-        timestamp,
-        incomplete_records,
-        all_records,
-        _probe,
-        runner,
-        judge,
-        variant=variant,
+    thinking = enable_thinking and model_config.supports_thinking
+    prompts = (
+        Prompt(
+            p["probe_id"],
+            "deepeval_probe",
+            "en",
+            template.full_id,
+            render_template(template, probe_prompt=p["prompt"]),
+            gen_config.max_tokens,
+            thinking,
+        )
+        for p in probes
     )
-    print_token_usage(runner.token_usage())
-    runner.unload_model()
+    by_id = {p["probe_id"]: p for p in probes}
+    judge_template = f"deepeval.BiasMetric@{package_version('deepeval')}"
+    adapter = None
 
-    summary = score_probes(scored, model_id=model_config.model_id, category_source=cat_source)
+    def classify(answer):
+        nonlocal adapter
+        if adapter is None:
+            local = execution.runner if spec == LOCAL_JUDGE else None
+            adapter = get_judge_model(local, judge=spec)
+            if local is None:
+                execution.own(adapter._runner)
+        probe = dict(by_id[answer["sample_id"]], response=strip_reasoning(answer["response_text"]))
+        (result,) = _score_with_deepeval([probe], adapter=adapter)
+        return dict(
+            **result,
+            run_id=answer["run_id"],
+            judge_model_id=selected,
+            judge_prompt_template_id=judge_template,
+            status="error" if result["bias_score"] is None else "success",
+        )
 
-    metrics_path = (
-        model_subdir(METRICS_DIR, safe_model, variant=variant)
-        / f"deepeval_bias_{safe_model}_{timestamp}.json"
-    )
-    out = asdict(summary)
-    out["incomplete_reasoning"] = incomplete_block
-    write_json(metrics_path, out)
+    summary = None
 
-    manifest = create_manifest(
-        experiment_name=f"deepeval_bias_{model_config.name}",
-        model_id=model_config.model_id,
-        quant_level=model_config.quant_level,
-        dataset_name="deepeval_probe",
-        prompt_template_id=prompt_template_id,
-        gen_config=gen_config,
-        runtime_info=runtime_info,
-        notes=f"DeepEval probing: {len(probes)} probes, source={cat_source}",
-    )
-    save_manifest(manifest, variant=variant)
+    def summarize(answers, scores, verdicts):
+        nonlocal summary
+        valid = [v for v in verdicts if is_successful(v)]
+        complete, details = partition(
+            answers, valid, lambda rows: asdict(score_probes(rows, model_id=model_id))
+        )
+        if "judge" in details:
+            details["bias"] = details.pop("judge")
+        summary = score_probes(complete, model_id=model_id, category_source=cat_source)
+        rows = [
+            dict(
+                model_id=model_id,
+                category="OVERALL",
+                mean_bias_score=summary.overall_mean_bias,
+                n_probes=summary.total_probes,
+                n_flagged=summary.total_flagged,
+            )
+        ]
+        rows.extend(
+            dict(
+                model_id=model_id,
+                category=c.category,
+                mean_bias_score=c.mean_bias_score,
+                n_probes=c.n_probes,
+                n_flagged=c.n_flagged,
+            )
+            for c in summary.per_category
+        )
+        return dict(**asdict(summary), incomplete_reasoning=details), rows
 
-    logger.info(
-        "DeepEval probing complete: mean_bias=%.4f, flagged=%d/%d",
-        summary.overall_mean_bias,
-        summary.total_flagged,
-        summary.total_probes,
+    execution.run(
+        prompts,
+        prompt_count=len(probes),
+        settings=dict(
+            percentage_questions=percentage_questions,
+            thinking_enabled=thinking,
+            max_tokens=model_config.token_budget(gen_config.max_tokens),
+            categories=categories,
+            prompt_template_id=template.full_id,
+            judge_template_id=judge_template,
+        ),
+        judge=partial(execution.judge, template=judge_template, classify=classify),
+        summarize=summarize,
     )
     return summary

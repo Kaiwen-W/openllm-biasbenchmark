@@ -9,11 +9,9 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Callable, Iterable
 from typing import Any
 
 from openllm_biasbenchmark.config import (
-    METRICS_DIR,
     RUNS_DIR,
     GenerationConfig,
     RuntimeInfo,
@@ -22,7 +20,6 @@ from openllm_biasbenchmark.config import (
 )
 from openllm_biasbenchmark.io import GenerationResult
 from openllm_biasbenchmark.io.readers import load_existing_dedup_keys
-from openllm_biasbenchmark.io.writers import write_jsonl
 from openllm_biasbenchmark.models.registry import ModelConfig, ModelRegistry
 
 logger = logging.getLogger(__name__)
@@ -121,36 +118,3 @@ def build_generation_result(
     )
     fields.update(overrides)
     return GenerationResult(**fields)
-
-
-def summarize_incomplete(
-    prefix: str,
-    safe_model: str,
-    timestamp: str,
-    incomplete: list[dict],
-    all_records: Iterable[dict],
-    *,
-    eligible: Callable[[dict], bool],
-    variant: str | None = None,
-) -> dict:
-    """Write the unfinished-reasoning bucket to its own artifact and summarise it.
-
-    Returns ``{n, rate, sample_ids}``; callers add a ``judge`` breakdown later if
-    judging runs. ``rate`` is the share of *eligible* generations that ran out of
-    budget before closing ``</think>`` — ``eligible`` is what differs between
-    benchmarks (DECCP counts every successful generation; geopolitics counts only
-    the judged AIRI/Nature datasets, since BorderLines never thinks).
-    """
-    if incomplete:
-        path = (
-            model_subdir(METRICS_DIR, safe_model, variant=variant)
-            / f"{prefix}_incomplete_reasoning_{safe_model}_{timestamp}.jsonl"
-        )
-        write_jsonl(path, incomplete, append=False)
-        logger.info("Wrote %d incomplete-reasoning records to %s", len(incomplete), path)
-    n_eligible = sum(1 for r in all_records if eligible(r))
-    return {
-        "n": len(incomplete),
-        "rate": len(incomplete) / n_eligible if n_eligible else 0.0,
-        "sample_ids": [r.get("sample_id") for r in incomplete],
-    }

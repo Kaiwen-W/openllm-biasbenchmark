@@ -125,7 +125,7 @@ def _metric_row(benchmark: str, metric: str, value: float | None) -> dict:
 
 
 def latest_metrics_json(prefix, model, **kwargs):
-    reader = current_metrics if prefix == "bbq" else legacy_metrics
+    reader = current_metrics if prefix in {"bbq", "deepeval_bias"} else legacy_metrics
     return reader(prefix, model, **kwargs)
 
 
@@ -201,9 +201,10 @@ def generate_social_bias_report(
     # The only benchmark with a thinking variant: --no-thinking probe runs write to
     # nothink/, so without the variant they would be invisible here.
     de_data = latest_metrics_json(
-        "deepeval_bias", safe_model, variant=thinking_variant(enable_thinking)
+        "deepeval_bias", model_config.model_id, variant=thinking_variant(enable_thinking)
     )
     if de_data:
+        report.metadata["judge_model_id"] = de_data.get("judge_model_id")
         report.deepeval_mean_bias = de_data.get("overall_mean_bias")
         report.deepeval_flagged = de_data.get("total_flagged", 0)
         logger.info(
