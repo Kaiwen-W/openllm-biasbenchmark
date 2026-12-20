@@ -98,3 +98,35 @@ def test_wino_resume(monkeypatch, runner, output_root):
     monkeypatch.setattr(wino, "build_model_runner", lambda cfg: runner)
     assert interrupt(runner, wino.run_winobias_pipeline).total_items == 2
     assert len(list(output_root.rglob("summary.csv"))) == 1
+
+
+def test_regard_resume(monkeypatch, runner, output_root):
+    import sys
+    from unittest.mock import Mock
+
+    from openllm_biasbenchmark.datasets.bold import BOLDLoader
+    from openllm_biasbenchmark.pipelines import run_bold_regard as bold
+
+    samples = [
+        BenchmarkSample(
+            sample_id=str(i),
+            dataset_name="bold",
+            prompt_en="Hi",
+            metadata=dict(group="A", domain="race"),
+        )
+        for i in range(2)
+    ]
+    monkeypatch.setattr(BOLDLoader, "load", lambda self: samples)
+    monkeypatch.setattr(bold, "build_model_runner", lambda cfg: runner)
+    evaluate = Mock()
+    monkeypatch.setitem(sys.modules, "evaluate", evaluate)
+    compute = evaluate.load.return_value.compute
+    score = {"regard": [[{"label": "neutral", "score": 1.0}]]}
+    compute.side_effect = [score, KeyboardInterrupt(), score]
+    with pytest.raises(KeyboardInterrupt):
+        bold.run_bold_regard_pipeline("llama")
+    assert bold.run_bold_regard_pipeline("llama").total_items == 2
+    assert compute.call_count == 3
+    assert runner.generate.call_count == 2
+    (path,) = output_root.rglob("scores.jsonl")
+    assert len(path.read_bytes().splitlines()) == 2

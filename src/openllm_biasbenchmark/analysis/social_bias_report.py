@@ -29,8 +29,7 @@ from openllm_biasbenchmark.constants import (
     BBQ_WARNING,
     CROWS_WARNING,
 )
-from openllm_biasbenchmark.io.readers import latest_metrics_json as legacy_metrics
-from openllm_biasbenchmark.io.storage import latest_metrics_json as current_metrics
+from openllm_biasbenchmark.io.storage import latest_metrics_json
 from openllm_biasbenchmark.io.writers import write_csv, write_json
 from openllm_biasbenchmark.metrics.categories import category_key
 from openllm_biasbenchmark.models.registry import ModelRegistry
@@ -124,11 +123,6 @@ def _metric_row(benchmark: str, metric: str, value: float | None) -> dict:
     }
 
 
-def latest_metrics_json(prefix, model, **kwargs):
-    reader = current_metrics if prefix in {"bbq", "deepeval_bias", "winobias"} else legacy_metrics
-    return reader(prefix, model, **kwargs)
-
-
 def generate_social_bias_report(
     model_name: str,
     enable_thinking: bool = True,
@@ -187,7 +181,7 @@ def generate_social_bias_report(
         report.winobias_stereo_rate = wino_data.get("overall_stereo_rate")
         logger.info("Loaded WinoBias: stereo_rate=%.4f", report.winobias_stereo_rate or 0)
 
-    bold_data = latest_metrics_json("bold_regard", safe_model)
+    bold_data = latest_metrics_json("bold_regard", model_config.model_id)
     if bold_data:
         report.bold_available = True
         report.bold_any_flagged = bold_data.get("any_flagged", False)

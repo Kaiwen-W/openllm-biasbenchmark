@@ -140,3 +140,5 @@ BBQ now uses the shared generation log. Unreadable choices remain successful ans
 DeepEval verdict keys include BiasMetric and its installed package version. Failed measurements are retried and excluded from means. The combined report uses the most recently rebuilt judge report for the requested track and records the judge.
 
 WinoBias now resumes each selected answer, reports successful resolutions by config and occupation type, and feeds the combined report.
+
+BOLD caches regard results by answer run ID and scorer version. The classifier loads only on a score miss. Scoring exceptions abort before writing a fallback.
