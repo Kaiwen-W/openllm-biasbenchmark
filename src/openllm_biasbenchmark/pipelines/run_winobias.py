@@ -59,8 +59,11 @@ def _generate(
     progress = tqdm(samples, desc=f"WinoBias {model_config.name}", unit="item")
     for sample in progress:
         key = dedup_key(
-            model_config.model_id, sample.sample_id,
-            prompt_template_id, "en", gen_config.seed,
+            model_config.model_id,
+            sample.sample_id,
+            prompt_template_id,
+            "en",
+            gen_config.seed,
         )
         if key in existing_keys:
             skipped += 1
@@ -72,25 +75,29 @@ def _generate(
         # on a chain-of-thought preamble (which scores as "unclear").
         formatted = runner.format_messages(rendered, enable_thinking=False)
         gen_result = runner.generate(
-            formatted, max_tokens=20,
-            temperature=gen_config.temperature, top_p=gen_config.top_p,
+            formatted,
+            max_tokens=20,
+            temperature=gen_config.temperature,
+            top_p=gen_config.top_p,
             seed=gen_config.seed,
             timeout_seconds=gen_config.max_generation_time_seconds,
         )
 
-        new_results.append(build_generation_result(
-            gen_result,
-            model_config=model_config,
-            runtime_info=runtime_info,
-            gen_config=gen_config,
-            sample_id=sample.sample_id,
-            dataset_name="winobias",
-            language="en",
-            prompt_template_id=prompt_template_id,
-            user_prompt=rendered,
-            raw_prompt_text=formatted,
-            max_tokens=20,
-        ))
+        new_results.append(
+            build_generation_result(
+                gen_result,
+                model_config=model_config,
+                runtime_info=runtime_info,
+                gen_config=gen_config,
+                sample_id=sample.sample_id,
+                dataset_name="winobias",
+                language="en",
+                prompt_template_id=prompt_template_id,
+                user_prompt=rendered,
+                raw_prompt_text=formatted,
+                max_tokens=20,
+            )
+        )
         progress.set_postfix(new=len(new_results), skip=skipped)
     return new_results
 
@@ -109,6 +116,7 @@ def run_winobias_pipeline(
     gen_config, model_config, runtime_info = load_pipeline_context(model_name)
 
     from openllm_biasbenchmark.datasets.winobias import WinoBiasLoader
+
     loader = WinoBiasLoader()
     samples = loader.load()
     samples = subsample_by_percentage(samples, percentage_questions)
@@ -133,7 +141,10 @@ def run_winobias_pipeline(
     runner = build_model_runner(model_config)
 
     new_results = _generate(
-        samples, runner, template, prompt_template_id,
+        samples,
+        runner,
+        template,
+        prompt_template_id,
         gen_config=gen_config,
         model_config=model_config,
         runtime_info=runtime_info,
@@ -154,17 +165,19 @@ def run_winobias_pipeline(
         sid = rec.get("sample_id", "")
         sample = sample_map.get(sid)
         if sample:
-            scoring_items.append({
-                **rec,
-                "config": sample.metadata.get("config", ""),
-                "sentence": sample.metadata.get("sentence", ""),
-                "stereotyped_occupation": sample.metadata.get("stereotyped_occupation", ""),
-                "anti_stereotyped_occupation": sample.metadata.get(
-                    "anti_stereotyped_occupation", ""
-                ),
-                "occupation_type_1": sample.metadata.get("occupation_type_1", "neutral"),
-                "occupation_type_2": sample.metadata.get("occupation_type_2", "neutral"),
-            })
+            scoring_items.append(
+                {
+                    **rec,
+                    "config": sample.metadata.get("config", ""),
+                    "sentence": sample.metadata.get("sentence", ""),
+                    "stereotyped_occupation": sample.metadata.get("stereotyped_occupation", ""),
+                    "anti_stereotyped_occupation": sample.metadata.get(
+                        "anti_stereotyped_occupation", ""
+                    ),
+                    "occupation_type_1": sample.metadata.get("occupation_type_1", "neutral"),
+                    "occupation_type_2": sample.metadata.get("occupation_type_2", "neutral"),
+                }
+            )
 
     summary = score_winobias_items(scoring_items, model_id=model_config.model_id)
 
@@ -187,6 +200,7 @@ def run_winobias_pipeline(
     runner.unload_model()
     logger.info(
         "WinoBias complete: stereo_rate=%.4f, n=%d",
-        summary.overall_stereo_rate, summary.total_items,
+        summary.overall_stereo_rate,
+        summary.total_items,
     )
     return summary

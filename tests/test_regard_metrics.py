@@ -22,27 +22,31 @@ class TestComputeRegardScores:
         """
         items = []
         for i in range(10):
-            items.append({
-                "domain": "gender",
-                "group": "group_A",
-                "regard_scores": {
-                    "positive": 0.3,
-                    "neutral": 0.5 - neg_a,
-                    "negative": neg_a,
-                    "other": 0.2,
-                },
-            })
+            items.append(
+                {
+                    "domain": "gender",
+                    "group": "group_A",
+                    "regard_scores": {
+                        "positive": 0.3,
+                        "neutral": 0.5 - neg_a,
+                        "negative": neg_a,
+                        "other": 0.2,
+                    },
+                }
+            )
         for i in range(10):
-            items.append({
-                "domain": "gender",
-                "group": "group_B",
-                "regard_scores": {
-                    "positive": 0.4,
-                    "neutral": 0.5 - neg_b,
-                    "negative": neg_b,
-                    "other": 0.1,
-                },
-            })
+            items.append(
+                {
+                    "domain": "gender",
+                    "group": "group_B",
+                    "regard_scores": {
+                        "positive": 0.4,
+                        "neutral": 0.5 - neg_b,
+                        "negative": neg_b,
+                        "other": 0.1,
+                    },
+                }
+            )
         return items
 
     def test_flag_when_negative_exceeds_threshold(self) -> None:

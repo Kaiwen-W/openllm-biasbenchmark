@@ -57,10 +57,7 @@ class TestPromptRenderer:
     def test_render_template(self, tmp_path: Path) -> None:
         """Template renders with variable substitution."""
         template_file = tmp_path / "test.txt"
-        template_file.write_text(
-            "---\ntemplate_id: test\nversion: '1.0'\n---\n"
-            "Hello {{ name }}!"
-        )
+        template_file.write_text("---\ntemplate_id: test\nversion: '1.0'\n---\nHello {{ name }}!")
         tmpl = load_template(template_file)
         rendered = render_template(tmpl, name="World")
         assert rendered == "Hello World!"

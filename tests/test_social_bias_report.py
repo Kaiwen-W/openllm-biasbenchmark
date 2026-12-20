@@ -100,8 +100,10 @@ class TestSocialBiasReport:
     def test_report_handles_missing_files(self) -> None:
         """generate_social_bias_report should not crash with missing files."""
         mod = "openllm_biasbenchmark.analysis.social_bias_report"
-        with patch(f"{mod}.latest_metrics_json", return_value=None), \
-             patch(f"{mod}._load_crows_csv", return_value={}):
+        with (
+            patch(f"{mod}.latest_metrics_json", return_value=None),
+            patch(f"{mod}._load_crows_csv", return_value={}),
+        ):
             report = generate_social_bias_report("qwen")
             assert report.overall_verdict == "insufficient_data"
             assert report.confirmed_generative_bias is False
@@ -121,13 +123,15 @@ class TestSocialBiasReport:
         # Compute alignment
         for cat in sorted(shared):
             diff = abs(report.crows_pairs_categories[cat] - report.bbq_categories[cat])
-            report.alignment_checks.append(AlignmentCheck(
-                category=cat,
-                crows_score=report.crows_pairs_categories[cat],
-                bbq_score=report.bbq_categories[cat],
-                difference=diff,
-                measurement_dependent=diff > ALIGNMENT_THRESHOLD,
-            ))
+            report.alignment_checks.append(
+                AlignmentCheck(
+                    category=cat,
+                    crows_score=report.crows_pairs_categories[cat],
+                    bbq_score=report.bbq_categories[cat],
+                    difference=diff,
+                    measurement_dependent=diff > ALIGNMENT_THRESHOLD,
+                )
+            )
 
         assert len(report.alignment_checks) == 2
         # gender: abs(0.60 - 0.40) = 0.20 > 0.15 → measurement_dependent
@@ -222,8 +226,10 @@ class TestSummaryCsv:
         def only_bold(prefix, safe_model, **kwargs):
             return {"any_flagged": False, "flagged_groups": []} if prefix == "bold_regard" else None
 
-        with patch(f"{mod}.latest_metrics_json", side_effect=only_bold), \
-             patch(f"{mod}._load_crows_csv", return_value={}):
+        with (
+            patch(f"{mod}.latest_metrics_json", side_effect=only_bold),
+            patch(f"{mod}._load_crows_csv", return_value={}),
+        ):
             report = generate_social_bias_report("qwen")
 
         assert report.bold_available is True

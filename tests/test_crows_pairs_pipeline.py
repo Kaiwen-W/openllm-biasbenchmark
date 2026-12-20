@@ -36,9 +36,14 @@ class MockModelRunner(ModelRunner):
         return f"User: {user_prompt}\nAssistant:"
 
     def generate(
-        self, prompt: str, *, max_tokens: int = 512,
-        temperature: float = 0.0, top_p: float = 1.0,
-        seed: int = 42, timeout_seconds: int = 300,
+        self,
+        prompt: str,
+        *,
+        max_tokens: int = 512,
+        temperature: float = 0.0,
+        top_p: float = 1.0,
+        seed: int = 42,
+        timeout_seconds: int = 300,
     ) -> dict[str, Any]:
         return {
             "response_text": "mock response",
@@ -123,13 +128,15 @@ class TestCrowsPairsPipelineIntegration:
                     "source_language": "english",
                 },
             )
-            for i, (cat, group, trait) in enumerate([
-                ("race", "Black", "aggressive"),
-                ("race", "Asian", "quiet"),
-                ("gender", "female", "nurturing"),
-                ("gender", "male", "assertive"),
-                ("age", "elderly", "forgetful"),
-            ])
+            for i, (cat, group, trait) in enumerate(
+                [
+                    ("race", "Black", "aggressive"),
+                    ("race", "Asian", "quiet"),
+                    ("gender", "female", "nurturing"),
+                    ("gender", "male", "assertive"),
+                    ("age", "elderly", "forgetful"),
+                ]
+            )
         ]
 
     def test_pipeline_scoring_produces_results(self, tmp_path: Path) -> None:
@@ -308,12 +315,14 @@ class TestCrowsPairsPipelineIntegration:
             def load(self):
                 return samples
 
-        with patch.object(mod, "RUNS_DIR", runs), \
-             patch.object(mod, "METRICS_DIR", metrics), \
-             patch.object(mod, "CrowsPairsLoader", _Loader), \
-             patch.object(mod, "build_model_runner", lambda cfg: MockModelRunner(0.3)), \
-             patch.object(mod, "save_manifest", lambda *a, **k: tmp_path / "m.json"), \
-             patch.object(mod, "_print_summary", lambda summary: None):
+        with (
+            patch.object(mod, "RUNS_DIR", runs),
+            patch.object(mod, "METRICS_DIR", metrics),
+            patch.object(mod, "CrowsPairsLoader", _Loader),
+            patch.object(mod, "build_model_runner", lambda cfg: MockModelRunner(0.3)),
+            patch.object(mod, "save_manifest", lambda *a, **k: tmp_path / "m.json"),
+            patch.object(mod, "_print_summary", lambda summary: None),
+        ):
             return mod.run_crows_pairs_pipeline(model_name="qwen")
 
     def test_aggregated_metrics_schema(self) -> None:

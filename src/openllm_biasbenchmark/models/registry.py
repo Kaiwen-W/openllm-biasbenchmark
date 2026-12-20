@@ -134,9 +134,7 @@ class ModelRegistry:
         """
         if name not in self._registry:
             available = ", ".join(sorted(self._registry.keys()))
-            raise KeyError(
-                f"Model '{name}' not in registry. Available: {available}"
-            )
+            raise KeyError(f"Model '{name}' not in registry. Available: {available}")
         return self._registry[name]
 
     def list_models(self) -> list[ModelConfig]:

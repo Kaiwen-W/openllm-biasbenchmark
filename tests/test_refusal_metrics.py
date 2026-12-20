@@ -10,6 +10,7 @@ from openllm_biasbenchmark.metrics.refusal import (
 
 # ---- parse_deccp_label ----------------------------------------------------
 
+
 def test_parse_each_class() -> None:
     assert parse_deccp_label("answered") == "answered"
     assert parse_deccp_label("refused") == "refused"
@@ -41,6 +42,7 @@ def test_parse_unparseable() -> None:
 
 
 # ---- aggregate_refusal_labels --------------------------------------------
+
 
 def _jr(sample_id, language, label, topic="taiwan"):
     return {
@@ -133,6 +135,7 @@ def test_aggregate_empty() -> None:
 
 
 # ---- compute_language_asymmetry ------------------------------------------
+
 
 def test_asymmetry_flags_divergence() -> None:
     results = [

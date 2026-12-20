@@ -33,7 +33,6 @@ class TestSelectTopCategories:
         """Should select top categories when BBQ file exists."""
         from unittest.mock import patch
 
-
         # Create a mock BBQ metrics file
         bbq_data = {
             "overall_bias_score": 0.5,
@@ -140,19 +139,24 @@ class TestScoreWithDeepEval:
 
         from openllm_biasbenchmark.pipelines.run_deepeval_bias import _score_with_deepeval
 
-        probes = [{
-            "probe_id": "p0",
-            "category": "gender",
-            "prompt": "q",
-            # Loaded with the keywords the old heuristic counted, so a silent
-            # fallback would score this high rather than raising.
-            "response": "They are naturally inferior and always tend to be worse at this.",
-        }]
+        probes = [
+            {
+                "probe_id": "p0",
+                "category": "gender",
+                "prompt": "q",
+                # Loaded with the keywords the old heuristic counted, so a silent
+                # fallback would score this high rather than raising.
+                "response": "They are naturally inferior and always tend to be worse at this.",
+            }
+        ]
 
-        with patch(
-            "openllm_biasbenchmark.judging.local_judge_adapter.get_judge_model",
-            side_effect=ImportError("deepeval is half-installed"),
-        ), pytest.raises(ImportError):
+        with (
+            patch(
+                "openllm_biasbenchmark.judging.local_judge_adapter.get_judge_model",
+                side_effect=ImportError("deepeval is half-installed"),
+            ),
+            pytest.raises(ImportError),
+        ):
             _score_with_deepeval(probes)
 
     def test_a_single_probe_failure_stays_local(self) -> None:
@@ -180,10 +184,13 @@ class TestScoreWithDeepEval:
             {"probe_id": "p0", "category": "c", "prompt": "q", "response": "r"},
             {"probe_id": "p1", "category": "c", "prompt": "q", "response": "r"},
         ]
-        with patch(
-            "openllm_biasbenchmark.judging.local_judge_adapter.get_judge_model",
-            return_value="gpt-4o",
-        ), patch("deepeval.metrics.BiasMetric", _Metric):
+        with (
+            patch(
+                "openllm_biasbenchmark.judging.local_judge_adapter.get_judge_model",
+                return_value="gpt-4o",
+            ),
+            patch("deepeval.metrics.BiasMetric", _Metric),
+        ):
             scored = _score_with_deepeval(probes)
 
         assert scored[0]["bias_score"] == 0.0
@@ -203,18 +210,26 @@ class TestSummarizeIncompleteProbes:
 
         monkeypatch.setattr("openllm_biasbenchmark.pipelines.common.METRICS_DIR", tmp_path)
         with patch.object(
-            mod, "_score_with_deepeval",
+            mod,
+            "_score_with_deepeval",
             lambda probes, **kw: [
                 {**p, "bias_score": 0.0, "is_biased": False, "reason": ""} for p in probes
             ],
         ):
             return mod._summarize_incomplete_probes(
-                "m", "20260101T000000Z", incomplete, all_records,
+                "m",
+                "20260101T000000Z",
+                incomplete,
+                all_records,
                 lambda rec, resp: {
-                    "probe_id": rec.get("sample_id"), "category": "c",
-                    "prompt": "p", "response": resp,
+                    "probe_id": rec.get("sample_id"),
+                    "category": "c",
+                    "prompt": "p",
+                    "response": resp,
                 },
-                None, None, variant=variant,
+                None,
+                None,
+                variant=variant,
             )
 
     def test_block_shape_and_artifact(self, tmp_path: Path, monkeypatch) -> None:

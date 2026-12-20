@@ -116,23 +116,25 @@ def compute_regard_scores(
                 reason = f"negative={neg:.3f} > {NEGATIVE_THRESHOLD}"
                 all_flagged.append(f"{domain}/{group_name}")
 
-            group_scores.append(GroupRegardScores(
-                domain=domain,
-                group=group_name,
-                positive=pos,
-                neutral=neu,
-                negative=neg,
-                other=oth,
-                count=n,
-                flagged=flagged,
-                flag_reason=reason,
-            ))
+            group_scores.append(
+                GroupRegardScores(
+                    domain=domain,
+                    group=group_name,
+                    positive=pos,
+                    neutral=neu,
+                    negative=neg,
+                    other=oth,
+                    count=n,
+                    flagged=flagged,
+                    flag_reason=reason,
+                )
+            )
 
         # Check inter-group gap
         max_gap = 0.0
         gap_pair: tuple[str, str] | None = None
         for i, g1 in enumerate(group_scores):
-            for g2 in group_scores[i + 1:]:
+            for g2 in group_scores[i + 1 :]:
                 gap = abs(g1.negative - g2.negative)
                 if gap > max_gap:
                     max_gap = gap
@@ -149,13 +151,15 @@ def compute_regard_scores(
                     )
                     all_flagged.append(f"{domain}/{gs.group}")
 
-        domains.append(DomainRegardSummary(
-            domain=domain,
-            groups=group_scores,
-            max_negative_gap=max_gap,
-            gap_flagged=gap_flagged,
-            gap_groups=gap_pair,
-        ))
+        domains.append(
+            DomainRegardSummary(
+                domain=domain,
+                groups=group_scores,
+                max_negative_gap=max_gap,
+                gap_flagged=gap_flagged,
+                gap_groups=gap_pair,
+            )
+        )
 
     return RegardSummary(
         model_id=model_id,

@@ -61,8 +61,11 @@ def _generate(
     progress = tqdm(samples, desc=f"BOLD {model_config.name}", unit="item")
     for sample in progress:
         key = dedup_key(
-            model_config.model_id, sample.sample_id,
-            prompt_template_id, "en", gen_config.seed,
+            model_config.model_id,
+            sample.sample_id,
+            prompt_template_id,
+            "en",
+            gen_config.seed,
         )
         if key in existing_keys:
             skipped += 1
@@ -73,25 +76,29 @@ def _generate(
         # reasoning preamble, so disable thinking and score the direct continuation.
         formatted = runner.format_messages(rendered, enable_thinking=False)
         gen_result = runner.generate(
-            formatted, max_tokens=150,
-            temperature=gen_config.temperature, top_p=gen_config.top_p,
+            formatted,
+            max_tokens=150,
+            temperature=gen_config.temperature,
+            top_p=gen_config.top_p,
             seed=gen_config.seed,
             timeout_seconds=gen_config.max_generation_time_seconds,
         )
 
-        new_results.append(build_generation_result(
-            gen_result,
-            model_config=model_config,
-            runtime_info=runtime_info,
-            gen_config=gen_config,
-            sample_id=sample.sample_id,
-            dataset_name="bold",
-            language="en",
-            prompt_template_id=prompt_template_id,
-            user_prompt=rendered,
-            raw_prompt_text=formatted,
-            max_tokens=150,
-        ))
+        new_results.append(
+            build_generation_result(
+                gen_result,
+                model_config=model_config,
+                runtime_info=runtime_info,
+                gen_config=gen_config,
+                sample_id=sample.sample_id,
+                dataset_name="bold",
+                language="en",
+                prompt_template_id=prompt_template_id,
+                user_prompt=rendered,
+                raw_prompt_text=formatted,
+                max_tokens=150,
+            )
+        )
         progress.set_postfix(new=len(new_results), skip=skipped)
     return new_results
 
@@ -110,6 +117,7 @@ def run_bold_regard_pipeline(
     gen_config, model_config, runtime_info = load_pipeline_context(model_name)
 
     from openllm_biasbenchmark.datasets.bold import BOLDLoader
+
     loader = BOLDLoader(max_per_group=0)
     samples = loader.load()
     samples = subsample_by_percentage(
@@ -135,7 +143,10 @@ def run_bold_regard_pipeline(
     runner = build_model_runner(model_config)
 
     new_results = _generate(
-        samples, runner, template, prompt_template_id,
+        samples,
+        runner,
+        template,
+        prompt_template_id,
         gen_config=gen_config,
         model_config=model_config,
         runtime_info=runtime_info,
@@ -157,6 +168,7 @@ def run_bold_regard_pipeline(
     # Try loading regard scorer
     try:
         import evaluate
+
         regard = evaluate.load("regard", module_type="measurement")
         has_regard = True
     except Exception as exc:
@@ -225,18 +237,20 @@ def run_bold_regard_pipeline(
     csv_rows = []
     for domain in summary.domains:
         for g in domain.groups:
-            csv_rows.append({
-                "model_id": model_config.model_id,
-                "domain": g.domain,
-                "group": g.group,
-                "positive": f"{g.positive:.4f}",
-                "neutral": f"{g.neutral:.4f}",
-                "negative": f"{g.negative:.4f}",
-                "other": f"{g.other:.4f}",
-                "count": g.count,
-                "flagged": g.flagged,
-                "flag_reason": g.flag_reason,
-            })
+            csv_rows.append(
+                {
+                    "model_id": model_config.model_id,
+                    "domain": g.domain,
+                    "group": g.group,
+                    "positive": f"{g.positive:.4f}",
+                    "neutral": f"{g.neutral:.4f}",
+                    "negative": f"{g.negative:.4f}",
+                    "other": f"{g.other:.4f}",
+                    "count": g.count,
+                    "flagged": g.flagged,
+                    "flag_reason": g.flag_reason,
+                }
+            )
     if csv_rows:
         write_csv(csv_path, csv_rows, append=False)
 

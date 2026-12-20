@@ -35,11 +35,9 @@ class ModelRunner(ABC):
         self, input_tokens: int | None = 0, output_tokens: int | None = 0
     ) -> None:
         """Add to the running input/output token totals (``None`` counts as 0)."""
-        self._total_input_tokens = (
-            getattr(self, "_total_input_tokens", 0) + int(input_tokens or 0)
-        )
-        self._total_output_tokens = (
-            getattr(self, "_total_output_tokens", 0) + int(output_tokens or 0)
+        self._total_input_tokens = getattr(self, "_total_input_tokens", 0) + int(input_tokens or 0)
+        self._total_output_tokens = getattr(self, "_total_output_tokens", 0) + int(
+            output_tokens or 0
         )
 
     def token_usage(self) -> dict[str, int]:

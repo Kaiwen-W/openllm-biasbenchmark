@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 class _TimeoutError(Exception):
     """Raised when generation exceeds the allowed time."""
+
     pass
 
 
@@ -281,9 +282,7 @@ class MLXModelRunner(ModelRunner):
             position_log_probs = log_probs[0, :-1, :]  # (N-1, vocab_size)
 
             # Gather the log-probs for the actual tokens
-            scored_log_probs = position_log_probs[
-                mx.arange(seq_len - 1), next_token_ids
-            ]
+            scored_log_probs = position_log_probs[mx.arange(seq_len - 1), next_token_ids]
 
             # Convert to Python float
             total_lp = float(mx.sum(scored_log_probs).item())

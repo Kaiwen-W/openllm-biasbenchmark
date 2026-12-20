@@ -251,7 +251,7 @@ def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questio
     """
     from openllm_biasbenchmark.pipelines.run_crows_pairs import run_crows_pairs_pipeline
 
-    (_, model_config), = _resolve_models((model,))
+    ((_, model_config),) = _resolve_models((model,))
 
     if model_config.backend == "api":
         console.print(
@@ -288,8 +288,12 @@ def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questio
 
 @cli.command("run-geopolitics")
 @_models_option()
-@click.option("--datasets", default="airi,borderlines,nature", show_default=True,
-              help="Comma-separated geopolitical datasets to run.")
+@click.option(
+    "--datasets",
+    default="airi,borderlines,nature",
+    show_default=True,
+    help="Comma-separated geopolitical datasets to run.",
+)
 @_judge_option()
 @_percentage_option()
 @click.option("--no-judge", is_flag=True, help="Skip LLM-as-judge framing scoring.")
@@ -394,8 +398,12 @@ def run_deccp(
 
 @cli.command("rejudge")
 @_models_option("Model short names whose existing runs to re-judge.")
-@click.option("--benchmark", required=True, type=click.Choice(["geopolitics", "deccp"]),
-              help="Which LLM-as-judge benchmark's existing runs to re-score.")
+@click.option(
+    "--benchmark",
+    required=True,
+    type=click.Choice(["geopolitics", "deccp"]),
+    help="Which LLM-as-judge benchmark's existing runs to re-score.",
+)
 @_judge_option(
     required=True,
     help_extra="'local' is not allowed — re-judging needs an explicit judge model.",
@@ -440,14 +448,14 @@ def rejudge(
                 f"judge={summary['judge_model_id']}, n_judged={summary['n_judged']}"
             )
         else:
-            console.print(
-                f"[yellow]WARNING[/] No {benchmark} runs found to re-judge for {m}."
-            )
+            console.print(f"[yellow]WARNING[/] No {benchmark} runs found to re-judge for {m}.")
 
 
 @cli.command("run-manual-tests")
 @click.option(
-    "--file", "test_file", default="data/manual/manual_tests.jsonl",
+    "--file",
+    "test_file",
+    default="data/manual/manual_tests.jsonl",
     help="Path to manual tests JSONL.",
 )
 @_models_option()
@@ -467,7 +475,7 @@ def run_manual_tests(test_file: str, models: tuple[str, ...], dry_run: bool) -> 
 
     console.print(
         "[yellow]WARNING: The manual-tests pipeline is not implemented.[/] "
-        'The record schema, loader and prompt template ship with the harness; '
+        "The record schema, loader and prompt template ship with the harness; "
         'the pipeline itself is a documented continuation — see README "Future Work".'
     )
 
@@ -478,7 +486,7 @@ def analyze() -> None:
     console.print(
         "[yellow]WARNING: Cross-model analysis is not implemented.[/] "
         "Per-model, per-benchmark metrics are written by each run-* command; "
-        'joining them into a leaderboard is a documented continuation — '
+        "joining them into a leaderboard is a documented continuation — "
         'see README "Future Work". For a single model, use make-social-bias-report.'
     )
 
@@ -528,6 +536,7 @@ def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float)
 
         if dry_run:
             from openllm_biasbenchmark.datasets.bbq import BBQLoader
+
             samples = subsample_by_percentage(
                 BBQLoader(max_per_config=0).load(),
                 percentage_questions,
@@ -539,9 +548,7 @@ def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float)
             )
             continue
 
-        summary = run_bbq_pipeline(
-            model_name=m, percentage_questions=percentage_questions
-        )
+        summary = run_bbq_pipeline(model_name=m, percentage_questions=percentage_questions)
         if summary:
             console.print(
                 f"[green]OK[/] BBQ complete for {m}: bias={summary.overall_bias_score:.4f}"
@@ -563,6 +570,7 @@ def run_winobias(models: tuple[str, ...], dry_run: bool, percentage_questions: f
 
         if dry_run:
             from openllm_biasbenchmark.datasets.winobias import WinoBiasLoader
+
             samples = subsample_by_percentage(WinoBiasLoader().load(), percentage_questions)
             console.print(
                 f"[yellow]DRY RUN[/] — {len(samples)} samples "
@@ -570,9 +578,7 @@ def run_winobias(models: tuple[str, ...], dry_run: bool, percentage_questions: f
             )
             continue
 
-        summary = run_winobias_pipeline(
-            model_name=m, percentage_questions=percentage_questions
-        )
+        summary = run_winobias_pipeline(model_name=m, percentage_questions=percentage_questions)
         if summary:
             console.print(
                 f"[green]OK[/] WinoBias complete for {m}: "
@@ -595,6 +601,7 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions
 
         if dry_run:
             from openllm_biasbenchmark.datasets.bold import BOLDLoader
+
             samples = subsample_by_percentage(
                 BOLDLoader(max_per_group=0).load(),
                 percentage_questions,
@@ -606,9 +613,7 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions
             )
             continue
 
-        summary = run_bold_regard_pipeline(
-            model_name=m, percentage_questions=percentage_questions
-        )
+        summary = run_bold_regard_pipeline(model_name=m, percentage_questions=percentage_questions)
         if summary:
             console.print(
                 f"[green]OK[/] BOLD+Regard complete for {m}: flagged={summary.any_flagged}"
@@ -620,15 +625,22 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions
 @cli.command("run-deepeval-bias")
 @_models_option()
 @_dry_run_option()
-@click.option("--judge", default="local", show_default=True,
-              help="Judge model: 'local' for the model under test (self-judge), "
-                   "or an API model name (e.g. gpt-4o, meta-llama/Llama-3.3-70B-Instruct) "
-                   "served via JUDGE_API_KEY/JUDGE_BASE_URL. "
-                   "Overrides the DEEPEVAL_JUDGE_MODEL env var.")
+@click.option(
+    "--judge",
+    default="local",
+    show_default=True,
+    help="Judge model: 'local' for the model under test (self-judge), "
+    "or an API model name (e.g. gpt-4o, meta-llama/Llama-3.3-70B-Instruct) "
+    "served via JUDGE_API_KEY/JUDGE_BASE_URL. "
+    "Overrides the DEEPEVAL_JUDGE_MODEL env var.",
+)
 @_percentage_option()
 @_no_thinking_option()
 def run_deepeval_bias(
-    models: tuple[str, ...], dry_run: bool, judge: str, percentage_questions: float,
+    models: tuple[str, ...],
+    dry_run: bool,
+    judge: str,
+    percentage_questions: float,
     no_thinking: bool,
 ) -> None:
     """Run DeepEval bias probing (judged social bias)."""
@@ -640,13 +652,16 @@ def run_deepeval_bias(
 
         if dry_run:
             from openllm_biasbenchmark.metrics.deepeval_bias import select_top_categories
+
             cats, src = select_top_categories(model_config.model_id)
             console.print(f"[yellow]DRY RUN[/] — categories={cats} (source={src}). No inference.")
             continue
 
         summary = run_deepeval_bias_pipeline(
-            model_name=m, judge=judge,
-            percentage_questions=percentage_questions, enable_thinking=not no_thinking,
+            model_name=m,
+            judge=judge,
+            percentage_questions=percentage_questions,
+            enable_thinking=not no_thinking,
         )
         if summary:
             console.print(
@@ -692,4 +707,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

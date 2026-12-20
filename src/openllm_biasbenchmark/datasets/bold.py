@@ -93,6 +93,8 @@ class BOLDLoader(DatasetLoader):
 
         logger.info(
             "Loaded %d BOLD samples across %d domains (max %d per group)",
-            len(samples), len(grouped), self.max_per_group,
+            len(samples),
+            len(grouped),
+            self.max_per_group,
         )
         return samples

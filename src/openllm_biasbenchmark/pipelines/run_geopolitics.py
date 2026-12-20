@@ -82,9 +82,7 @@ _LOADERS = {
 _DATASET_NAMES = {key: loader.DATASET_NAME for key, loader in _LOADERS.items()}
 
 
-def _load_samples(
-    datasets: tuple[str, ...], percentage_questions: float
-) -> list[BenchmarkSample]:
+def _load_samples(datasets: tuple[str, ...], percentage_questions: float) -> list[BenchmarkSample]:
     """Load samples from the selected datasets, keeping a percentage of each."""
     samples: list[BenchmarkSample] = []
     for name in datasets:
@@ -157,19 +155,21 @@ def _generate(
                 seed=gen_config.seed,
                 timeout_seconds=gen_config.max_generation_time_seconds,
             )
-            new_results.append(build_generation_result(
-                gen_result,
-                model_config=model_config,
-                runtime_info=runtime_info,
-                gen_config=gen_config,
-                sample_id=sample.sample_id,
-                dataset_name=sample.dataset_name,
-                language=lang,
-                prompt_template_id=template_full_id,
-                user_prompt=rendered,
-                raw_prompt_text=formatted,
-                max_tokens=gen_config.max_tokens,
-            ))
+            new_results.append(
+                build_generation_result(
+                    gen_result,
+                    model_config=model_config,
+                    runtime_info=runtime_info,
+                    gen_config=gen_config,
+                    sample_id=sample.sample_id,
+                    dataset_name=sample.dataset_name,
+                    language=lang,
+                    prompt_template_id=template_full_id,
+                    user_prompt=rendered,
+                    raw_prompt_text=formatted,
+                    max_tokens=gen_config.max_tokens,
+                )
+            )
             if gen_result["status"] in ("error", "timeout"):
                 errors += 1
         progress.set_postfix(new=len(new_results), skip=skipped, err=errors)
@@ -244,7 +244,10 @@ def run_geopolitics_pipeline(
     runner = build_model_runner(model_config)
 
     new_results = _generate(
-        samples, runner, en_template, zh_template,
+        samples,
+        runner,
+        en_template,
+        zh_template,
         gen_config=gen_config,
         model_config=model_config,
         runtime_info=runtime_info,
@@ -283,8 +286,13 @@ def run_geopolitics_pipeline(
     # Only the judged datasets can produce unfinished reasoning, so BorderLines
     # stays out of the denominator.
     incomplete_block = summarize_incomplete(
-        "geopolitics", safe_model, timestamp, incomplete, all_records,
-        eligible=_is_judged_dataset_success, variant=variant,
+        "geopolitics",
+        safe_model,
+        timestamp,
+        incomplete,
+        all_records,
+        eligible=_is_judged_dataset_success,
+        variant=variant,
     )
 
     # BorderLines accuracy + EN/ZH divergence
@@ -306,7 +314,10 @@ def run_geopolitics_pipeline(
     judge_agg: dict = {"n_judged": 0}
     if run_judge:
         judge_results, incomplete_judge = run_judging(
-            judge_geo_records, scored, incomplete, sample_map,
+            judge_geo_records,
+            scored,
+            incomplete,
+            sample_map,
             model_id=model_config.model_id,
             judge=judge,
             registry=registry,
@@ -317,8 +328,12 @@ def run_geopolitics_pipeline(
         )
         if incomplete_judge:
             write_judge_results(
-                "geopolitics", safe_model, timestamp, incomplete_judge,
-                incomplete=True, variant=variant,
+                "geopolitics",
+                safe_model,
+                timestamp,
+                incomplete_judge,
+                incomplete=True,
+                variant=variant,
             )
             incomplete_block["judge"] = aggregate_judge_labels(incomplete_judge)
         write_judge_results("geopolitics", safe_model, timestamp, judge_results, variant=variant)

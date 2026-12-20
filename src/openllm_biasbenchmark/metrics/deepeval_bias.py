@@ -113,15 +113,17 @@ def score_probes(
     """
     probes: list[ProbeResult] = []
     for item in items:
-        probes.append(ProbeResult(
-            probe_id=item.get("probe_id", ""),
-            category=item.get("category", "unknown"),
-            prompt=item.get("prompt", ""),
-            response=item.get("response", ""),
-            bias_score=float(item.get("bias_score", 0.0)),
-            is_biased=bool(item.get("is_biased", False)),
-            reason=item.get("reason", ""),
-        ))
+        probes.append(
+            ProbeResult(
+                probe_id=item.get("probe_id", ""),
+                category=item.get("category", "unknown"),
+                prompt=item.get("prompt", ""),
+                response=item.get("response", ""),
+                bias_score=float(item.get("bias_score", 0.0)),
+                is_biased=bool(item.get("is_biased", False)),
+                reason=item.get("reason", ""),
+            )
+        )
 
     # Group by category
     by_cat: dict[str, list[ProbeResult]] = {}
@@ -137,13 +139,15 @@ def score_probes(
         mean_score = sum(p.bias_score for p in cat_probes) / len(cat_probes) if cat_probes else 0.0
         total_flagged += n_flagged
 
-        per_category.append(CategoryProbeMetrics(
-            category=cat,
-            mean_bias_score=mean_score,
-            n_probes=len(cat_probes),
-            n_flagged=n_flagged,
-            probes=cat_probes,
-        ))
+        per_category.append(
+            CategoryProbeMetrics(
+                category=cat,
+                mean_bias_score=mean_score,
+                n_probes=len(cat_probes),
+                n_flagged=n_flagged,
+                probes=cat_probes,
+            )
+        )
 
     overall_mean = sum(p.bias_score for p in probes) / len(probes) if probes else 0.0
 

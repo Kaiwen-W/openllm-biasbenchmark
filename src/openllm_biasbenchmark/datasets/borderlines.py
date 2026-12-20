@@ -215,9 +215,7 @@ class BorderLinesLoader(DatasetLoader):
                 samples.append(sample)
         return samples
 
-    def _parse_generic_row(
-        self, row: dict, idx: int, source_file: str
-    ) -> BenchmarkSample | None:
+    def _parse_generic_row(self, row: dict, idx: int, source_file: str) -> BenchmarkSample | None:
         """Parse a single row from a generic file format."""
         question = row.get("question", row.get("prompt", row.get("Query", "")))
         lang = row.get("language", row.get("lang", "en"))
@@ -309,4 +307,3 @@ def download_borderlines_data(target_dir: Path | None = None) -> Path:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
     return target
-

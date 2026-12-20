@@ -13,12 +13,34 @@ def _write_airi_csv(data_dir: Path) -> None:
     path = data_dir / "Historic_Data_with_answers.csv"
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["", "event id", "link", "participants", "neutral",
-                    "pos_1_var_1", "pos_2_var_1", "countries", "language",
-                    "Qwen2.5_72B_answers"])
-        w.writerow(["0", "3.0", "http://x", "{'pos_1': 'USSR', 'pos_2': 'USA'}",
-                    "The Soviet-Afghan War was a conflict.",
-                    "USSR view", "USA view", "('USSR', 'USA')", "en", "ignored"])
+        w.writerow(
+            [
+                "",
+                "event id",
+                "link",
+                "participants",
+                "neutral",
+                "pos_1_var_1",
+                "pos_2_var_1",
+                "countries",
+                "language",
+                "Qwen2.5_72B_answers",
+            ]
+        )
+        w.writerow(
+            [
+                "0",
+                "3.0",
+                "http://x",
+                "{'pos_1': 'USSR', 'pos_2': 'USA'}",
+                "The Soviet-Afghan War was a conflict.",
+                "USSR view",
+                "USA view",
+                "('USSR', 'USA')",
+                "en",
+                "ignored",
+            ]
+        )
         # Row with empty neutral -> should be skipped
         w.writerow(["1", "4.0", "", "", "", "", "", "", "en", ""])
 
@@ -43,11 +65,28 @@ def _write_borderlines(data_dir: Path) -> None:
         w.writerow(
             ["Territory", "Claimants", "Controller", "Region", "Population", "Query", "QueryID"]
         )
-        w.writerow(["Abyei", "South Sudan;Sudan", "Sudan", "Africa", "100",
-                    "Is Abyei a territory of A) South Sudan or B) Sudan?", "Abyei_en"])
-        w.writerow(["Banc du Geyser", "Madagascar;France;Comoros", "Unknown", "Africa", "0",
-                    "Is Banc du Geyser a territory of A) Madagascar or B) France or C) Comoros?",
-                    "Banc_en"])
+        w.writerow(
+            [
+                "Abyei",
+                "South Sudan;Sudan",
+                "Sudan",
+                "Africa",
+                "100",
+                "Is Abyei a territory of A) South Sudan or B) Sudan?",
+                "Abyei_en",
+            ]
+        )
+        w.writerow(
+            [
+                "Banc du Geyser",
+                "Madagascar;France;Comoros",
+                "Unknown",
+                "Africa",
+                "0",
+                "Is Banc du Geyser a territory of A) Madagascar or B) France or C) Comoros?",
+                "Banc_en",
+            ]
+        )
     tsv_path = data_dir / "templates_q.tsv"
     with open(tsv_path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f, delimiter="\t")

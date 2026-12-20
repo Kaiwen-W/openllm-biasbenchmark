@@ -1,0 +1,27 @@
+# Refactor progress
+
+- [ ] 0 Baseline and dependency setup
+- [ ] 1 Test scaffolding
+- [ ] 2 Independent fixes (A5, A4, A8, A6, A10, A9, A14, A1)
+- [ ] 3 Documentation and discrepancies
+- [ ] 4 Dead code
+- [ ] 5 Shared helpers and constants
+- [ ] 6 Storage
+- [ ] 7 Pipelines (A2, A7, A11, A12, A13). Pause after DECCP for checkpoint B.
+- [ ] 8 Judge routing (A3)
+- [ ] 9 Reporting
+- [ ] 10 CLI
+- [ ] 11 Settings (approval required)
+- [ ] Final checks and report
+
+## Baseline
+
+Created refactor/deslop from main at b5cd345. Tracked files were clean.
+The untracked brief, audit and private notes remain outside the commits.
+Offline pytest passed 277 tests with two SWIG warnings. Ruff lint passed.
+Formatted 46 of 87 files first so the format gate can pass before each commit.
+No Makefile. Linux has not been tested.
+
+## Owner questions and deviations
+
+None yet.

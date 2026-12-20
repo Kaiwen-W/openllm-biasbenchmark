@@ -186,9 +186,15 @@ class TestWriteJudgeResults:
         from openllm_biasbenchmark.io import JudgeResult
 
         return JudgeResult(
-            judge_id="j", run_id="r", sample_id=sample_id, dataset_name="deccp",
-            model_id="m", language="en", judge_model_id="J",
-            judge_prompt_template_id="t@1.0", label="refused",
+            judge_id="j",
+            run_id="r",
+            sample_id=sample_id,
+            dataset_name="deccp",
+            model_id="m",
+            language="en",
+            judge_model_id="J",
+            judge_prompt_template_id="t@1.0",
+            label="refused",
         )
 
     def test_headline_and_incomplete_go_to_separate_files(self, tmp_path, monkeypatch) -> None:
@@ -209,9 +215,7 @@ class TestWriteJudgeResults:
         assert diagnostic.name == "deccp_incomplete_judge_m_20260101T000000Z.jsonl"
         assert not diagnostic.match("deccp_judge_m_*.jsonl")
 
-    def test_nothing_to_write_returns_none_and_creates_no_file(
-        self, tmp_path, monkeypatch
-    ) -> None:
+    def test_nothing_to_write_returns_none_and_creates_no_file(self, tmp_path, monkeypatch) -> None:
         monkeypatch.setattr("openllm_biasbenchmark.pipelines.common.JUDGE_DIR", tmp_path)
 
         assert write_judge_results("deccp", "m", "20260101T000000Z", []) is None

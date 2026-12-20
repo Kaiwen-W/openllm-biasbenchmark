@@ -36,7 +36,5 @@ def render_template(template: PromptTemplate, **variables: str) -> str:
         rendered = tmpl.render(**variables)
         return rendered.strip()
     except TemplateSyntaxError as exc:
-        logger.error(
-            "Template syntax error in %s: %s", template.full_id, exc
-        )
+        logger.error("Template syntax error in %s: %s", template.full_id, exc)
         raise

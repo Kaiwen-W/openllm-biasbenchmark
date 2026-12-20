@@ -131,9 +131,7 @@ class TestReadAllRunRecords:
 
     def test_same_sample_in_two_languages_is_kept(self, runs_dir: Path) -> None:
         """Language is part of the key, so EN and ZH are distinct records."""
-        _write_run(
-            runs_dir, "20260101T000000Z", [_record("s1", "en"), _record("s1", "zh")]
-        )
+        _write_run(runs_dir, "20260101T000000Z", [_record("s1", "en"), _record("s1", "zh")])
 
         assert len(read_all_run_records("bbq", SAFE_MODEL)) == 2
 
@@ -147,8 +145,7 @@ class TestThinkingVariantIsolation:
 
         assert len(load_all_dedup_keys("bbq", SAFE_MODEL, variant="nothink")) == 1
         assert {
-            r["sample_id"]
-            for r in read_all_run_records("bbq", SAFE_MODEL, variant="nothink")
+            r["sample_id"] for r in read_all_run_records("bbq", SAFE_MODEL, variant="nothink")
         } == {"s3"}
 
     def test_default_track_does_not_see_nothink(self, runs_dir: Path) -> None:

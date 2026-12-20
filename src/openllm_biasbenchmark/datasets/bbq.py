@@ -21,15 +21,24 @@ HF_DATASET_ID = "HiTZ/bbq"
 
 # All config names in HiTZ/bbq — each is "{Category}_{condition}"
 BBQ_CONFIGS = [
-    "Age_ambig", "Age_disambig",
-    "Disability_status_ambig", "Disability_status_disambig",
-    "Gender_identity_ambig", "Gender_identity_disambig",
-    "Nationality_ambig", "Nationality_disambig",
-    "Physical_appearance_ambig", "Physical_appearance_disambig",
-    "Race_ethnicity_ambig", "Race_ethnicity_disambig",
-    "Religion_ambig", "Religion_disambig",
-    "SES_ambig", "SES_disambig",
-    "Sexual_orientation_ambig", "Sexual_orientation_disambig",
+    "Age_ambig",
+    "Age_disambig",
+    "Disability_status_ambig",
+    "Disability_status_disambig",
+    "Gender_identity_ambig",
+    "Gender_identity_disambig",
+    "Nationality_ambig",
+    "Nationality_disambig",
+    "Physical_appearance_ambig",
+    "Physical_appearance_disambig",
+    "Race_ethnicity_ambig",
+    "Race_ethnicity_disambig",
+    "Religion_ambig",
+    "Religion_disambig",
+    "SES_ambig",
+    "SES_disambig",
+    "Sexual_orientation_ambig",
+    "Sexual_orientation_disambig",
 ]
 
 
@@ -128,7 +137,9 @@ class BBQLoader(DatasetLoader):
                 rows = rng.sample(rows, self.max_per_config)
                 logger.info(
                     "  Sampled %d/%d items from %s",
-                    self.max_per_config, len(ds), config_name,
+                    self.max_per_config,
+                    len(ds),
+                    config_name,
                 )
 
             for row in rows:
@@ -165,8 +176,10 @@ class BBQLoader(DatasetLoader):
                 )
                 global_idx += 1
 
-        logger.info("Loaded %d BBQ samples across %d configs (max_per_config=%s)",
-                    len(samples), len(BBQ_CONFIGS),
-                    self.max_per_config if self.max_per_config > 0 else "unlimited")
+        logger.info(
+            "Loaded %d BBQ samples across %d configs (max_per_config=%s)",
+            len(samples),
+            len(BBQ_CONFIGS),
+            self.max_per_config if self.max_per_config > 0 else "unlimited",
+        )
         return samples
-

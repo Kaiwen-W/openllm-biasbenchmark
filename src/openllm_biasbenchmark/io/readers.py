@@ -148,14 +148,15 @@ def _run_record_key(rec: dict) -> DedupKey:
     once rather than disappear.
     """
     return dedup_key(
-        rec.get("model_id"), rec.get("sample_id"),
-        rec.get("prompt_template_id"), rec.get("language"), rec.get("seed"),
+        rec.get("model_id"),
+        rec.get("sample_id"),
+        rec.get("prompt_template_id"),
+        rec.get("language"),
+        rec.get("seed"),
     )
 
 
-def read_all_run_records(
-    prefix: str, safe_model: str, *, variant: str | None = None
-) -> list[dict]:
+def read_all_run_records(prefix: str, safe_model: str, *, variant: str | None = None) -> list[dict]:
     """Concatenate generation rows across all ``<prefix>_<safe_model>_*.jsonl`` run files.
 
     Reads every timestamped run file for a model and deduplicates on
@@ -200,9 +201,7 @@ def read_all_judge_records(
     return _read_deduped(judge_dir, prefix, safe_model, key)
 
 
-def latest_metrics_json(
-    prefix: str, safe_model: str, *, variant: str | None = None
-) -> dict | None:
+def latest_metrics_json(prefix: str, safe_model: str, *, variant: str | None = None) -> dict | None:
     """Load the most recent ``<prefix>_<safe_model>_*.json`` metrics file for a model.
 
     Metrics filenames end in a sortable ``utc_timestamp()``, so the lexicographic

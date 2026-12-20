@@ -166,6 +166,7 @@ def test_judge_local_forces_self_judge(monkeypatch: pytest.MonkeyPatch) -> None:
 
 # ---- Incomplete-reasoning handling -----------------------------------------
 
+
 def test_reasoning_incomplete_detects_missing_close_tag() -> None:
     """A response that never closed </think> is incomplete; one that did is not."""
     assert reasoning_incomplete("still thinking, no closing tag")

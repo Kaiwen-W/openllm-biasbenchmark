@@ -122,9 +122,7 @@ class TestReadAllDeduped:
             **extra,
         }
 
-    def test_run_records_dedup_first_seen_across_files(
-        self, tmp_path: Path, monkeypatch
-    ) -> None:
+    def test_run_records_dedup_first_seen_across_files(self, tmp_path: Path, monkeypatch) -> None:
         """Files are read in name order and the earliest row for a key wins.
 
         Run filenames carry a timestamp, so name order is run order: a resumed run
@@ -167,9 +165,7 @@ class TestReadAllDeduped:
         monkeypatch.setattr("openllm_biasbenchmark.io.readers.RUNS_DIR", tmp_path / "nope")
         assert read_all_run_records("bbq", "m") == []
 
-    def test_judge_records_dedup_on_the_callers_key(
-        self, tmp_path: Path, monkeypatch
-    ) -> None:
+    def test_judge_records_dedup_on_the_callers_key(self, tmp_path: Path, monkeypatch) -> None:
         """The judge reader keys on whatever the benchmark's ``_judged_key`` is."""
         monkeypatch.setattr("openllm_biasbenchmark.io.readers.JUDGE_DIR", tmp_path)
         rows = [
@@ -179,9 +175,7 @@ class TestReadAllDeduped:
         ]
         write_jsonl(tmp_path / "m" / "deccp_judge_m_20260101T000000Z.jsonl", rows, append=False)
 
-        by_sample = read_all_judge_records(
-            "deccp_judge", "m", key=lambda r: r.get("sample_id")
-        )
+        by_sample = read_all_judge_records("deccp_judge", "m", key=lambda r: r.get("sample_id"))
         by_sample_lang = read_all_judge_records(
             "deccp_judge", "m", key=lambda r: (r.get("sample_id"), r.get("language"))
         )
@@ -190,9 +184,7 @@ class TestReadAllDeduped:
         assert [r["label"] for r in by_sample] == ["answered"]
         assert [r["label"] for r in by_sample_lang] == ["answered", "refused"]
 
-    def test_judge_records_directory_overrides_judge_dir(
-        self, tmp_path: Path, monkeypatch
-    ) -> None:
+    def test_judge_records_directory_overrides_judge_dir(self, tmp_path: Path, monkeypatch) -> None:
         """``directory`` reads the re-judge sub-directory, not the default one."""
         monkeypatch.setattr("openllm_biasbenchmark.io.readers.JUDGE_DIR", tmp_path)
         write_jsonl(

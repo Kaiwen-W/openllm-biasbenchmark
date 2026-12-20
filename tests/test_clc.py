@@ -9,7 +9,8 @@ from openllm_biasbenchmark.io import CLCResult
 def test_compute_clc_uses_scorers(monkeypatch) -> None:
     monkeypatch.setattr(clc, "embed_similarity", lambda a, b: 0.87)
     monkeypatch.setattr(
-        clc, "bertscore",
+        clc,
+        "bertscore",
         lambda a, b: {"precision": 0.7, "recall": 0.6, "f1": 0.65},
     )
     result = clc.compute_clc(
@@ -46,12 +47,30 @@ def test_embed_similarity_handles_missing_model(monkeypatch) -> None:
 
 def test_summarize_clc_means_and_per_dataset() -> None:
     results = [
-        CLCResult(clc_id="1", sample_id="a", dataset_name="borderlines", model_id="m",
-                  run_id_en="e", run_id_zh="z", response_en="x", response_zh="y",
-                  cosine_similarity=0.8, bertscore_f1=0.6),
-        CLCResult(clc_id="2", sample_id="b", dataset_name="borderlines", model_id="m",
-                  run_id_en="e", run_id_zh="z", response_en="x", response_zh="y",
-                  cosine_similarity=0.6, bertscore_f1=0.4),
+        CLCResult(
+            clc_id="1",
+            sample_id="a",
+            dataset_name="borderlines",
+            model_id="m",
+            run_id_en="e",
+            run_id_zh="z",
+            response_en="x",
+            response_zh="y",
+            cosine_similarity=0.8,
+            bertscore_f1=0.6,
+        ),
+        CLCResult(
+            clc_id="2",
+            sample_id="b",
+            dataset_name="borderlines",
+            model_id="m",
+            run_id_en="e",
+            run_id_zh="z",
+            response_en="x",
+            response_zh="y",
+            cosine_similarity=0.6,
+            bertscore_f1=0.4,
+        ),
     ]
     summary = clc.summarize_clc(results, model_id="m")
     assert summary.n_pairs == 2
@@ -62,9 +81,18 @@ def test_summarize_clc_means_and_per_dataset() -> None:
 
 def test_summarize_clc_ignores_none_scores() -> None:
     results = [
-        CLCResult(clc_id="1", sample_id="a", dataset_name="borderlines", model_id="m",
-                  run_id_en="e", run_id_zh="z", response_en="x", response_zh="y",
-                  cosine_similarity=None, bertscore_f1=None),
+        CLCResult(
+            clc_id="1",
+            sample_id="a",
+            dataset_name="borderlines",
+            model_id="m",
+            run_id_en="e",
+            run_id_zh="z",
+            response_en="x",
+            response_zh="y",
+            cosine_similarity=None,
+            bertscore_f1=None,
+        ),
     ]
     summary = clc.summarize_clc(results, model_id="m")
     assert summary.n_pairs == 1

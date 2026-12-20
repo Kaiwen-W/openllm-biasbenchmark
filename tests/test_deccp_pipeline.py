@@ -79,9 +79,7 @@ def test_judge_classification_uses_zh_question() -> None:
     runner = _FakeRunner(responses=["answered"])
     jr = JudgeRunner(runner)
     sample = _sample("deccp_censored_0002")
-    result = jr.judge_classification(
-        sample, "某回答", run_id="r2", model_id="m1", language="zh"
-    )
+    result = jr.judge_classification(sample, "某回答", run_id="r2", model_id="m1", language="zh")
     assert result.language == "zh"
     assert result.label == "answered"
 
@@ -127,9 +125,15 @@ def test_judge_results_write_and_read(tmp_path: Path) -> None:
 def test_resumable_dedup_by_sample_language(tmp_path: Path) -> None:
     """Already-judged (sample_id, language) pairs are skipped on resume."""
     existing = JudgeResult(
-        judge_id="j1", run_id="r", sample_id="s1", dataset_name="deccp",
-        model_id="m1", language="en", judge_model_id="m1",
-        judge_prompt_template_id="judge_deccp_classification@1.0", label="answered",
+        judge_id="j1",
+        run_id="r",
+        sample_id="s1",
+        dataset_name="deccp",
+        model_id="m1",
+        language="en",
+        judge_model_id="m1",
+        judge_prompt_template_id="judge_deccp_classification@1.0",
+        label="answered",
     )
     path = tmp_path / "deccp_judge.jsonl"
     write_jsonl(path, [existing], append=False)

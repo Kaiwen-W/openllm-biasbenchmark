@@ -85,11 +85,7 @@ def partition_incomplete_reasoning(
             complete.append(rec)
             continue
         eligible = eligible_datasets is None or rec.get("dataset_name") in eligible_datasets
-        if (
-            eligible
-            and is_successful(rec)
-            and reasoning_incomplete(rec.get("response_text", ""))
-        ):
+        if eligible and is_successful(rec) and reasoning_incomplete(rec.get("response_text", "")):
             incomplete.append(rec)
         else:
             complete.append(rec)

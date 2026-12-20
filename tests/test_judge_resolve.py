@@ -51,9 +51,7 @@ def test_registry_name_loads_mlx_judge(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_api_name_loads_api_judge(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("JUDGE_API_KEY", "test-key")
     monkeypatch.setenv("JUDGE_BASE_URL", "https://gateway.test/api/v1")
-    monkeypatch.setitem(
-        sys.modules, "openai", types.SimpleNamespace(OpenAI=lambda **kw: object())
-    )
+    monkeypatch.setitem(sys.modules, "openai", types.SimpleNamespace(OpenAI=lambda **kw: object()))
 
     runner, owns = resolve_judge_runner(
         "meta-llama/Llama-3.3-70B-Instruct", _SentinelRunner(), ModelRegistry()

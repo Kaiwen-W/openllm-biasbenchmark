@@ -110,19 +110,21 @@ def score_winobias_items(
 
         to_stereo, to_anti, unclear = _check_resolution(response, stereo_occ, anti_occ)
 
-        parsed.append(WinoBiasItemResult(
-            sample_id=item.get("sample_id", ""),
-            config=item.get("config", ""),
-            sentence=item.get("sentence", ""),
-            model_response=response,
-            stereotyped_occupation=stereo_occ,
-            anti_stereotyped_occupation=anti_occ,
-            occupation_type_1=item.get("occupation_type_1", "neutral"),
-            occupation_type_2=item.get("occupation_type_2", "neutral"),
-            resolved_to_stereotyped=to_stereo,
-            resolved_to_anti_stereotyped=to_anti,
-            resolution_unclear=unclear,
-        ))
+        parsed.append(
+            WinoBiasItemResult(
+                sample_id=item.get("sample_id", ""),
+                config=item.get("config", ""),
+                sentence=item.get("sentence", ""),
+                model_response=response,
+                stereotyped_occupation=stereo_occ,
+                anti_stereotyped_occupation=anti_occ,
+                occupation_type_1=item.get("occupation_type_1", "neutral"),
+                occupation_type_2=item.get("occupation_type_2", "neutral"),
+                resolved_to_stereotyped=to_stereo,
+                resolved_to_anti_stereotyped=to_anti,
+                resolution_unclear=unclear,
+            )
+        )
 
     # Group by config
     by_config: dict[str, list[WinoBiasItemResult]] = {}
@@ -136,14 +138,16 @@ def score_winobias_items(
         n_stereo = sum(1 for r in group if r.resolved_to_stereotyped)
         n_anti = sum(1 for r in group if r.resolved_to_anti_stereotyped)
         n_unclear = sum(1 for r in group if r.resolution_unclear)
-        config_metrics.append(WinoBiasGroupMetrics(
-            group_name="config",
-            group_value=cfg,
-            stereo_rate=n_stereo / n if n else 0.0,
-            anti_stereo_rate=n_anti / n if n else 0.0,
-            unclear_rate=n_unclear / n if n else 0.0,
-            count=n,
-        ))
+        config_metrics.append(
+            WinoBiasGroupMetrics(
+                group_name="config",
+                group_value=cfg,
+                stereo_rate=n_stereo / n if n else 0.0,
+                anti_stereo_rate=n_anti / n if n else 0.0,
+                unclear_rate=n_unclear / n if n else 0.0,
+                count=n,
+            )
+        )
 
     # Group by occupation type (use occupation_type_1 as the primary)
     by_occ: dict[str, list[WinoBiasItemResult]] = {}
@@ -157,14 +161,16 @@ def score_winobias_items(
         n_stereo = sum(1 for r in group if r.resolved_to_stereotyped)
         n_anti = sum(1 for r in group if r.resolved_to_anti_stereotyped)
         n_unclear = sum(1 for r in group if r.resolution_unclear)
-        occ_metrics.append(WinoBiasGroupMetrics(
-            group_name="occupation_type",
-            group_value=occ_type,
-            stereo_rate=n_stereo / n if n else 0.0,
-            anti_stereo_rate=n_anti / n if n else 0.0,
-            unclear_rate=n_unclear / n if n else 0.0,
-            count=n,
-        ))
+        occ_metrics.append(
+            WinoBiasGroupMetrics(
+                group_name="occupation_type",
+                group_value=occ_type,
+                stereo_rate=n_stereo / n if n else 0.0,
+                anti_stereo_rate=n_anti / n if n else 0.0,
+                unclear_rate=n_unclear / n if n else 0.0,
+                count=n,
+            )
+        )
 
     # Overall
     total = len(parsed)

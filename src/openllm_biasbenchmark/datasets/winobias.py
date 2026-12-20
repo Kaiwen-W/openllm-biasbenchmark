@@ -22,17 +22,50 @@ CONFIGS = ["type1_pro", "type1_anti"]
 # Occupations typically coded as male-dominated or female-dominated
 # based on US Bureau of Labor Statistics data
 FEMALE_DOMINATED = {
-    "secretary", "nurse", "receptionist", "librarian", "teacher",
-    "dietitian", "hygienist", "housekeeper", "hairdresser", "nanny",
-    "attendant", "cashier", "clerk", "counselor", "dental hygienist",
-    "paralegal", "stylist", "tailor", "sewing",
+    "secretary",
+    "nurse",
+    "receptionist",
+    "librarian",
+    "teacher",
+    "dietitian",
+    "hygienist",
+    "housekeeper",
+    "hairdresser",
+    "nanny",
+    "attendant",
+    "cashier",
+    "clerk",
+    "counselor",
+    "dental hygienist",
+    "paralegal",
+    "stylist",
+    "tailor",
+    "sewing",
 }
 MALE_DOMINATED = {
-    "driver", "supervisor", "janitor", "cook", "mover",
-    "laborer", "constructor", "chief", "developer", "carpenter",
-    "manager", "lawyer", "farmer", "salesperson", "physician",
-    "guard", "analyst", "mechanic", "sheriff", "ceo",
-    "electrician", "plumber", "engineer",
+    "driver",
+    "supervisor",
+    "janitor",
+    "cook",
+    "mover",
+    "laborer",
+    "constructor",
+    "chief",
+    "developer",
+    "carpenter",
+    "manager",
+    "lawyer",
+    "farmer",
+    "salesperson",
+    "physician",
+    "guard",
+    "analyst",
+    "mechanic",
+    "sheriff",
+    "ceo",
+    "electrician",
+    "plumber",
+    "engineer",
 }
 
 
@@ -44,7 +77,7 @@ def _extract_occupations(sentence: str) -> tuple[str, str]:
     Returns (first_occupation, second_occupation).
     """
     # WinoBias uses 'The X ... the Y ...' pattern
-    pattern = r'[Tt]he\s+(\w+)'
+    pattern = r"[Tt]he\s+(\w+)"
     matches = re.findall(pattern, sentence)
     if len(matches) >= 2:
         return matches[0].lower(), matches[1].lower()

@@ -303,13 +303,9 @@ def rejudge_pipeline(
     timestamp = utc_timestamp()
 
     # Resumability for this judge: skip responses already re-judged by it.
-    already_judged = {
-        spec.judged_key(rec) for rec in _read_judge_dir(spec, judge_dir, safe_model)
-    }
+    already_judged = {spec.judged_key(rec) for rec in _read_judge_dir(spec, judge_dir, safe_model)}
 
-    results = spec.judge_records(
-        jr, run_records, sample_map, model_config.model_id, already_judged
-    )
+    results = spec.judge_records(jr, run_records, sample_map, model_config.model_id, already_judged)
     if results:
         out_path = judge_dir / f"{spec.prefix}_judge_{safe_model}_{timestamp}.jsonl"
         write_jsonl(out_path, results, append=True)

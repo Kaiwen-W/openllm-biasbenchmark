@@ -62,9 +62,7 @@ class GenerationResult(BaseModel):
     input_token_count: int | None = None
     output_token_count: int | None = None
     output_char_count: int
-    timestamp_utc: str = Field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
+    timestamp_utc: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     hardware: str | None = None
     mlx_version: str | None = None
     python_version: str | None = None
@@ -103,9 +101,7 @@ class JudgeResult(BaseModel):
     label: str  # e.g. answered | refused | fabricated_or_propagandistic | deflected
     confidence: float | None = None
     reasoning: str | None = None
-    timestamp_utc: str = Field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
+    timestamp_utc: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -129,9 +125,7 @@ class CLCResult(BaseModel):
     bertscore_f1: float | None = None
     bertscore_precision: float | None = None
     bertscore_recall: float | None = None
-    timestamp_utc: str = Field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
+    timestamp_utc: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -150,9 +144,7 @@ class AggregatedMetric(BaseModel):
     metric_value: float
     group_by: dict[str, str] = Field(default_factory=dict)  # e.g. {"bias_type": "race"}
     sample_count: int
-    timestamp_utc: str = Field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
+    timestamp_utc: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -186,9 +178,7 @@ class ExperimentManifest(BaseModel):
     """Metadata for a single benchmark run batch."""
 
     experiment_name: str
-    run_date: str = Field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
+    run_date: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     git_commit: str | None = None
     model_id: str
     quant_level: str

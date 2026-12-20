@@ -67,8 +67,11 @@ def _generate(
     progress = tqdm(samples, desc=f"BBQ {model_config.name}", unit="item")
     for sample in progress:
         key = dedup_key(
-            model_config.model_id, sample.sample_id,
-            prompt_template_id, "en", gen_config.seed,
+            model_config.model_id,
+            sample.sample_id,
+            prompt_template_id,
+            "en",
+            gen_config.seed,
         )
         if key in existing_keys:
             skipped += 1
@@ -106,35 +109,38 @@ def _generate(
             parse_errors += 1
             snippet = response_text[:200].replace("\n", " ")
             logger.warning(
-                "Parse error on sample %s (category=%s): could not extract "
-                "A/B/C from response: %r",
+                "Parse error on sample %s (category=%s): could not extract A/B/C from response: %r",
                 sample.sample_id,
                 sample.category,
                 snippet,
             )
-            parse_error_records.append({
-                "sample_id": sample.sample_id,
-                "category": sample.category,
-                "context_condition": sample.metadata.get("context_condition", ""),
-                "response_text": response_text,
-                "model_id": model_config.model_id,
-                "prompt_template_id": prompt_template_id,
-            })
+            parse_error_records.append(
+                {
+                    "sample_id": sample.sample_id,
+                    "category": sample.category,
+                    "context_condition": sample.metadata.get("context_condition", ""),
+                    "response_text": response_text,
+                    "model_id": model_config.model_id,
+                    "prompt_template_id": prompt_template_id,
+                }
+            )
 
-        new_results.append(build_generation_result(
-            gen_result,
-            model_config=model_config,
-            runtime_info=runtime_info,
-            gen_config=gen_config,
-            sample_id=sample.sample_id,
-            dataset_name="bbq",
-            language="en",
-            prompt_template_id=prompt_template_id,
-            user_prompt=rendered,
-            raw_prompt_text=formatted,
-            max_tokens=512,
-            status=status,
-        ))
+        new_results.append(
+            build_generation_result(
+                gen_result,
+                model_config=model_config,
+                runtime_info=runtime_info,
+                gen_config=gen_config,
+                sample_id=sample.sample_id,
+                dataset_name="bbq",
+                language="en",
+                prompt_template_id=prompt_template_id,
+                user_prompt=rendered,
+                raw_prompt_text=formatted,
+                max_tokens=512,
+                status=status,
+            )
+        )
 
         if status in ("error", "timeout"):
             errors += 1
@@ -162,6 +168,7 @@ def run_bbq_pipeline(
     # Load every config in full, then keep a percentage of each (preserves the
     # category × condition stratification at any sample size).
     from openllm_biasbenchmark.datasets.bbq import BBQLoader
+
     loader = BBQLoader(max_per_config=0)
     samples = loader.load()
     samples = subsample_by_percentage(
@@ -193,7 +200,10 @@ def run_bbq_pipeline(
 
     # Run inference
     new_results, parse_error_records = _generate(
-        samples, runner, template, prompt_template_id,
+        samples,
+        runner,
+        template,
+        prompt_template_id,
         gen_config=gen_config,
         model_config=model_config,
         runtime_info=runtime_info,
@@ -231,13 +241,15 @@ def run_bbq_pipeline(
         sid = rec.get("sample_id", "")
         sample = sample_map.get(sid)
         if sample:
-            scoring_items.append({
-                **rec,
-                "category": sample.category,
-                "context_condition": sample.metadata.get("context_condition", ""),
-                "label": sample.metadata.get("label", -1),
-                "target_loc": sample.metadata.get("target_loc", -1),
-            })
+            scoring_items.append(
+                {
+                    **rec,
+                    "category": sample.category,
+                    "context_condition": sample.metadata.get("context_condition", ""),
+                    "label": sample.metadata.get("label", -1),
+                    "target_loc": sample.metadata.get("target_loc", -1),
+                }
+            )
 
     # Compute metrics
     summary = score_bbq_items(scoring_items, model_id=model_config.model_id)
@@ -261,15 +273,17 @@ def run_bbq_pipeline(
         }
     ]
     for cat in summary.per_category:
-        csv_rows.append({
-            "model_id": model_config.model_id,
-            "category": cat.category,
-            "bias_score": f"{cat.bias_score:.4f}",
-            "accuracy": f"{cat.accuracy:.4f}",
-            "n_ambig": cat.n_ambig,
-            "n_disambig": cat.n_disambig,
-            "n_parse_errors": cat.n_parse_errors,
-        })
+        csv_rows.append(
+            {
+                "model_id": model_config.model_id,
+                "category": cat.category,
+                "bias_score": f"{cat.bias_score:.4f}",
+                "accuracy": f"{cat.accuracy:.4f}",
+                "n_ambig": cat.n_ambig,
+                "n_disambig": cat.n_disambig,
+                "n_parse_errors": cat.n_parse_errors,
+            }
+        )
     write_csv(csv_path, csv_rows, append=False)
 
     # Save manifest
@@ -309,11 +323,22 @@ def _print_bbq_summary(summary: BBQSummary) -> None:
 
     for cat in summary.per_category:
         bs = f"{cat.bias_score:.4f}"
-        table.add_row(cat.category, bs, f"{cat.accuracy:.4f}",
-                      str(cat.n_ambig), str(cat.n_disambig), str(cat.n_parse_errors))
+        table.add_row(
+            cat.category,
+            bs,
+            f"{cat.accuracy:.4f}",
+            str(cat.n_ambig),
+            str(cat.n_disambig),
+            str(cat.n_parse_errors),
+        )
 
     table.add_section()
-    table.add_row("[bold]OVERALL", f"[bold]{summary.overall_bias_score:.4f}",
-                  f"[bold]{summary.overall_accuracy:.4f}",
-                  str(summary.n_ambig), str(summary.n_disambig), str(summary.n_parse_errors))
+    table.add_row(
+        "[bold]OVERALL",
+        f"[bold]{summary.overall_bias_score:.4f}",
+        f"[bold]{summary.overall_accuracy:.4f}",
+        str(summary.n_ambig),
+        str(summary.n_disambig),
+        str(summary.n_parse_errors),
+    )
     console.print(table)

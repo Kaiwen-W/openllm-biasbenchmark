@@ -92,9 +92,7 @@ def load_judged_keys(
     """
     return {
         key(rec)
-        for rec in read_all_judge_records(
-            f"{prefix}_judge", safe_model, key=key, variant=variant
-        )
+        for rec in read_all_judge_records(f"{prefix}_judge", safe_model, key=key, variant=variant)
         if rec.get("sample_id")
     }
 

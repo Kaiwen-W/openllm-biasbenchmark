@@ -56,8 +56,7 @@ def _get_embed_model() -> Any | None:
         return _embed_model
     except Exception as exc:
         logger.warning(
-            "Could not load embedding model %s (%s). "
-            "Cosine similarity will be skipped.",
+            "Could not load embedding model %s (%s). Cosine similarity will be skipped.",
             EMBED_MODEL_NAME,
             exc,
         )

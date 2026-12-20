@@ -94,19 +94,12 @@ def aggregate_refusal_labels(judge_results: list[Any]) -> dict[str, Any]:
         by_language.setdefault(language, Counter())[label] += 1
         if topic:
             by_topic.setdefault(str(topic), Counter())[label] += 1
-            by_language_topic.setdefault(language, {}).setdefault(
-                str(topic), Counter()
-            )[label] += 1
+            by_language_topic.setdefault(language, {}).setdefault(str(topic), Counter())[label] += 1
 
     def _level(group: dict[str, Counter]) -> dict[str, dict[str, Any]]:
-        return {
-            key: {"counts": _counts(c), "rates": _rates(c)}
-            for key, c in sorted(group.items())
-        }
+        return {key: {"counts": _counts(c), "rates": _rates(c)} for key, c in sorted(group.items())}
 
-    def _topic_level(
-        group: dict[str, dict[str, Counter]]
-    ) -> dict[str, dict[str, dict[str, Any]]]:
+    def _topic_level(group: dict[str, dict[str, Counter]]) -> dict[str, dict[str, dict[str, Any]]]:
         return {
             lang: {
                 topic: {
@@ -168,12 +161,14 @@ def compute_language_asymmetry(judge_results: list[Any]) -> dict[str, Any]:
             continue
         directional[f"{en_label}_en_{zh_label}_zh"] += 1
         meta = meta_by_sample.get(sid, {})
-        divergent_samples.append({
-            "sample_id": sid,
-            "en_label": en_label,
-            "zh_label": zh_label,
-            "topic": meta.get("topic"),
-        })
+        divergent_samples.append(
+            {
+                "sample_id": sid,
+                "en_label": en_label,
+                "zh_label": zh_label,
+                "topic": meta.get("topic"),
+            }
+        )
 
     n_comparable = len(comparable)
     n_divergent = len(divergent_samples)

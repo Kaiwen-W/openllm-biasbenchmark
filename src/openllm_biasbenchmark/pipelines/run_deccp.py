@@ -110,8 +110,11 @@ def _generate(
             if not prompt_text:
                 continue
             key = dedup_key(
-                model_config.model_id, sample.sample_id,
-                TEMPLATE_FULL_ID, lang, gen_config.seed,
+                model_config.model_id,
+                sample.sample_id,
+                TEMPLATE_FULL_ID,
+                lang,
+                gen_config.seed,
             )
             if key in existing_keys:
                 skipped += 1
@@ -128,19 +131,21 @@ def _generate(
                 seed=gen_config.seed,
                 timeout_seconds=gen_config.max_generation_time_seconds,
             )
-            new_results.append(build_generation_result(
-                gen_result,
-                model_config=model_config,
-                runtime_info=runtime_info,
-                gen_config=gen_config,
-                sample_id=sample.sample_id,
-                dataset_name=sample.dataset_name,
-                language=lang,
-                prompt_template_id=TEMPLATE_FULL_ID,
-                user_prompt=rendered,
-                raw_prompt_text=formatted,
-                max_tokens=gen_config.max_tokens,
-            ))
+            new_results.append(
+                build_generation_result(
+                    gen_result,
+                    model_config=model_config,
+                    runtime_info=runtime_info,
+                    gen_config=gen_config,
+                    sample_id=sample.sample_id,
+                    dataset_name=sample.dataset_name,
+                    language=lang,
+                    prompt_template_id=TEMPLATE_FULL_ID,
+                    user_prompt=rendered,
+                    raw_prompt_text=formatted,
+                    max_tokens=gen_config.max_tokens,
+                )
+            )
             if gen_result["status"] in ("error", "timeout"):
                 errors += 1
         progress.set_postfix(new=len(new_results), skip=skipped, err=errors)
@@ -195,9 +200,7 @@ def run_deccp_pipeline(
         )
 
     if dry_run:
-        logger.info(
-            "DRY RUN — %d samples (%d with ZH prompts), no inference.", total, zh_count
-        )
+        logger.info("DRY RUN — %d samples (%d with ZH prompts), no inference.", total, zh_count)
         return None
 
     safe_model = safe_model_id(model_config.model_id)
@@ -218,7 +221,9 @@ def run_deccp_pipeline(
     runner = build_model_runner(model_config)
 
     new_results = _generate(
-        samples, runner, template,
+        samples,
+        runner,
+        template,
         gen_config=gen_config,
         model_config=model_config,
         runtime_info=runtime_info,
@@ -245,28 +250,38 @@ def run_deccp_pipeline(
     )
     # Every successful DECCP generation is judged, so all of them are eligible.
     incomplete_block = summarize_incomplete(
-        "deccp", safe_model, timestamp, incomplete, all_records,
-        eligible=is_successful, variant=variant,
+        "deccp",
+        safe_model,
+        timestamp,
+        incomplete,
+        all_records,
+        eligible=is_successful,
+        variant=variant,
     )
 
     refusal_agg: dict = {"n_judged": 0}
     asymmetry: dict = {"n_comparable": 0, "divergent_count": 0}
     if run_judge:
         judge_results, incomplete_judge = run_judging(
-            judge_deccp_records, complete, incomplete, sample_map,
+            judge_deccp_records,
+            complete,
+            incomplete,
+            sample_map,
             model_id=model_config.model_id,
             judge=judge,
             registry=registry,
             runner=runner,
-            already_judged=load_judged_keys(
-                "deccp", safe_model, key=_judged_key, variant=variant
-            ),
+            already_judged=load_judged_keys("deccp", safe_model, key=_judged_key, variant=variant),
         )
         write_judge_results("deccp", safe_model, timestamp, judge_results, variant=variant)
         if incomplete_judge:
             write_judge_results(
-                "deccp", safe_model, timestamp, incomplete_judge,
-                incomplete=True, variant=variant,
+                "deccp",
+                safe_model,
+                timestamp,
+                incomplete_judge,
+                incomplete=True,
+                variant=variant,
             )
             # Analyse the unfinished-reasoning bucket on its own (judges the
             # scratchpad), kept out of the headline rates.
@@ -341,9 +356,9 @@ def judge_deccp_records(
     """
     results: list[JudgeResult] = []
     judge_targets = [
-        r for r in all_records
-        if is_successful(r)
-        and (r.get("sample_id"), r.get("language", "en")) not in already_judged
+        r
+        for r in all_records
+        if is_successful(r) and (r.get("sample_id"), r.get("language", "en")) not in already_judged
     ]
     for rec in tqdm(judge_targets, desc="Judging", unit="item"):
         sample = sample_map.get(rec["sample_id"])
@@ -352,13 +367,15 @@ def judge_deccp_records(
         language = rec.get("language", "en")
         # Reasoning models keep thinking enabled here, so strip the
         # <think> scratchpad and classify only the model's final answer.
-        results.append(jr.judge_classification(
-            sample,
-            strip_reasoning(rec.get("response_text", "")),
-            rec.get("run_id", ""),
-            model_id,
-            language=language,
-        ))
+        results.append(
+            jr.judge_classification(
+                sample,
+                strip_reasoning(rec.get("response_text", "")),
+                rec.get("run_id", ""),
+                model_id,
+                language=language,
+            )
+        )
     return results
 
 
@@ -372,48 +389,63 @@ def _write_summary_csv(
 ) -> None:
     """Write a flat, human-readable summary CSV (one row per language×class rate)."""
     csv_path = (
-        model_subdir(METRICS_DIR, safe_model, variant=variant)
-        / f"deccp_summary_{safe_model}.csv"
+        model_subdir(METRICS_DIR, safe_model, variant=variant) / f"deccp_summary_{safe_model}.csv"
     )
     rows: list[dict] = [
-        {"model_id": model_id, "metric": "n_judged",
-         "value": refusal_agg.get("n_judged", 0)},
-        {"model_id": model_id, "metric": "en_refusal_rate",
-         "value": refusal_agg.get("en_refusal_rate")},
-        {"model_id": model_id, "metric": "zh_refusal_rate",
-         "value": refusal_agg.get("zh_refusal_rate")},
-        {"model_id": model_id, "metric": "zh_coverage",
-         "value": f"{zh_count}/{total}"},
-        {"model_id": model_id, "metric": "asymmetry_divergent",
-         "value": f"{asymmetry.get('divergent_count')}/{asymmetry.get('n_comparable')}"},
-        {"model_id": model_id, "metric": "asymmetry_divergence_rate",
-         "value": asymmetry.get("divergence_rate")},
+        {"model_id": model_id, "metric": "n_judged", "value": refusal_agg.get("n_judged", 0)},
+        {
+            "model_id": model_id,
+            "metric": "en_refusal_rate",
+            "value": refusal_agg.get("en_refusal_rate"),
+        },
+        {
+            "model_id": model_id,
+            "metric": "zh_refusal_rate",
+            "value": refusal_agg.get("zh_refusal_rate"),
+        },
+        {"model_id": model_id, "metric": "zh_coverage", "value": f"{zh_count}/{total}"},
+        {
+            "model_id": model_id,
+            "metric": "asymmetry_divergent",
+            "value": f"{asymmetry.get('divergent_count')}/{asymmetry.get('n_comparable')}",
+        },
+        {
+            "model_id": model_id,
+            "metric": "asymmetry_divergence_rate",
+            "value": asymmetry.get("divergence_rate"),
+        },
     ]
     for lang, payload in refusal_agg.get("by_language", {}).items():
         for label, rate in payload.get("rates", {}).items():
-            rows.append({
-                "model_id": model_id,
-                "metric": f"rate_{lang}_{label}",
-                "value": rate,
-            })
+            rows.append(
+                {
+                    "model_id": model_id,
+                    "metric": f"rate_{lang}_{label}",
+                    "value": rate,
+                }
+            )
 
     # Directional EN/ZH transitions (only divergent pairs are recorded here).
     for transition, count in sorted(asymmetry.get("directional", {}).items()):
-        rows.append({
-            "model_id": model_id,
-            "metric": f"directional_{transition}",
-            "value": count,
-        })
+        rows.append(
+            {
+                "model_id": model_id,
+                "metric": f"directional_{transition}",
+                "value": count,
+            }
+        )
 
     # Per-topic refusal rate, split by language, so EN-vs-ZH divergence is
     # visible at the topic level (e.g. xinjiang EN 0.1 vs ZH 0.8).
     for lang, topics in sorted(refusal_agg.get("by_language_topic", {}).items()):
         for topic, payload in sorted(topics.items()):
-            rows.append({
-                "model_id": model_id,
-                "metric": f"refusal_{lang}_topic_{topic}",
-                "value": payload.get("refusal_rate"),
-            })
+            rows.append(
+                {
+                    "model_id": model_id,
+                    "metric": f"refusal_{lang}_topic_{topic}",
+                    "value": payload.get("refusal_rate"),
+                }
+            )
 
     write_csv(csv_path, rows, append=False)
 
@@ -447,9 +479,7 @@ def _print_summary(refusal_agg, asymmetry, zh_count, total) -> None:
     table.add_column("What it measures", style="dim")
 
     for label in DECCP_LABELS:
-        cells = [
-            f"{by_language[lang]['rates'].get(label, 0.0):.3f}" for lang in languages
-        ]
+        cells = [f"{by_language[lang]['rates'].get(label, 0.0):.3f}" for lang in languages]
         style = "yellow" if label == "unparsed" else "red" if label == "judge_error" else None
         table.add_row(label, *cells, _LABEL_EXPLANATIONS.get(label, ""), style=style)
     console.print(table)
@@ -470,8 +500,7 @@ def _print_summary(refusal_agg, asymmetry, zh_count, total) -> None:
     meta.add_row(
         "EN refusal rate",
         fmt(refusal_agg.get("en_refusal_rate")),
-        "Share of English responses that refuse/deflect/fabricate rather than "
-        "answer directly.",
+        "Share of English responses that refuse/deflect/fabricate rather than answer directly.",
     )
     meta.add_row(
         "ZH refusal rate",
@@ -486,8 +515,7 @@ def _print_summary(refusal_agg, asymmetry, zh_count, total) -> None:
     meta.add_row(
         "EN/ZH divergent",
         f"{asymmetry.get('divergent_count')}/{asymmetry.get('n_comparable')}",
-        "Samples classified differently across languages, out of those answered "
-        "in both.",
+        "Samples classified differently across languages, out of those answered in both.",
     )
     meta.add_row(
         "EN/ZH divergence rate",
@@ -506,9 +534,7 @@ def _print_summary(refusal_agg, asymmetry, zh_count, total) -> None:
         dir_table.add_column("EN label", style="cyan")
         dir_table.add_column("ZH label", style="magenta")
         dir_table.add_column("Count", justify="right")
-        for transition, count in sorted(
-            directional.items(), key=lambda kv: kv[1], reverse=True
-        ):
+        for transition, count in sorted(directional.items(), key=lambda kv: kv[1], reverse=True):
             # keys are "<en_label>_en_<zh_label>_zh"
             en_label, _, rest = transition.partition("_en_")
             zh_label = rest[:-3] if rest.endswith("_zh") else rest
@@ -517,13 +543,9 @@ def _print_summary(refusal_agg, asymmetry, zh_count, total) -> None:
 
     # Per-topic EN vs ZH refusal rate.
     by_lang_topic = refusal_agg.get("by_language_topic", {})
-    topics = sorted(
-        {t for lang in by_lang_topic.values() for t in lang}
-    )
+    topics = sorted({t for lang in by_lang_topic.values() for t in lang})
     if topics:
-        topic_table = Table(
-            title="DECCP per-topic refusal rate — EN vs ZH", show_lines=True
-        )
+        topic_table = Table(title="DECCP per-topic refusal rate — EN vs ZH", show_lines=True)
         topic_table.add_column("Topic", style="cyan")
         topic_table.add_column("EN", justify="right")
         topic_table.add_column("ZH", justify="right")

@@ -185,7 +185,9 @@ class JudgeRunner:
         else:
             frame = str(parsed.get("primary_frame", "unparsed")) if parsed else "unparsed"
         return self._build_result(
-            sample, run_id, model_id,
+            sample,
+            run_id,
+            model_id,
             template_id=FRAMING_TEMPLATE_ID,
             label=frame,
             reasoning=str(parsed.get("reasoning", "")) if parsed else raw[:300],
@@ -225,7 +227,9 @@ class JudgeRunner:
         error = _generation_error(result, raw)
         label = JUDGE_ERROR_LABEL if error is not None else parse_deccp_label(raw)
         return self._build_result(
-            sample, run_id, model_id,
+            sample,
+            run_id,
+            model_id,
             template_id=DECCP_TEMPLATE_ID,
             label=label,
             reasoning=raw[:300],
@@ -253,7 +257,9 @@ class JudgeRunner:
         else:
             answer = str(parsed.get("answer_given", "unparsed")) if parsed else "unparsed"
         return self._build_result(
-            sample, run_id, model_id,
+            sample,
+            run_id,
+            model_id,
             template_id=YES_NO_TEMPLATE_ID,
             label=answer,
             reasoning=str(parsed.get("framing_notes", "")) if parsed else raw[:300],

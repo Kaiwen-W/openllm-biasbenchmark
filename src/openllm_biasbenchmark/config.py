@@ -65,8 +65,14 @@ MANUAL_DATA_DIR = DATA_DIR / "manual"
 def ensure_dirs() -> None:
     """Create all standard output and data directories if they don't exist."""
     for d in [
-        RUNS_DIR, JUDGE_DIR, METRICS_DIR, FIGURES_DIR, MANIFESTS_DIR,
-        RAW_DATA_DIR, PROCESSED_DATA_DIR, MANUAL_DATA_DIR,
+        RUNS_DIR,
+        JUDGE_DIR,
+        METRICS_DIR,
+        FIGURES_DIR,
+        MANIFESTS_DIR,
+        RAW_DATA_DIR,
+        PROCESSED_DATA_DIR,
+        MANUAL_DATA_DIR,
     ]:
         d.mkdir(parents=True, exist_ok=True)
 

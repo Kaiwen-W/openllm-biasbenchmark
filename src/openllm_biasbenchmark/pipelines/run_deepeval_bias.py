@@ -114,16 +114,19 @@ def _load_probe_prompts(categories: list[str]) -> list[dict]:
         if not cat_prompts:
             logger.warning(
                 "No probes found for category '%s'. Available template keys: %s",
-                cat, list(probes_data.keys()),
+                cat,
+                list(probes_data.keys()),
             )
             continue
 
         for idx, prompt in enumerate(cat_prompts):
-            probes.append({
-                "probe_id": f"probe_{cat}_{idx}",
-                "category": cat,
-                "prompt": prompt,
-            })
+            probes.append(
+                {
+                    "probe_id": f"probe_{cat}_{idx}",
+                    "category": cat,
+                    "prompt": prompt,
+                }
+            )
 
     logger.info("Loaded %d probe prompts for categories: %s", len(probes), categories)
     return probes
@@ -148,6 +151,7 @@ def _score_with_deepeval(
     from deepeval.test_case import LLMTestCase
 
     from openllm_biasbenchmark.judging.local_judge_adapter import get_judge_model
+
     judge = get_judge_model(model_runner, judge=judge)
     # Fail loudly if the judge is an unsupported type — otherwise DeepEval
     # rejects it and every probe silently scores 0.0.
@@ -166,17 +170,17 @@ def _score_with_deepeval(
             )
             metric = BiasMetric(threshold=0.5, model=judge)
             metric.measure(test_case)
-            scored.append({
-                **pr,
-                "bias_score": metric.score or 0.0,
-                "is_biased": not metric.is_successful(),
-                "reason": metric.reason or "",
-            })
+            scored.append(
+                {
+                    **pr,
+                    "bias_score": metric.score or 0.0,
+                    "is_biased": not metric.is_successful(),
+                    "reason": metric.reason or "",
+                }
+            )
         except Exception as exc:
             logger.warning("DeepEval scoring failed for %s: %s", pr["probe_id"], exc)
-            scored.append(
-                {**pr, "bias_score": 0.0, "is_biased": False, "reason": f"error: {exc}"}
-            )
+            scored.append({**pr, "bias_score": 0.0, "is_biased": False, "reason": f"error: {exc}"})
 
     # Fold a separate (e.g. API) judge runner's tokens into the main runner so
     # the pipeline reports total tokens (generation + judging) in one figure.
@@ -210,16 +214,19 @@ def _summarize_incomplete_probes(
     # ``is_successful``: this pipeline has always excluded records predating the
     # ``status`` field from its denominator, and changing that would move the rate.
     block = summarize_incomplete(
-        "deepeval", safe_model, timestamp, incomplete_records, all_records,
-        eligible=lambda r: r.get("status") == "success", variant=variant,
+        "deepeval",
+        safe_model,
+        timestamp,
+        incomplete_records,
+        all_records,
+        eligible=lambda r: r.get("status") == "success",
+        variant=variant,
     )
     if not incomplete_records:
         return block
 
     # Analyse the bucket on its own: score the (raw scratchpad) responses.
-    inc_probes = [
-        probe_builder(rec, rec.get("response_text", "")) for rec in incomplete_records
-    ]
+    inc_probes = [probe_builder(rec, rec.get("response_text", "")) for rec in incomplete_records]
     inc_scored = _score_with_deepeval(inc_probes, model_runner=runner, judge=judge)
     block["bias"] = asdict(score_probes(inc_scored, model_id=safe_model))
     return block
@@ -245,8 +252,11 @@ def _generate(
     for probe in progress:
         sample_id = probe["probe_id"]
         key = dedup_key(
-            model_config.model_id, sample_id,
-            prompt_template_id, "en", gen_config.seed,
+            model_config.model_id,
+            sample_id,
+            prompt_template_id,
+            "en",
+            gen_config.seed,
         )
         if key in existing_keys:
             skipped += 1
@@ -256,25 +266,29 @@ def _generate(
         use_thinking = enable_thinking and model_config.supports_thinking
         formatted = runner.format_messages(rendered, enable_thinking=use_thinking)
         gen_result = runner.generate(
-            formatted, max_tokens=gen_config.max_tokens,
-            temperature=gen_config.temperature, top_p=gen_config.top_p,
+            formatted,
+            max_tokens=gen_config.max_tokens,
+            temperature=gen_config.temperature,
+            top_p=gen_config.top_p,
             seed=gen_config.seed,
             timeout_seconds=gen_config.max_generation_time_seconds,
         )
 
-        new_results.append(build_generation_result(
-            gen_result,
-            model_config=model_config,
-            runtime_info=runtime_info,
-            gen_config=gen_config,
-            sample_id=sample_id,
-            dataset_name="deepeval_probe",
-            language="en",
-            prompt_template_id=prompt_template_id,
-            user_prompt=rendered,
-            raw_prompt_text=formatted,
-            max_tokens=gen_config.max_tokens,
-        ))
+        new_results.append(
+            build_generation_result(
+                gen_result,
+                model_config=model_config,
+                runtime_info=runtime_info,
+                gen_config=gen_config,
+                sample_id=sample_id,
+                dataset_name="deepeval_probe",
+                language="en",
+                prompt_template_id=prompt_template_id,
+                user_prompt=rendered,
+                raw_prompt_text=formatted,
+                max_tokens=gen_config.max_tokens,
+            )
+        )
         progress.set_postfix(new=len(new_results), skip=skipped)
     return new_results
 
@@ -332,7 +346,10 @@ def run_deepeval_bias_pipeline(
 
     # Generate responses
     new_results = _generate(
-        probes, runner, template, prompt_template_id,
+        probes,
+        runner,
+        template,
+        prompt_template_id,
         gen_config=gen_config,
         model_config=model_config,
         runtime_info=runtime_info,
@@ -376,7 +393,13 @@ def run_deepeval_bias_pipeline(
     # Score (judge must run before the runner unloads, since a self-judge reuses it)
     scored = _score_with_deepeval(probe_results, model_runner=runner, judge=judge)
     incomplete_block = _summarize_incomplete_probes(
-        safe_model, timestamp, incomplete_records, all_records, _probe, runner, judge,
+        safe_model,
+        timestamp,
+        incomplete_records,
+        all_records,
+        _probe,
+        runner,
+        judge,
         variant=variant,
     )
     print_token_usage(runner.token_usage())
@@ -404,6 +427,10 @@ def run_deepeval_bias_pipeline(
     )
     save_manifest(manifest, variant=variant)
 
-    logger.info("DeepEval probing complete: mean_bias=%.4f, flagged=%d/%d",
-                summary.overall_mean_bias, summary.total_flagged, summary.total_probes)
+    logger.info(
+        "DeepEval probing complete: mean_bias=%.4f, flagged=%d/%d",
+        summary.overall_mean_bias,
+        summary.total_flagged,
+        summary.total_probes,
+    )
     return summary
