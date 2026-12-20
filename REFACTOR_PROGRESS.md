@@ -63,7 +63,7 @@ Phase 5 completed explicit UTF-8 for source file I/O and narrowed error handling
 
 Phase 6 tested storage in isolation. One attempt per invocation, three total. Retried is a subset of generated. Failed counts unresolved keys including exhausted ones. Binary tail repair handles a split UTF-8 byte. Text I/O is UTF-8. Separate track and judge directories share logs.
 
-## Checkpoint B — awaiting owner approval
+## Checkpoint B — owner approved continuing
 
 - [x] Phase 7 shared execution and DECCP migration
 - [ ] Next after approval — geopolitics, rejudge, BBQ, DeepEval, WinoBias, BOLD, CrowS and social reporting, then remove legacy I/O
@@ -128,3 +128,5 @@ Checkpoint B feedback — the owner confirmed resume worked and reported a missi
 generation total. The progress bar now counts nonempty EN and ZH prompts, and
 the console summary shows the total alongside generated and skipped counts.
 Verified first and cached runs with three samples and four prompts.
+
+A12 and A13 for geopolitics. All metrics use the requested subset. CLC scores persist by ordered answer pair and scorer version. BorderLines stays thinking-off.

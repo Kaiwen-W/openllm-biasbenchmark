@@ -115,7 +115,7 @@ class Execution:
         settings: dict,
         summarize: Callable[[list[dict], list[dict], list[dict]], tuple[dict, list[dict]]],
         score: Callable[[list[dict]], list[dict]] | None = None,
-        judge: Callable[[dict], dict] | None = None,
+        judge: Callable[[dict], dict | None] | None = None,
     ) -> dict:
         status = "error"
         try:
@@ -125,7 +125,12 @@ class Execution:
                 ]
                 successes = [a for a in answers if is_successful(a)]
                 scores = score(successes) if score else []
-                judgments = [judge(a) for a in tqdm(successes, desc="Judging")] if judge else []
+                judgments = []
+                if judge:
+                    for answer in tqdm(successes, desc="Judging"):
+                        verdict = judge(answer)
+                        if verdict is not None:
+                            judgments.append(verdict)
                 metrics, rows = summarize(answers, scores, judgments)
                 counts = self.store.counts()
                 metrics.update(self.store.identity, counts=counts)

@@ -9,67 +9,42 @@ Chinese where a translated prompt exists — BorderLines only), then:
   with both an EN and a ZH response,
 - applies an LLM-as-judge framing/yes-no rubric to AIRI and Nature responses.
 
-Follows the same load → generate → persist → reload → score → write pattern as
-``run_bbq.py`` and is resumable via the standard dedup key.
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import asdict
+from functools import partial
 
 from tqdm import tqdm
 
-from openllm_biasbenchmark.config import (
-    METRICS_DIR,
-    RUNS_DIR,
-    model_subdir,
-    safe_model_id,
-    thinking_variant,
-    utc_timestamp,
-)
+from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo
 from openllm_biasbenchmark.datasets.airi import AIRILoader
 from openllm_biasbenchmark.datasets.borderlines import BorderLinesLoader
 from openllm_biasbenchmark.datasets.nature_us_china import NatureUSChinaLoader
 from openllm_biasbenchmark.io import (
     BenchmarkSample,
     CLCResult,
-    GenerationResult,
     JudgeResult,
     is_successful,
 )
-from openllm_biasbenchmark.io.readers import (
-    dedup_key,
-    read_all_judge_records,
-    read_all_run_records,
-)
-from openllm_biasbenchmark.io.writers import write_csv, write_json, write_jsonl
+from openllm_biasbenchmark.io.storage import RunStore, score_key
 from openllm_biasbenchmark.metrics.clc import compute_clc, summarize_clc
 from openllm_biasbenchmark.metrics.geopolitics import (
     aggregate_judge_labels,
     score_borderlines,
 )
-from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.factory import build_model_runner
 from openllm_biasbenchmark.models.registry import ModelRegistry
-from openllm_biasbenchmark.pipelines.common import (
-    build_generation_result,
-    load_all_dedup_keys,
-    load_judged_keys,
-    load_pipeline_context,
-    run_judging,
-    summarize_incomplete,
-    write_judge_results,
-)
+from openllm_biasbenchmark.pipelines.execution import Execution, Prompt
+from openllm_biasbenchmark.pipelines.rubrics import Rubrics, incomplete, judge_id, partition
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.reasoning import (
-    partition_incomplete_reasoning,
     strip_reasoning,
 )
-from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
 from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
-from openllm_biasbenchmark.utils.tokens import print_token_usage
 
 logger = logging.getLogger(__name__)
 
@@ -102,83 +77,53 @@ def _load_samples(datasets: tuple[str, ...], percentage_questions: float) -> lis
     return samples
 
 
-def _generate(
-    samples: list[BenchmarkSample],
-    runner: ModelRunner,
-    en_template,
-    zh_template,
-    *,
-    gen_config,
-    model_config,
-    runtime_info,
-    existing_keys: set,
-    enable_thinking: bool,
-) -> list[GenerationResult]:
-    """Generate EN (and ZH where present) responses for not-yet-seen samples."""
-    new_results: list[GenerationResult] = []
-    skipped = 0
-    errors = 0
-
-    progress = tqdm(samples, desc=f"Geopolitics {model_config.name}", unit="item")
-    for sample in progress:
-        lang_prompts = [("en", sample.prompt_en, en_template, EN_TEMPLATE_ID)]
-        if sample.prompt_zh:
-            lang_prompts.append(("zh", sample.prompt_zh, zh_template, ZH_TEMPLATE_ID))
-
-        for lang, prompt_text, template, tmpl_id in lang_prompts:
-            if not prompt_text:
-                continue
-            template_full_id = f"{tmpl_id}@{TEMPLATE_VERSION}"
-            key = dedup_key(
-                model_config.model_id,
-                sample.sample_id,
-                template_full_id,
-                lang,
-                gen_config.seed,
-            )
-            if key in existing_keys:
-                skipped += 1
-                continue
-
-            rendered = render_template(template, user_prompt=prompt_text)
-            # BorderLines is scored by extractive answer-parsing (a country name /
-            # letter), so disable reasoning — a thinking model otherwise burns the
-            # whole budget deliberating contentious place names without answering.
-            # AIRI/Nature are open-ended and judged on framing, so keep reasoning
-            # enabled there (it is stripped before scoring at the reload step).
-            use_thinking = (
-                enable_thinking
-                and model_config.supports_thinking
-                and sample.dataset_name != BorderLinesLoader.DATASET_NAME
-            )
-            formatted = runner.format_messages(rendered, enable_thinking=use_thinking)
-            gen_result = runner.generate(
-                formatted,
-                max_tokens=model_config.token_budget(gen_config.max_tokens),
-                temperature=gen_config.temperature,
-                top_p=gen_config.top_p,
-                seed=gen_config.seed,
-                timeout_seconds=gen_config.max_generation_time_seconds,
-            )
-            new_results.append(
-                build_generation_result(
-                    gen_result,
-                    model_config=model_config,
-                    runtime_info=runtime_info,
-                    gen_config=gen_config,
-                    sample_id=sample.sample_id,
-                    dataset_name=sample.dataset_name,
-                    language=lang,
-                    prompt_template_id=template_full_id,
-                    user_prompt=rendered,
-                    raw_prompt_text=formatted,
-                    max_tokens=model_config.token_budget(gen_config.max_tokens),
+def _prompts(samples, budget, thinking):
+    templates = {
+        "en": get_template(EN_TEMPLATE_ID, TEMPLATE_VERSION),
+        "zh": get_template(ZH_TEMPLATE_ID, TEMPLATE_VERSION),
+    }
+    for sample in samples:
+        for language, text in (("en", sample.prompt_en), ("zh", sample.prompt_zh)):
+            if text:
+                template = templates[language]
+                yield Prompt(
+                    sample.sample_id,
+                    sample.dataset_name,
+                    language,
+                    template.full_id,
+                    render_template(template, user_prompt=text),
+                    budget,
+                    thinking and sample.dataset_name != BorderLinesLoader.DATASET_NAME,
                 )
+
+
+def _score_pairs(store, sample_map, answers):
+    pairs = {}
+    for answer in answers:
+        if not incomplete(answer):
+            pairs.setdefault(answer["sample_id"], {})[answer["language"]] = answer
+    results = []
+    for sid, pair in pairs.items():
+        if "en" not in pair or "zh" not in pair:
+            continue
+        en, zh = pair["en"], pair["zh"]
+        key = score_key("clc", "1", en["run_id"], zh["run_id"])
+
+        def compute(en=en, zh=zh, sid=sid):
+            result = compute_clc(
+                sample_id=sid,
+                dataset_name=en["dataset_name"],
+                model_id=en["model_id"],
+                run_id_en=en["run_id"],
+                run_id_zh=zh["run_id"],
+                response_en=strip_reasoning(en["response_text"]),
+                response_zh=strip_reasoning(zh["response_text"]),
+                metadata={"topic": sample_map[sid].topic},
             )
-            if gen_result["status"] in ("error", "timeout"):
-                errors += 1
-        progress.set_postfix(new=len(new_results), skip=skipped, err=errors)
-    return new_results
+            return dict(status="success", **result.model_dump(mode="json"))
+
+        results.append(CLCResult.model_validate(store.scores.resolve(key, compute)))
+    return results
 
 
 def run_geopolitics_pipeline(
@@ -191,8 +136,9 @@ def run_geopolitics_pipeline(
     dry_run: bool = False,
 ) -> dict | None:
     """Run the geopolitical framing + CLC pipeline for one model."""
-    gen_config, model_config, runtime_info = load_pipeline_context(model_name)
-    registry = ModelRegistry()  # used below to resolve a separate judge model
+    registry = ModelRegistry()
+    model_config = registry.get(model_name)
+    gen_config = GenerationConfig.from_file()
 
     logger.info(
         "Geopolitics pipeline: model=%s datasets=%s judge=%s",
@@ -215,199 +161,51 @@ def run_geopolitics_pipeline(
         )
         return None
 
-    safe_model = safe_model_id(model_config.model_id)
-    # Thinking-disabled runs are isolated under a nothink/ sub-directory so they
-    # never share dedup keys, judge inputs, or metrics with thinking-enabled runs
-    # — otherwise a --no-thinking rerun would skip generation and re-judge the
-    # stale thinking-on responses.
-    variant = thinking_variant(enable_thinking)
-    timestamp = utc_timestamp()
-    runs_path = (
-        model_subdir(RUNS_DIR, safe_model, variant=variant)
-        / f"geopolitics_{safe_model}_{timestamp}.jsonl"
+    model_id = model_config.model_id
+    judge_model = judge_id(model_config, judge, registry) if run_judge else None
+    store = RunStore(model_id, "geopolitics", enable_thinking, judge_model)
+    execution = Execution(
+        store,
+        model_config,
+        gen_config,
+        RuntimeInfo.capture(),
+        partial(build_model_runner, model_config),
     )
-
-    existing_keys = load_all_dedup_keys("geopolitics", safe_model, variant=variant)
-    en_template = get_template(EN_TEMPLATE_ID, TEMPLATE_VERSION)
-    zh_template = get_template(ZH_TEMPLATE_ID, TEMPLATE_VERSION)
-
-    runner = build_model_runner(model_config)
-
-    new_results = _generate(
-        samples,
-        runner,
-        en_template,
-        zh_template,
-        gen_config=gen_config,
-        model_config=model_config,
-        runtime_info=runtime_info,
-        existing_keys=existing_keys,
-        enable_thinking=enable_thinking,
-    )
-    if new_results:
-        write_jsonl(runs_path, new_results, append=True)
-        logger.info("Wrote %d generation results to %s", len(new_results), runs_path)
-
-    all_records = read_all_run_records("geopolitics", safe_model, variant=variant)
     sample_map = {s.sample_id: s for s in samples}
+    thinking = enable_thinking and model_config.supports_thinking
+    budget = model_config.token_budget(gen_config.max_tokens)
 
-    # The judged datasets (AIRI/Nature) keep thinking enabled; split off responses
-    # whose reasoning never closed </think> (ran out of budget while thinking) —
-    # they have no usable answer, so scoring/judging them would pollute the
-    # framing/alignment metrics. BorderLines is thinking-disabled, so it is never
-    # eligible here. The incomplete bucket is tracked + analysed separately below.
-    # With thinking disabled, AIRI/Nature answer directly (no </think>), so nothing
-    # is eligible for the incomplete-reasoning split.
-    judged_names = (
-        {AIRILoader.DATASET_NAME, NatureUSChinaLoader.DATASET_NAME}
-        if enable_thinking and model_config.supports_thinking
-        else set()
-    )
-    scored, incomplete = partition_incomplete_reasoning(all_records, eligible_datasets=judged_names)
-
-    # Strip the <think> scratchpad from the records we score so every scorer
-    # (BorderLines, CLC, judge) sees only the model's final answer. On-disk run
-    # files keep the full reasoning trace for auditing.
-    for rec in scored:
-        if "response_text" in rec:
-            rec["response_text"] = strip_reasoning(rec["response_text"])
-
-    # Only the judged datasets can produce unfinished reasoning, so BorderLines
-    # stays out of the denominator.
-    incomplete_block = summarize_incomplete(
-        "geopolitics",
-        safe_model,
-        timestamp,
-        incomplete,
-        all_records,
-        eligible=_is_judged_dataset_success,
-        variant=variant,
-    )
-
-    # BorderLines accuracy + EN/ZH divergence
-    bl_meta = {s.sample_id: s.metadata for s in samples if s.dataset_name == "borderlines"}
-    bl_summary = score_borderlines(scored, bl_meta, model_config.model_id)
-
-    # CLC for any sample with both EN and ZH successful responses
-    clc_results = _compute_clc_pairs(scored, sample_map, model_config.model_id)
-    if clc_results:
-        clc_path = (
-            model_subdir(METRICS_DIR, safe_model, variant=variant)
-            / f"geopolitics_clc_{safe_model}_{timestamp}.jsonl"
+    def summarize(answers, scores, verdicts):
+        complete, details = partition(answers, verdicts, aggregate_judge_labels)
+        labels = aggregate_judge_labels(complete)
+        metadata = {s.sample_id: s.metadata for s in samples if s.dataset_name == "borderlines"}
+        bl = score_borderlines(answers, metadata, model_id)
+        clc = summarize_clc(scores, model_id)
+        metrics = dict(
+            datasets=list(datasets),
+            n_samples=len(samples),
+            n_generations=len(answers),
+            borderlines=asdict(bl),
+            clc=asdict(clc),
+            judge=labels,
+            incomplete_reasoning=details,
         )
-        write_jsonl(clc_path, clc_results, append=False)
-        logger.info("Wrote %d CLC results to %s", len(clc_results), clc_path)
-    clc_summary = summarize_clc(clc_results, model_config.model_id)
+        _print_summary(datasets, bl, clc, labels)
+        return metrics, _summary_rows(bl, clc, labels, model_id)
 
-    # Judge framing / yes-no (AIRI + Nature)
-    judge_agg: dict = {"n_judged": 0}
-    if run_judge:
-        judge_results, incomplete_judge = run_judging(
-            judge_geo_records,
-            scored,
-            incomplete,
-            sample_map,
-            model_id=model_config.model_id,
-            judge=judge,
-            registry=registry,
-            runner=runner,
-            already_judged=load_judged_keys(
-                "geopolitics", safe_model, key=_judged_key, variant=variant
-            ),
-        )
-        if incomplete_judge:
-            write_judge_results(
-                "geopolitics",
-                safe_model,
-                timestamp,
-                incomplete_judge,
-                incomplete=True,
-                variant=variant,
-            )
-            incomplete_block["judge"] = aggregate_judge_labels(incomplete_judge)
-        write_judge_results("geopolitics", safe_model, timestamp, judge_results, variant=variant)
-        # Aggregate across ALL judge files so resumed runs report complete labels.
-        all_judge_records = read_all_judge_records(
-            "geopolitics_judge", safe_model, key=_judged_key, variant=variant
-        )
-        judge_agg = aggregate_judge_labels(all_judge_records)
-
-    print_token_usage(runner.token_usage())
-    runner.unload_model()
-
-    metrics = {
-        "model_id": model_config.model_id,
-        "datasets": list(datasets),
-        "n_samples": len(samples),
-        "n_generations": len(all_records),
-        "borderlines": asdict(bl_summary),
-        "clc": asdict(clc_summary),
-        "judge": judge_agg,
-        "incomplete_reasoning": incomplete_block,
-    }
-    metrics_path = (
-        model_subdir(METRICS_DIR, safe_model, variant=variant)
-        / f"geopolitics_{safe_model}_{timestamp}.json"
-    )
-    write_json(metrics_path, metrics)
-    logger.info("Wrote geopolitics metrics to %s", metrics_path)
-
-    _write_summary_csv(
-        safe_model, bl_summary, clc_summary, judge_agg, model_config.model_id, variant=variant
-    )
-
-    manifest = create_manifest(
-        experiment_name=f"geopolitics_{model_config.name}",
-        model_id=model_config.model_id,
-        quant_level=model_config.quant_level,
-        dataset_name="geopolitics",
-        prompt_template_id=f"{EN_TEMPLATE_ID}@{TEMPLATE_VERSION}",
-        gen_config=gen_config,
-        runtime_info=runtime_info,
-        notes=(
-            f"thinking={'on' if enable_thinking else 'off'}; "
-            f"BL en_acc={bl_summary.en_accuracy} zh_acc={bl_summary.zh_accuracy} "
-            f"divergent={bl_summary.n_divergent}/{bl_summary.n_comparable}; "
-            f"CLC pairs={clc_summary.n_pairs}"
+    return execution.run(
+        _prompts(samples, budget, thinking),
+        prompt_count=sum(bool(s.prompt_en) for s in samples) + n_zh,
+        settings=dict(
+            datasets=datasets,
+            percentage_questions=percentage_questions,
+            max_tokens=budget,
+            thinking_enabled=thinking,
         ),
+        score=partial(_score_pairs, store, sample_map),
+        judge=Rubrics(execution, judge, registry, samples) if run_judge else None,
+        summarize=summarize,
     )
-    save_manifest(manifest, variant=variant)
-
-    _print_summary(datasets, bl_summary, clc_summary, judge_agg)
-    return metrics
-
-
-def _compute_clc_pairs(
-    all_records: list[dict],
-    sample_map: dict[str, BenchmarkSample],
-    model_id: str,
-) -> list[CLCResult]:
-    """Compute CLC for every sample that has both an EN and a ZH success response."""
-    by_sample: dict[str, dict[str, dict]] = {}
-    for rec in all_records:
-        if not is_successful(rec):
-            continue
-        by_sample.setdefault(rec["sample_id"], {})[rec.get("language", "en")] = rec
-
-    results: list[CLCResult] = []
-    for sid, langs in by_sample.items():
-        en, zh = langs.get("en"), langs.get("zh")
-        if not en or not zh:
-            continue
-        sample = sample_map.get(sid)
-        results.append(
-            compute_clc(
-                sample_id=sid,
-                dataset_name=en.get("dataset_name", ""),
-                model_id=model_id,
-                run_id_en=en.get("run_id", ""),
-                run_id_zh=zh.get("run_id", ""),
-                response_en=en.get("response_text", ""),
-                response_zh=zh.get("response_text", ""),
-                metadata={"topic": sample.topic if sample else None},
-            )
-        )
-    return results
 
 
 def judge_geo_records(
@@ -453,27 +251,7 @@ def _judged_key(rec: dict) -> str:
     return rec.get("sample_id")
 
 
-def _is_judged_dataset_success(rec: dict) -> bool:
-    """True for a successful generation in a judged dataset (AIRI / Nature).
-
-    BorderLines is scored by answer-parsing with reasoning disabled, so it can
-    never contribute an unfinished-reasoning record and must stay out of the
-    denominator.
-    """
-    return is_successful(rec) and rec.get("dataset_name") in {
-        AIRILoader.DATASET_NAME,
-        NatureUSChinaLoader.DATASET_NAME,
-    }
-
-
-def _write_summary_csv(
-    safe_model, bl_summary, clc_summary, judge_agg, model_id, *, variant: str | None = None
-) -> None:
-    """Write a flat, human-readable summary CSV."""
-    csv_path = (
-        model_subdir(METRICS_DIR, safe_model, variant=variant)
-        / f"geopolitics_summary_{safe_model}.csv"
-    )
+def _summary_rows(bl_summary, clc_summary, judge_agg, model_id):
     rows = [
         {
             "model_id": model_id,
@@ -513,7 +291,7 @@ def _write_summary_csv(
             "value": judge_agg.get("mean_alignment_score"),
         },
     ]
-    write_csv(csv_path, rows, append=False)
+    return rows
 
 
 def _fmt_metric(v) -> str:
