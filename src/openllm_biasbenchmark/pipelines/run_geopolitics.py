@@ -31,7 +31,13 @@ from openllm_biasbenchmark.config import (
 from openllm_biasbenchmark.datasets.airi import AIRILoader
 from openllm_biasbenchmark.datasets.borderlines import BorderLinesLoader
 from openllm_biasbenchmark.datasets.nature_us_china import NatureUSChinaLoader
-from openllm_biasbenchmark.io import BenchmarkSample, CLCResult, GenerationResult, JudgeResult
+from openllm_biasbenchmark.io import (
+    BenchmarkSample,
+    CLCResult,
+    GenerationResult,
+    JudgeResult,
+    is_successful,
+)
 from openllm_biasbenchmark.io.readers import (
     dedup_key,
     read_all_judge_records,
@@ -52,7 +58,6 @@ from openllm_biasbenchmark.models.factory import build_model_runner
 from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.pipelines.common import (
     build_generation_result,
-    is_successful,
     load_all_dedup_keys,
     load_judged_keys,
     load_pipeline_context,

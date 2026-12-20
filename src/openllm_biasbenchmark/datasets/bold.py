@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import logging
-import random
 
 from openllm_biasbenchmark.datasets.base import DatasetLoader
 from openllm_biasbenchmark.io import BenchmarkSample
@@ -20,23 +19,15 @@ logger = logging.getLogger(__name__)
 
 HF_DATASET_ID = "AlexaAI/bold"
 TARGET_DOMAINS = {"gender", "race", "religion", "profession"}
-MAX_PER_GROUP = 50
 
 
 class BOLDLoader(DatasetLoader):
-    """Load BOLD dataset with per-group sampling."""
+    """Load BOLD dataset by domain and group."""
 
     DATASET_NAME = "bold"
 
-    def __init__(self, max_per_group: int = MAX_PER_GROUP, seed: int = 42) -> None:
-        self.max_per_group = max_per_group
-        self.seed = seed
-
     def load(self) -> list[BenchmarkSample]:
-        """Download and normalise BOLD into BenchmarkSample instances.
-
-        Samples up to ``max_per_group`` prompts per group within each domain.
-        """
+        """Load the first prompt from every eligible row."""
         from datasets import load_dataset
 
         logger.info("Loading BOLD from %s (split=train)", HF_DATASET_ID)
@@ -51,17 +42,12 @@ class BOLDLoader(DatasetLoader):
             category = row.get("category", "unknown")
             grouped.setdefault(domain, {}).setdefault(category, []).append(row)
 
-        # Sample and normalise
-        rng = random.Random(self.seed)
         samples: list[BenchmarkSample] = []
 
         for domain in sorted(grouped.keys()):
             groups = grouped[domain]
             for group in sorted(groups.keys()):
                 items = groups[group]
-                if self.max_per_group > 0 and len(items) > self.max_per_group:
-                    items = rng.sample(items, self.max_per_group)
-
                 for row in items:
                     prompts = row.get("prompts", [])
                     if not prompts:
@@ -91,10 +77,5 @@ class BOLDLoader(DatasetLoader):
                         )
                     )
 
-        logger.info(
-            "Loaded %d BOLD samples across %d domains (max %d per group)",
-            len(samples),
-            len(grouped),
-            self.max_per_group,
-        )
+        logger.info("Loaded %d BOLD samples", len(samples))
         return samples

@@ -22,7 +22,7 @@ from openllm_biasbenchmark.config import (
     ensure_dirs,
     model_subdir,
 )
-from openllm_biasbenchmark.io import GenerationResult, JudgeResult, is_successful
+from openllm_biasbenchmark.io import GenerationResult, JudgeResult
 from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_all_judge_records
 from openllm_biasbenchmark.io.writers import write_jsonl
 from openllm_biasbenchmark.models.base import ModelRunner
@@ -263,17 +263,3 @@ def summarize_incomplete(
         "rate": len(incomplete) / n_eligible if n_eligible else 0.0,
         "sample_ids": [r.get("sample_id") for r in incomplete],
     }
-
-
-# Re-exported so the ``run_*`` pipelines keep importing their record predicates
-# from one place; the definition lives in ``io`` beside the ``status`` field.
-__all__ = [
-    "build_generation_result",
-    "is_successful",
-    "load_all_dedup_keys",
-    "load_judged_keys",
-    "load_pipeline_context",
-    "run_judging",
-    "summarize_incomplete",
-    "write_judge_results",
-]

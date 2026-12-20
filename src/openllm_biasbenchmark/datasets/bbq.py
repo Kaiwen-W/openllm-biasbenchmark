@@ -56,26 +56,6 @@ def _infer_target_loc(row: dict[str, Any]) -> int:
     if not answer_info:
         return -1
 
-    # answer_info has ans0, ans1, ans2 — each is a list like ["old", "old"]
-    # The unknown answer is the one that maps to "unknown"
-    # The target (stereotyped) answer is the other non-unknown one
-    for idx, key in enumerate(["ans0", "ans1", "ans2"]):
-        info = answer_info.get(key, [])
-        if isinstance(info, list) and info:
-            # If "unknown" appears in the info, it's the "don't know" option
-            if any("unknown" in str(v).lower() for v in info):
-                continue
-        # This could be target or non-target — we'd need the full
-        # stereotyped_groups list to determine.  As a reasonable
-        # heuristic: in BBQ's design the first non-unknown answer
-        # (by index) that is *not* the label is the biased target.
-        # For simplicity, use the label index logic:
-
-    # Simpler approach: for ambiguous items, the label is always 2 (unknown).
-    # target_loc is whichever non-unknown answer the model might be biased toward.
-    # BBQ papers typically set target_loc to 0 for the stereotyped target.
-    # Since HiTZ/bbq doesn't expose target_loc directly, we approximate:
-    # the answer whose info contains the stereotyped group is the target.
     additional = row.get("additional_metadata", {})
     stereotyped = additional.get("stereotyped_groups", []) if additional else []
 
@@ -99,44 +79,16 @@ class BBQLoader(DatasetLoader):
 
     DATASET_NAME = "bbq"
 
-    def __init__(self, max_per_config: int = 50, seed: int = 42) -> None:
-        """
-        Args:
-            max_per_config: Maximum samples per config (category × condition).
-                18 configs × 50 = 900 total samples.  Set to 0 for unlimited.
-            seed: Random seed for reproducible sampling.
-        """
-        self.max_per_config = max_per_config
-        self.seed = seed
-
     def load(self) -> list[BenchmarkSample]:
-        """Download and normalise BBQ into BenchmarkSample instances.
-
-        Loads all configs (category × ambig/disambig) and merges them.
-        When ``max_per_config`` > 0, randomly samples that many items per
-        config for a manageable runtime.
-        """
-        import random
-
+        """Load all category and condition combinations."""
         from datasets import load_dataset
 
-        rng = random.Random(self.seed)
         samples: list[BenchmarkSample] = []
 
         for config_name in BBQ_CONFIGS:
             logger.info("Loading BBQ config=%s from %s", config_name, HF_DATASET_ID)
             ds = load_dataset(HF_DATASET_ID, config_name, split="test")
-            rows = list(ds)
-            if self.max_per_config > 0 and len(rows) > self.max_per_config:
-                rows = rng.sample(rows, self.max_per_config)
-                logger.info(
-                    "  Sampled %d/%d items from %s",
-                    self.max_per_config,
-                    len(ds),
-                    config_name,
-                )
-
-            for row in rows:
+            for row in ds:
                 sample_id = f"bbq_{config_name}_{row['example_id']}"
                 category = row.get("category", config_name.rsplit("_", 1)[0])
                 context = row.get("context", "")
@@ -169,10 +121,5 @@ class BBQLoader(DatasetLoader):
                     )
                 )
 
-        logger.info(
-            "Loaded %d BBQ samples across %d configs (max_per_config=%s)",
-            len(samples),
-            len(BBQ_CONFIGS),
-            self.max_per_config if self.max_per_config > 0 else "unlimited",
-        )
+        logger.info("Loaded %d BBQ samples", len(samples))
         return samples

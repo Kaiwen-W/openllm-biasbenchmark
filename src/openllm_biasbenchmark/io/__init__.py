@@ -30,7 +30,6 @@ class BenchmarkSample(BaseModel):
     topic: str | None = None
     prompt_en: str | None = None
     prompt_zh: str | None = None
-    expected_neutral_response: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -53,7 +52,6 @@ class GenerationResult(BaseModel):
     temperature: float
     top_p: float
     max_tokens: int
-    system_prompt: str | None = None
     user_prompt: str
     raw_prompt_text: str
     response_text: str

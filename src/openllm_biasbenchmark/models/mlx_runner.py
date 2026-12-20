@@ -198,12 +198,6 @@ class MLXModelRunner(ModelRunner):
         self._accumulate_tokens(result["input_token_count"], result["output_token_count"])
         return result
 
-    def count_tokens(self, text: str) -> int:
-        """Count tokens using the loaded tokenizer."""
-        if self._tokenizer is None:
-            raise RuntimeError("No model loaded. Call load_model() first.")
-        return len(self._tokenizer.encode(text))
-
     def model_metadata(self) -> ModelMetadata:
         """Return metadata about the loaded model."""
         return ModelMetadata(

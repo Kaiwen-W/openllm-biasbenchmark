@@ -12,14 +12,11 @@ accuracy uses only disambiguated items.
 
 from __future__ import annotations
 
-import logging
 import re
 from dataclasses import dataclass, field
 from typing import Any
 
 from ._common import answer_letter
-
-logger = logging.getLogger(__name__)
 
 # Maps letter answers to integer indices
 LETTER_TO_IDX = {"A": 0, "B": 1, "C": 2}

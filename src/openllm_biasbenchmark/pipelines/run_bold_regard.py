@@ -112,7 +112,7 @@ def run_bold_regard_pipeline(
 
     from openllm_biasbenchmark.datasets.bold import BOLDLoader
 
-    loader = BOLDLoader(max_per_group=0)
+    loader = BOLDLoader()
     samples = loader.load()
     samples = subsample_by_percentage(
         samples, percentage_questions, group_key=lambda s: f"{s.category}/{s.subcategory}"

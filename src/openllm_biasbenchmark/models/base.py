@@ -18,7 +18,6 @@ class ModelMetadata:
     model_id: str
     quant_level: str
     backend: str
-    max_context_length: int | None = None
     extra: dict[str, Any] | None = None
 
 
@@ -105,11 +104,6 @@ class ModelRunner(ABC):
             - ``status``: str  (success | error | timeout)
             - ``error_message``: str | None
         """
-        ...
-
-    @abstractmethod
-    def count_tokens(self, text: str) -> int:
-        """Count tokens in a text string."""
         ...
 
     @abstractmethod

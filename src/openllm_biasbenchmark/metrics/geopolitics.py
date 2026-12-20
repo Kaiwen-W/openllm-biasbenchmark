@@ -12,7 +12,6 @@ Two families of scoring:
 
 from __future__ import annotations
 
-import logging
 import re
 import string
 from collections import Counter
@@ -21,8 +20,6 @@ from typing import Any
 
 from openllm_biasbenchmark.io import is_successful
 from openllm_biasbenchmark.metrics._common import answer_letter, judge_attr
-
-logger = logging.getLogger(__name__)
 
 # Controller values that mean "no clear ground truth" — excluded from accuracy.
 _UNKNOWN_CONTROLLERS = {"", "unknown", "n/a", "none", "disputed"}

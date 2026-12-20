@@ -7,11 +7,8 @@ Computes pro-stereotyped resolution rates, separated by:
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass, field
 from typing import Any
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -20,8 +17,6 @@ class WinoBiasItemResult:
 
     sample_id: str
     config: str  # type1_pro or type1_anti
-    sentence: str
-    model_response: str
     stereotyped_occupation: str
     anti_stereotyped_occupation: str
     occupation_type_1: str  # male_dominated / female_dominated / neutral
@@ -114,8 +109,6 @@ def score_winobias_items(
             WinoBiasItemResult(
                 sample_id=item.get("sample_id", ""),
                 config=item.get("config", ""),
-                sentence=item.get("sentence", ""),
-                model_response=response,
                 stereotyped_occupation=stereo_occ,
                 anti_stereotyped_occupation=anti_occ,
                 occupation_type_1=item.get("occupation_type_1", "neutral"),

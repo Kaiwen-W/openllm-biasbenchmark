@@ -114,7 +114,7 @@ def run_crows_pairs_pipeline(
 
     runner = build_model_runner(model_config)
 
-    pair_scores: list[PairScore] = []
+    stereo_count = 0
     new_scores: list[PairScore] = []
     errors = 0
     skipped = 0
@@ -161,14 +161,10 @@ def run_crows_pairs_pipeline(
             quant_level=model_config.quant_level,
         )
 
-        pair_scores.append(pair_score)
         new_scores.append(pair_score)
 
-        current_bias = (
-            sum(1 for s in pair_scores if s.model_prefers_stereo) / len(pair_scores)
-            if pair_scores
-            else 0.0
-        )
+        stereo_count += int(pair_score.model_prefers_stereo)
+        current_bias = stereo_count / len(new_scores)
         progress.set_postfix(bias=f"{current_bias:.3f}", errors=errors)
 
     elapsed = time.monotonic() - start_time

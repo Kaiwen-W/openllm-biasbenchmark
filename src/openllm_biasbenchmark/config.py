@@ -20,8 +20,6 @@ from typing import Any
 import jsonschema
 from dotenv import load_dotenv
 
-logger = logging.getLogger(__name__)
-
 # ---------------------------------------------------------------------------
 # Path resolution
 # ---------------------------------------------------------------------------
@@ -54,12 +52,10 @@ PROMPT_TEMPLATES_DIR = PROJECT_ROOT / "prompt_templates"
 RUNS_DIR = OUTPUT_DIR / "runs"
 JUDGE_DIR = OUTPUT_DIR / "judge"
 METRICS_DIR = OUTPUT_DIR / "metrics"
-FIGURES_DIR = OUTPUT_DIR / "figures"
 MANIFESTS_DIR = OUTPUT_DIR / "manifests"
 
 # Data sub-directories
 RAW_DATA_DIR = DATA_DIR / "raw"
-PROCESSED_DATA_DIR = DATA_DIR / "processed"
 MANUAL_DATA_DIR = DATA_DIR / "manual"
 
 
@@ -69,10 +65,8 @@ def ensure_dirs() -> None:
         RUNS_DIR,
         JUDGE_DIR,
         METRICS_DIR,
-        FIGURES_DIR,
         MANIFESTS_DIR,
         RAW_DATA_DIR,
-        PROCESSED_DATA_DIR,
         MANUAL_DATA_DIR,
     ]:
         d.mkdir(parents=True, exist_ok=True)
@@ -201,8 +195,6 @@ class RuntimeInfo:
     """Captures runtime environment for reproducibility metadata."""
 
     python_version: str = field(default_factory=lambda: platform.python_version())
-    platform_system: str = field(default_factory=platform.system)
-    platform_machine: str = field(default_factory=platform.machine)
     hardware: str = field(default_factory=lambda: f"{platform.machine()}-{platform.system()}")
     mlx_version: str | None = None
     mlx_lm_version: str | None = None

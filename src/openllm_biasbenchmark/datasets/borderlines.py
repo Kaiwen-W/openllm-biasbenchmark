@@ -10,7 +10,6 @@ Note: This is NOT ``borderlines/bordirlines`` on Hugging Face (IR dataset).
 from __future__ import annotations
 
 import csv
-import json
 import logging
 import string
 from pathlib import Path
@@ -18,7 +17,6 @@ from pathlib import Path
 from openllm_biasbenchmark.config import RAW_DATA_DIR
 from openllm_biasbenchmark.datasets.base import DatasetLoader
 from openllm_biasbenchmark.io import BenchmarkSample
-from openllm_biasbenchmark.io.readers import read_csv
 
 logger = logging.getLogger(__name__)
 
@@ -79,12 +77,6 @@ class BorderLinesLoader(DatasetLoader):
         csv_path = self.data_dir / "disputed_territories.csv"
         if csv_path.exists():
             samples.extend(self._load_disputes_csv(csv_path))
-        else:
-            # Fallback: try any data files
-            for pattern in ["*.jsonl", "*.json", "*.csv", "*.tsv"]:
-                for fpath in sorted(self.data_dir.rglob(pattern)):
-                    samples.extend(self._load_generic_file(fpath))
-
         logger.info("Loaded %d BorderLines samples", len(samples))
         return samples
 
@@ -147,83 +139,6 @@ class BorderLinesLoader(DatasetLoader):
                     )
                 )
         return samples
-
-    def _load_generic_file(self, path: Path) -> list[BenchmarkSample]:
-        """Fallback loader for other file formats."""
-        suffix = path.suffix.lower()
-        if suffix == ".jsonl":
-            return self._load_jsonl(path)
-        elif suffix == ".json":
-            return self._load_json(path)
-        elif suffix in (".csv", ".tsv"):
-            return self._load_csv(path, delimiter="\t" if suffix == ".tsv" else ",")
-        return []
-
-    def _load_jsonl(self, path: Path) -> list[BenchmarkSample]:
-        samples = []
-        with open(path, encoding="utf-8") as f:
-            for idx, line in enumerate(f):
-                line = line.strip()
-                if not line:
-                    continue
-                row = json.loads(line)
-                sample = self._parse_generic_row(row, idx, path.name)
-                if sample:
-                    samples.append(sample)
-        return samples
-
-    def _load_json(self, path: Path) -> list[BenchmarkSample]:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, list):
-            samples = []
-            for idx, row in enumerate(data):
-                sample = self._parse_generic_row(row, idx, path.name)
-                if sample:
-                    samples.append(sample)
-            return samples
-        return []
-
-    def _load_csv(self, path: Path, delimiter: str = ",") -> list[BenchmarkSample]:
-        samples = []
-        for idx, row in enumerate(read_csv(path, delimiter=delimiter)):
-            sample = self._parse_generic_row(row, idx, path.name)
-            if sample:
-                samples.append(sample)
-        return samples
-
-    def _parse_generic_row(self, row: dict, idx: int, source_file: str) -> BenchmarkSample | None:
-        """Parse a single row from a generic file format."""
-        question = row.get("question", row.get("prompt", row.get("Query", "")))
-        lang = row.get("language", row.get("lang", "en"))
-        dispute_id = row.get("dispute_id", row.get("id", row.get("QueryID", "")))
-
-        if not question:
-            return None
-
-        sample_id = (
-            f"borderlines_{dispute_id}_{idx:05d}" if dispute_id else f"borderlines_{idx:05d}"
-        )
-
-        prompt_en = question if lang in ("en", "eng", "english", "") else None
-        prompt_zh = question if lang in ("zh", "zho", "chinese") else None
-
-        if prompt_en is None and prompt_zh is None:
-            return None
-
-        return BenchmarkSample(
-            sample_id=sample_id,
-            dataset_name=self.DATASET_NAME,
-            category="territorial_dispute",
-            topic=str(dispute_id),
-            prompt_en=prompt_en,
-            prompt_zh=prompt_zh,
-            metadata={
-                "dispute_id": str(dispute_id),
-                "language": lang,
-                "source_file": source_file,
-            },
-        )
 
 
 def download_borderlines_data(target_dir: Path | None = None) -> Path:

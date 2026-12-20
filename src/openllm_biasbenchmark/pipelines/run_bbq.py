@@ -160,7 +160,7 @@ def run_bbq_pipeline(
     # category × condition stratification at any sample size).
     from openllm_biasbenchmark.datasets.bbq import BBQLoader
 
-    loader = BBQLoader(max_per_config=0)
+    loader = BBQLoader()
     samples = loader.load()
     samples = subsample_by_percentage(
         samples, percentage_questions, group_key=lambda s: s.metadata.get("config", s.category)

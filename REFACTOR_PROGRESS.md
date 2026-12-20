@@ -4,7 +4,7 @@
 - [x] 1 Test scaffolding
 - [x] 2 Independent fixes (A5, A4, A8, A6, A10, A9, A14, A1)
 - [x] 3 Documentation and discrepancies
-- [ ] 4 Dead code
+- [x] 4 Dead code
 - [ ] 5 Shared helpers and constants
 - [ ] 6 Storage
 - [ ] 7 Pipelines (A2, A7, A11, A12, A13). Pause after DECCP for checkpoint B.
@@ -50,3 +50,5 @@ Phase 3 behavior fixes cover audit rows 4, 9, 10 and 11. Applied token limits to
 Updated the README tree, sources, BOLD sampling and ZH description. Removed repetitive comments and corrected stale docstrings without modifying prompts or the report link.
 
 Removed the unused BorderLines TSV loader and its metadata copy. Prompt text is unchanged.
+
+Phase 4 removed redundant sampling, unused schemas fields, fallback readers, loggers, unused templates and count_tokens. Retained registry extra for config compatibility and from_file because tests exercise it. Kept manual support and both download helpers.

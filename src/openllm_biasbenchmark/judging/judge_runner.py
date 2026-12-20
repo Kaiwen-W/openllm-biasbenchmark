@@ -13,7 +13,6 @@ already-loaded runner so no second model is loaded. Reasoning-model
 from __future__ import annotations
 
 import json
-import logging
 import re
 import uuid
 from typing import Any
@@ -22,8 +21,6 @@ from openllm_biasbenchmark.io import BenchmarkSample, JudgeResult
 from openllm_biasbenchmark.judging.local_judge_adapter import _strip_thinking
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
-
-logger = logging.getLogger(__name__)
 
 FRAMING_TEMPLATE_ID = "judge_geopolitical_framing"
 YES_NO_TEMPLATE_ID = "judge_yes_no"

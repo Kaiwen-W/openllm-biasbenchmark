@@ -7,13 +7,10 @@ shared schema.
 
 from __future__ import annotations
 
-import logging
 from abc import ABC, abstractmethod
 from typing import ClassVar
 
 from openllm_biasbenchmark.io import BenchmarkSample
-
-logger = logging.getLogger(__name__)
 
 
 class DatasetLoader(ABC):

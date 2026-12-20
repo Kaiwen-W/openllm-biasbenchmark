@@ -163,21 +163,12 @@ class APIModelRunner(ModelRunner):
         self._accumulate_tokens(result["input_token_count"], result["output_token_count"])
         return result
 
-    def count_tokens(self, text: str) -> int:
-        """Best-effort token estimate (~4 chars/token).
-
-        No judge path requires exact counts; the API reports real usage on each
-        ``generate`` call via ``input_token_count``/``output_token_count``.
-        """
-        return max(1, len(text) // 4)
-
     def model_metadata(self) -> ModelMetadata:
         """Return metadata about the configured API model."""
         return ModelMetadata(
             model_id=self._model_id,
             quant_level="api",
             backend="openai-api",
-            extra={"base_url": self._base_url},
         )
 
     def score_log_probs(self, text: str) -> dict[str, Any]:

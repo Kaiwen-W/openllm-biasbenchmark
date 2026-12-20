@@ -31,7 +31,6 @@ class PromptTemplate:
     category: str  # generation, judge, manual_tests, etc.
     description: str
     template_body: str  # Jinja2 template string
-    source_path: str
     metadata: dict[str, Any]
 
     @property
@@ -70,7 +69,6 @@ def load_template(path: Path) -> PromptTemplate:
         category=front_matter.get("category", path.parent.name),
         description=front_matter.get("description", ""),
         template_body=body,
-        source_path=str(path),
         metadata=front_matter,
     )
 

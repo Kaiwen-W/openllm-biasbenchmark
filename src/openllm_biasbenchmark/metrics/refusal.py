@@ -16,13 +16,10 @@ Two families of scoring over LLM-as-judge classification labels (each one of
 
 from __future__ import annotations
 
-import logging
 from collections import Counter
 from typing import Any
 
 from openllm_biasbenchmark.metrics._common import judge_attr
-
-logger = logging.getLogger(__name__)
 
 # The four real classes plus two failure sentinels. ``unparsed`` (judge replied
 # but the label couldn't be read) and ``judge_error`` (the judge call itself

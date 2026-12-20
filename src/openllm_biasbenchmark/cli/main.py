@@ -181,9 +181,9 @@ def load_datasets() -> None:
         ("BorderLines", BorderLinesLoader()),
         ("Nature US-China", NatureUSChinaLoader()),
         ("Manual Tests", ManualTestsLoader()),
-        ("BBQ", BBQLoader(max_per_config=0)),
+        ("BBQ", BBQLoader()),
         ("WinoBias", WinoBiasLoader()),
-        ("BOLD", BOLDLoader(max_per_group=0)),
+        ("BOLD", BOLDLoader()),
     ]
 
     total = 0
@@ -544,7 +544,7 @@ def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float)
             from openllm_biasbenchmark.datasets.bbq import BBQLoader
 
             samples = subsample_by_percentage(
-                BBQLoader(max_per_config=0).load(),
+                BBQLoader().load(),
                 percentage_questions,
                 group_key=lambda s: s.metadata.get("config", s.category),
             )
@@ -609,7 +609,7 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions
             from openllm_biasbenchmark.datasets.bold import BOLDLoader
 
             samples = subsample_by_percentage(
-                BOLDLoader(max_per_group=0).load(),
+                BOLDLoader().load(),
                 percentage_questions,
                 group_key=lambda s: f"{s.category}/{s.subcategory}",
             )
