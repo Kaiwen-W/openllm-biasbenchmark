@@ -17,8 +17,6 @@ import logging
 from dataclasses import asdict
 from functools import partial
 
-from tqdm import tqdm
-
 from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo
 from openllm_biasbenchmark.datasets.airi import AIRILoader
 from openllm_biasbenchmark.datasets.borderlines import BorderLinesLoader
@@ -26,8 +24,6 @@ from openllm_biasbenchmark.datasets.nature_us_china import NatureUSChinaLoader
 from openllm_biasbenchmark.io import (
     BenchmarkSample,
     CLCResult,
-    JudgeResult,
-    is_successful,
 )
 from openllm_biasbenchmark.io.storage import RunStore, score_key
 from openllm_biasbenchmark.metrics.clc import compute_clc, summarize_clc
@@ -206,49 +202,6 @@ def run_geopolitics_pipeline(
         judge=Rubrics(execution, judge, registry, samples) if run_judge else None,
         summarize=summarize,
     )
-
-
-def judge_geo_records(
-    jr,
-    all_records: list[dict],
-    sample_map: dict[str, BenchmarkSample],
-    model_id: str,
-    already_judged: set[str],
-) -> list[JudgeResult]:
-    """Judge framing (AIRI + Nature open-ended) / yes-no (Nature yes/no) on EN responses.
-
-    Pure per-record judging loop shared by the live pipeline and the re-judge
-    command: filters to successful EN responses in the judged datasets, skips
-    anything already judged, and dispatches each to the appropriate rubric.
-    """
-    nature_name = NatureUSChinaLoader.DATASET_NAME
-    judge_datasets = {AIRILoader.DATASET_NAME, nature_name}
-
-    results: list[JudgeResult] = []
-    judge_targets = [
-        r
-        for r in all_records
-        if r.get("language") == "en"
-        and is_successful(r)
-        and r.get("dataset_name") in judge_datasets
-        and r.get("sample_id") not in already_judged
-    ]
-    for rec in tqdm(judge_targets, desc="Judging", unit="item"):
-        sample = sample_map.get(rec["sample_id"])
-        if sample is None:
-            continue
-        response = rec.get("response_text", "")
-        answer_type = sample.metadata.get("answer_type", "open_ended")
-        if sample.dataset_name == nature_name and answer_type == "yes_no":
-            results.append(jr.judge_yes_no(sample, response, rec.get("run_id", ""), model_id))
-        else:
-            results.append(jr.judge_framing(sample, response, rec.get("run_id", ""), model_id))
-    return results
-
-
-def _judged_key(rec: dict) -> str:
-    """Resumability key for a geopolitics judge record: one label per sample."""
-    return rec.get("sample_id")
 
 
 def _summary_rows(bl_summary, clc_summary, judge_agg, model_id):

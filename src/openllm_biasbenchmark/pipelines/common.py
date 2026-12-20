@@ -10,11 +10,9 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Callable, Iterable
-from pathlib import Path
 from typing import Any
 
 from openllm_biasbenchmark.config import (
-    JUDGE_DIR,
     METRICS_DIR,
     RUNS_DIR,
     GenerationConfig,
@@ -22,10 +20,9 @@ from openllm_biasbenchmark.config import (
     ensure_dirs,
     model_subdir,
 )
-from openllm_biasbenchmark.io import GenerationResult, JudgeResult
-from openllm_biasbenchmark.io.readers import load_existing_dedup_keys, read_all_judge_records
+from openllm_biasbenchmark.io import GenerationResult
+from openllm_biasbenchmark.io.readers import load_existing_dedup_keys
 from openllm_biasbenchmark.io.writers import write_jsonl
-from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.registry import ModelConfig, ModelRegistry
 
 logger = logging.getLogger(__name__)
@@ -70,31 +67,6 @@ def load_all_dedup_keys(
     for prior in runs_dir.glob(f"{prefix}_{safe_model}_*.jsonl"):
         keys |= load_existing_dedup_keys(prior)
     return keys
-
-
-def load_judged_keys(
-    prefix: str,
-    safe_model: str,
-    *,
-    key: Callable[[dict], Any],
-    variant: str | None = None,
-) -> set:
-    """Keys already present in prior judge files for a model (resumability).
-
-    ``key`` is the benchmark's own ``_judged_key`` — ``sample_id`` for geopolitics,
-    ``(sample_id, language)`` for the bilingual DECCP. It is passed in rather than
-    chosen here so a pipeline's skip-set and its judge-file dedup can never be
-    computed with two different notions of "already judged".
-
-    Records with no ``sample_id`` are dropped: they cannot match a generation
-    record, so counting them as judged would skip nothing and only risk colliding
-    with a real key.
-    """
-    return {
-        key(rec)
-        for rec in read_all_judge_records(f"{prefix}_judge", safe_model, key=key, variant=variant)
-        if rec.get("sample_id")
-    }
 
 
 def build_generation_result(
@@ -149,87 +121,6 @@ def build_generation_result(
     )
     fields.update(overrides)
     return GenerationResult(**fields)
-
-
-# A per-benchmark judging loop: ``(jr, records, sample_map, model_id,
-# already_judged) -> list[JudgeResult]``. ``judge_geo_records`` and
-# ``judge_deccp_records`` both match, and are also the hooks ``run_rejudge``
-# imports, so the shape is already load-bearing.
-JudgeRecordsFn = Callable[[Any, list[dict], dict[str, Any], str, set], list[JudgeResult]]
-
-
-def run_judging(
-    judge_records: JudgeRecordsFn,
-    complete_records: list[dict],
-    incomplete_records: list[dict],
-    sample_map: dict[str, Any],
-    *,
-    model_id: str,
-    judge: str,
-    registry: ModelRegistry,
-    runner: ModelRunner,
-    already_judged: set,
-) -> tuple[list[JudgeResult], list[JudgeResult]]:
-    """Resolve a judge, score the complete records, then the incomplete ones.
-
-    Shared by the geopolitics and DECCP pipelines, which differ only in their
-    ``judge_records`` loop and how they key already-judged records.
-
-    Returns ``(complete_results, incomplete_results)``: the first is the headline
-    scoring of responses with a finished answer; the second is a diagnostic pass
-    over the unfinished-reasoning bucket (it judges the ``<think>`` scratchpad),
-    kept separate so it never enters the headline aggregation.
-    """
-    from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
-    from openllm_biasbenchmark.judging.resolve import resolve_judge_runner
-
-    # Resolve judge runner: self-judge reuses the loaded model; a registry name
-    # loads a separate runner via the factory; anything else is an API judge.
-    judge_runner_model, owns_judge = resolve_judge_runner(judge, runner, registry)
-    jr = JudgeRunner(judge_runner_model)
-
-    results = judge_records(jr, complete_records, sample_map, model_id, already_judged)
-    # The incomplete bucket is small and gets its own artifact, so judge it fresh
-    # each run (no resumability bookkeeping) rather than deduping against prior files.
-    incomplete_results = judge_records(jr, incomplete_records, sample_map, model_id, set())
-
-    if owns_judge:
-        # Report generation + judging as one token figure. No-ops for a self-judge.
-        runner.absorb_token_usage(judge_runner_model)
-        judge_runner_model.unload_model()
-    return results, incomplete_results
-
-
-def write_judge_results(
-    prefix: str,
-    safe_model: str,
-    timestamp: str,
-    results: list[JudgeResult],
-    *,
-    incomplete: bool = False,
-    variant: str | None = None,
-) -> Path | None:
-    """Write one run's judge results to their timestamped artifact.
-
-    ``incomplete`` selects the diagnostic artifact — the pass over responses whose
-    reasoning never closed ``</think>`` — which is kept in a separate file so it can
-    never be picked up by the headline aggregation glob.
-
-    Returns the path written, or ``None`` when there was nothing to write, so
-    callers don't repeat the emptiness check.
-
-    Append to preserve verdicts when timestamps coincide.
-    """
-    if not results:
-        return None
-    name = f"{prefix}_incomplete_judge" if incomplete else f"{prefix}_judge"
-    path = (
-        model_subdir(JUDGE_DIR, safe_model, variant=variant)
-        / f"{name}_{safe_model}_{timestamp}.jsonl"
-    )
-    write_jsonl(path, results, append=True)
-    logger.info("Wrote %d judge results to %s", len(results), path)
-    return path
 
 
 def summarize_incomplete(

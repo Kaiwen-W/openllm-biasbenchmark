@@ -1,80 +1,26 @@
-"""Re-judge existing generation runs with a different LLM-as-judge model.
-
-The benchmark generates model responses once, then scores them with an
-LLM-as-judge. This pipeline re-scores *already-generated* responses with a
-**different** judge model — without re-running the (expensive / API-billed)
-model under test — for the two benchmarks that emit ``JudgeResult`` files:
-``geopolitics`` (AIRI + Nature framing / yes-no) and ``deccp`` (censorship
-classification).
-
-Re-running the live ``run-geopolitics`` / ``run-deccp`` pipelines with a new
-``--judge`` does not achieve this: their resume-dedup keys on ``sample_id``
-(ignoring ``judge_model_id``), they reload the model under test, and their judge
-files share one aggregation glob. Instead, this writes to a **judge-scoped
-sub-directory** (``rejudge_<safe_judge>/``) so the original judge's results and
-metrics stay intact and two judges can be compared side by side.
-
-It reuses the live pipelines' per-record judging loops (``judge_geo_records`` /
-``judge_deccp_records``), run-record readers, and metric aggregators, so a single
-source of truth maps a response to a verdict. It is resumable across invocations
-for the same judge via the standard per-benchmark dedup key.
-"""
+"""Replay the latest completed selection of a track using the live judge stage."""
 
 from __future__ import annotations
 
+import json
 import logging
-from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
-from openllm_biasbenchmark.config import (
-    JUDGE_DIR,
-    METRICS_DIR,
-    GenerationConfig,
-    RuntimeInfo,
-    ensure_dirs,
-    model_subdir,
-    safe_model_id,
-    thinking_variant,
-    utc_timestamp,
-)
+from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo
 from openllm_biasbenchmark.constants import LOCAL_JUDGE
-from openllm_biasbenchmark.io import BenchmarkSample, JudgeResult
-from openllm_biasbenchmark.io.readers import read_all_judge_records, read_all_run_records
-from openllm_biasbenchmark.io.writers import write_csv, write_json, write_jsonl
-from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
-from openllm_biasbenchmark.judging.resolve import resolve_judge_runner
+from openllm_biasbenchmark.io.storage import RunStore
+from openllm_biasbenchmark.io.writers import write_csv
 from openllm_biasbenchmark.metrics.geopolitics import aggregate_judge_labels
 from openllm_biasbenchmark.metrics.refusal import (
     aggregate_refusal_labels,
     compute_language_asymmetry,
 )
 from openllm_biasbenchmark.models.registry import ModelRegistry
-from openllm_biasbenchmark.utils.manifest import create_manifest, save_manifest
-from openllm_biasbenchmark.utils.tokens import print_token_usage
+from openllm_biasbenchmark.pipelines import run_deccp, run_geopolitics
+from openllm_biasbenchmark.pipelines.execution import Execution
+from openllm_biasbenchmark.pipelines.rubrics import Rubrics, judge_id, partition
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class _BenchmarkSpec:
-    """Per-benchmark hooks for the otherwise-uniform re-judge flow."""
-
-    prefix: str
-    load_samples: Callable[[], list[BenchmarkSample]]
-    judge_records: Callable[
-        [JudgeRunner, list[dict], dict[str, BenchmarkSample], str, set], list[JudgeResult]
-    ]
-    judged_key: Callable[[dict], Any]
-    report: Callable[[list[dict], Path, str], dict]
-
-
-def _read_judge_dir(spec: _BenchmarkSpec, judge_dir: Path, safe_model: str) -> list[dict]:
-    """Read + dedup this judge's re-judge rows, scoped to its own sub-directory."""
-    return read_all_judge_records(
-        f"{spec.prefix}_judge", safe_model, key=spec.judged_key, directory=judge_dir
-    )
 
 
 def _report_geopolitics(all_judge_records: list[dict], csv_path: Path, model_id: str) -> dict:
@@ -157,174 +103,89 @@ def _report_deccp(all_judge_records: list[dict], csv_path: Path, model_id: str) 
     return {"refusal": refusal_agg, "asymmetry": asymmetry}
 
 
-def _get_spec(benchmark: str) -> _BenchmarkSpec | None:
-    """Build the per-benchmark spec, importing the live pipeline's shared hooks."""
-    # ``judged_key`` is imported rather than re-declared: it is the resumability
-    # key, so a copy that drifted from the live pipeline's would silently re-judge
-    # already-judged responses (or skip unjudged ones) with nothing to catch it.
-    if benchmark == "geopolitics":
-        from openllm_biasbenchmark.pipelines.run_geopolitics import (
-            DEFAULT_DATASETS,
-            _judged_key,
-            _load_samples,
-            judge_geo_records,
+def read_all_run_records(store):
+    """Recover the last live population, including pre-selection-ID checkpoint runs."""
+    latest = None
+    if store.manifests.exists():
+        with store.manifests.open(encoding="utf-8") as stream:
+            for line in stream:
+                entry = json.loads(line)
+                if (
+                    entry["track"] == store.identity["track"]
+                    and entry["status"] in {"success", "partial"}
+                    and not entry["settings"].get("rejudge")
+                ):
+                    latest = entry["settings"]
+    if latest is None:
+        return [], [], {}
+    pct = latest["percentage_questions"]
+    if store.identity["benchmark"] == "deccp":
+        samples = run_deccp._load_samples(pct)
+    else:
+        samples = run_geopolitics._load_samples(latest["datasets"], pct)
+    records = store.generations.latest.values()
+    if "answer_ids" in latest:
+        by_id = {a["run_id"]: a for a in records}
+        answers = [by_id[r] for r in latest["answer_ids"]]
+    else:
+        ids = {s.sample_id for s in samples}
+        fields = (
+            "seed",
+            "temperature",
+            "top_p",
+            "max_tokens",
+            "thinking_enabled",
+            "prompt_template_id",
         )
-
-        return _BenchmarkSpec(
-            prefix="geopolitics",
-            load_samples=lambda: _load_samples(DEFAULT_DATASETS, 1.0),
-            judge_records=judge_geo_records,
-            judged_key=_judged_key,
-            report=_report_geopolitics,
-        )
-    if benchmark == "deccp":
-        from openllm_biasbenchmark.pipelines.run_deccp import (
-            _judged_key,
-            _load_samples,
-            judge_deccp_records,
-        )
-
-        return _BenchmarkSpec(
-            prefix="deccp",
-            load_samples=lambda: _load_samples(1.0),
-            judge_records=judge_deccp_records,
-            judged_key=_judged_key,
-            report=_report_deccp,
-        )
-    return None
-
-
-def _write_manifest(
-    model_config,
-    benchmark: str,
-    judge_model_id: str,
-    n_judged: int,
-    enable_thinking: bool,
-) -> None:
-    """Write a light provenance manifest recording which judge re-scored what."""
-    manifest = create_manifest(
-        experiment_name=f"rejudge_{benchmark}_{model_config.name}",
-        model_id=model_config.model_id,
-        quant_level=model_config.quant_level,
-        dataset_name=f"rejudge_{benchmark}",
-        prompt_template_id=f"rejudge:{benchmark}",
-        gen_config=GenerationConfig.from_file(),
-        runtime_info=RuntimeInfo.capture(),
-        notes=(
-            f"thinking={'on' if enable_thinking else 'off'}; "
-            f"re-judged by {judge_model_id}; n_judged={n_judged}"
-        ),
-    )
-    save_manifest(manifest, variant=thinking_variant(enable_thinking))
+        answers = [
+            a for a in records if a["sample_id"] in ids and all(a[k] == latest[k] for k in fields)
+        ]
+    return answers, samples, latest
 
 
 def rejudge_pipeline(
-    model_name: str,
-    benchmark: str,
-    judge: str,
-    dry_run: bool = False,
-    enable_thinking: bool = True,
-) -> dict | None:
-    """Re-score existing ``benchmark`` runs for ``model_name`` with ``judge``.
-
-    Returns:
-        The metrics dict, or ``None`` when there is nothing to re-judge.
-    """
-    ensure_dirs()
-
+    model_name: str, benchmark: str, judge: str, enable_thinking: bool = True, dry_run: bool = False
+):
     if not judge or judge == LOCAL_JUDGE:
-        raise ValueError(
-            "rejudge requires an explicit judge model (a registry short name or an "
-            "API model name), not the local self-judge."
-        )
-
-    spec = _get_spec(benchmark)
-    if spec is None:
-        raise ValueError(f"Unknown benchmark '{benchmark}' (expected 'geopolitics' or 'deccp').")
-
+        raise ValueError("Re-judging requires an explicit judge")
+    if benchmark not in {"geopolitics", "deccp"}:
+        raise ValueError(f"Unknown benchmark {benchmark}")
     registry = ModelRegistry()
-    model_config = registry.get(model_name)
-    safe_model = safe_model_id(model_config.model_id)
-    # Re-judge the same track (default vs nothink) the responses were generated in.
-    variant = thinking_variant(enable_thinking)
-
-    logger.info(
-        "Re-judge pipeline: model=%s benchmark=%s judge=%s thinking=%s",
-        model_config.model_id,
-        benchmark,
-        judge,
-        "on" if enable_thinking else "off",
-    )
-
-    samples = spec.load_samples()
-    sample_map = {s.sample_id: s for s in samples}
-
-    run_records = read_all_run_records(spec.prefix, safe_model, variant=variant)
-    if not run_records:
-        logger.error(
-            "No %s run records found for %s — nothing to re-judge.",
-            benchmark,
-            model_config.model_id,
-        )
-        return None
-
+    model = registry.get(model_name)
+    selected = judge_id(model, judge, registry)
+    store = RunStore(model.model_id, benchmark, enable_thinking, selected)
+    store.report_dir = store.report_dir / "rejudge"
+    selection = read_all_run_records(store)
     if dry_run:
-        logger.info(
-            "DRY RUN — %d %s run records for %s (%d samples loaded). No judging.",
-            len(run_records),
-            benchmark,
-            model_config.model_id,
-            len(samples),
-        )
+        logger.info("DRY RUN — %d saved records", len(selection[0]))
+        return None
+    answers, samples, source = selection
+    if not answers:
         return None
 
-    # Resolve the new judge runner (registry MLX or API; never the self-judge,
-    # so model_runner is unused). We always own it and must unload it.
-    judge_runner_model, owns_judge = resolve_judge_runner(judge, None, registry)
-    jr = JudgeRunner(judge_runner_model)
-    safe_judge = safe_model_id(jr.judge_model_id)
+    def no_generation():
+        raise RuntimeError("Rejudge cannot generate answers")
 
-    judge_dir = model_subdir(JUDGE_DIR, safe_model, variant=variant) / f"rejudge_{safe_judge}"
-    metrics_dir = model_subdir(METRICS_DIR, safe_model, variant=variant) / f"rejudge_{safe_judge}"
-    judge_dir.mkdir(parents=True, exist_ok=True)
-    metrics_dir.mkdir(parents=True, exist_ok=True)
-
-    timestamp = utc_timestamp()
-
-    # Resumability for this judge: skip responses already re-judged by it.
-    already_judged = {spec.judged_key(rec) for rec in _read_judge_dir(spec, judge_dir, safe_model)}
-
-    results = spec.judge_records(jr, run_records, sample_map, model_config.model_id, already_judged)
-    if results:
-        out_path = judge_dir / f"{spec.prefix}_judge_{safe_model}_{timestamp}.jsonl"
-        write_jsonl(out_path, results, append=True)
-        logger.info("Wrote %d re-judge results to %s", len(results), out_path)
-    else:
-        logger.info("No new responses to judge (all already judged by %s).", jr.judge_model_id)
-
-    print_token_usage(judge_runner_model.token_usage())
-    if owns_judge:
-        judge_runner_model.unload_model()
-
-    # Aggregate across ALL re-judge files for this judge so resumed runs report
-    # complete labels.
-    all_judge_records = _read_judge_dir(spec, judge_dir, safe_model)
-    csv_path = metrics_dir / f"{spec.prefix}_summary_{safe_model}.csv"
-    metrics_body = spec.report(all_judge_records, csv_path, model_config.model_id)
-
-    metrics = {
-        "model_id": model_config.model_id,
-        "benchmark": benchmark,
-        "judge_model_id": jr.judge_model_id,
-        "n_run_records": len(run_records),
-        "n_judged": len(all_judge_records),
-        **metrics_body,
-    }
-    metrics_path = metrics_dir / f"{spec.prefix}_{safe_model}_{timestamp}.json"
-    write_json(metrics_path, metrics)
-    logger.info("Wrote re-judge metrics to %s", metrics_path)
-
-    _write_manifest(
-        model_config, benchmark, jr.judge_model_id, len(all_judge_records), enable_thinking
+    execution = Execution(
+        store, model, GenerationConfig.from_file(), RuntimeInfo.capture(), no_generation
     )
-    return metrics
+
+    def summarize(records, scores, verdicts):
+        geo = benchmark == "geopolitics"
+        aggregate = aggregate_judge_labels if geo else aggregate_refusal_labels
+        complete, details = partition(records, verdicts, aggregate)
+        report = _report_geopolitics if geo else _report_deccp
+        metrics = report(complete, store.report_dir / "summary.csv", model.model_id)
+        metrics.update(
+            n_judged=len(complete), judge_model_id=selected, incomplete_reasoning=details
+        )
+        return metrics, []
+
+    return execution.run(
+        [],
+        prompt_count=0,
+        replay=answers,
+        settings={**source, "rejudge": True},
+        summarize=summarize,
+        judge=Rubrics(execution, judge, registry, samples),
+    )

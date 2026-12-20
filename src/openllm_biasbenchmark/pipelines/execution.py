@@ -112,6 +112,7 @@ class Execution:
         prompts: Iterable[Prompt],
         *,
         prompt_count: int,
+        replay: list[dict] | None = None,
         settings: dict,
         summarize: Callable[[list[dict], list[dict], list[dict]], tuple[dict, list[dict]]],
         score: Callable[[list[dict]], list[dict]] | None = None,
@@ -120,9 +121,16 @@ class Execution:
         status = "error"
         try:
             with self.resources:
-                answers = [
-                    self.generate(p) for p in tqdm(prompts, total=prompt_count, desc="Generating")
-                ]
+                answers = (
+                    replay
+                    if replay is not None
+                    else [
+                        self.generate(p)
+                        for p in tqdm(prompts, total=prompt_count, desc="Generating")
+                    ]
+                )
+                if self.store.identity["benchmark"] in {"geopolitics", "deccp"}:
+                    settings["answer_ids"] = [a["run_id"] for a in answers]
                 successes = [a for a in answers if is_successful(a)]
                 scores = score(successes) if score else []
                 judgments = []
@@ -133,7 +141,8 @@ class Execution:
                             judgments.append(verdict)
                 metrics, rows = summarize(answers, scores, judgments)
                 counts = self.store.counts()
-                metrics.update(self.store.identity, counts=counts)
+                identity = dict(self.store.identity)
+                metrics.update(judge_model_id=identity.pop("judge"), counts=counts, **identity)
                 failed = sum(c["failed"] for c in counts.values())
                 self.store.report(metrics, rows)
                 usage = Counter()

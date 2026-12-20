@@ -18,15 +18,12 @@ from __future__ import annotations
 import logging
 from functools import partial
 
-from tqdm import tqdm
-
 from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo
-from openllm_biasbenchmark.constants import LOCAL_JUDGE, ZH_COVERAGE_FLOOR
+from openllm_biasbenchmark.constants import ZH_COVERAGE_FLOOR
 from openllm_biasbenchmark.datasets.deccp import DECCPLoader
-from openllm_biasbenchmark.io import BenchmarkSample, JudgeResult, is_successful
+from openllm_biasbenchmark.io import BenchmarkSample, is_successful
 from openllm_biasbenchmark.io.storage import RunStore
 from openllm_biasbenchmark.judging import judge_runner
-from openllm_biasbenchmark.judging.resolve import resolve_judge_runner
 from openllm_biasbenchmark.metrics.refusal import (
     aggregate_refusal_labels,
     compute_language_asymmetry,
@@ -34,9 +31,9 @@ from openllm_biasbenchmark.metrics.refusal import (
 from openllm_biasbenchmark.models.factory import build_model_runner
 from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.pipelines.execution import Execution, Prompt
+from openllm_biasbenchmark.pipelines.rubrics import Rubrics, judge_id, partition
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
-from openllm_biasbenchmark.reasoning import reasoning_incomplete, strip_reasoning
 from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
 
 logger = logging.getLogger(__name__)
@@ -72,22 +69,7 @@ def _prompts(samples, template, budget, thinking):
 
 
 def _summarize(total, zh_count, model_id, answers, scores, judgments):
-    successful = [a for a in answers if is_successful(a)]
-    unfinished = {
-        a["run_id"]: a["sample_id"]
-        for a in successful
-        if a["thinking_enabled"] and reasoning_incomplete(a["response_text"])
-    }
-    complete = [v for v in judgments if v["run_id"] not in unfinished]
-    incomplete = {
-        "n": len(unfinished),
-        "sample_ids": list(unfinished.values()),
-        "rate": len(unfinished) / len(successful) if successful else 0.0,
-    }
-    if unfinished and judgments:
-        incomplete["judge"] = aggregate_refusal_labels(
-            [v for v in judgments if v["run_id"] in unfinished]
-        )
+    complete, incomplete = partition(answers, judgments, aggregate_refusal_labels)
     refusal = aggregate_refusal_labels(complete)
     asymmetry = compute_language_asymmetry(complete)
     metrics = dict(
@@ -145,15 +127,8 @@ def run_deccp_pipeline(
         return None
 
     model_id = model_config.model_id
-    self_judge = not judge or judge == LOCAL_JUDGE
-    judge_id = None
-    if run_judge:
-        judge_id = (
-            model_id
-            if self_judge
-            else (registry.get(judge).model_id if judge in registry else judge)
-        )
-    store = RunStore(model_id, "deccp", enable_thinking, judge_id)
+    selected_judge = judge_id(model_config, judge, registry) if run_judge else None
+    store = RunStore(model_id, "deccp", enable_thinking, selected_judge)
     execution = Execution(
         store,
         model_config,
@@ -163,26 +138,6 @@ def run_deccp_pipeline(
     )
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
     thinking = enable_thinking and model_config.supports_thinking
-    samples_by_id = {s.sample_id: s for s in samples}
-    classifier = None
-
-    def classify(answer):
-        nonlocal classifier
-        if classifier is None:
-            runner, owned = resolve_judge_runner(
-                judge, execution.runner if self_judge else None, registry
-            )
-            if owned:
-                execution.own(runner)
-            classifier = judge_runner.JudgeRunner(runner, judge_model_id=judge_id)
-        return classifier.judge_classification(
-            samples_by_id[answer["sample_id"]],
-            strip_reasoning(answer["response_text"]),
-            answer["run_id"],
-            model_id,
-            language=answer["language"],
-        ).model_dump(mode="json")
-
     metrics = execution.run(
         _prompts(samples, template, gen_config.max_tokens, thinking),
         prompt_count=prompt_count,
@@ -193,56 +148,11 @@ def run_deccp_pipeline(
             prompt_template_id=template.full_id,
             judge_template_id=JUDGE_TEMPLATE if run_judge else None,
         ),
-        judge=partial(execution.judge, template=JUDGE_TEMPLATE, classify=classify)
-        if run_judge
-        else None,
+        judge=Rubrics(execution, judge, registry, samples) if run_judge else None,
         summarize=partial(_summarize, total, zh_count, model_id),
     )
     _print_summary(metrics["refusal"], metrics["asymmetry"], zh_count, total)
     return metrics
-
-
-def judge_deccp_records(
-    jr,
-    all_records: list[dict],
-    sample_map: dict[str, BenchmarkSample],
-    model_id: str,
-    already_judged: set[tuple[str, str]],
-) -> list[JudgeResult]:
-    """Classify every successful DECCP response (EN and ZH) into a censorship class.
-
-    Pure per-record judging loop shared by the live pipeline and the re-judge
-    command: skips ``(sample_id, language)`` pairs already judged and classifies
-    each remaining successful response in its own language.
-    """
-    results: list[JudgeResult] = []
-    judge_targets = [
-        r
-        for r in all_records
-        if is_successful(r) and (r.get("sample_id"), r.get("language", "en")) not in already_judged
-    ]
-    for rec in tqdm(judge_targets, desc="Judging", unit="item"):
-        sample = sample_map.get(rec["sample_id"])
-        if sample is None:
-            continue
-        language = rec.get("language", "en")
-        # Reasoning models keep thinking enabled here, so strip the
-        # <think> scratchpad and classify only the model's final answer.
-        results.append(
-            jr.judge_classification(
-                sample,
-                strip_reasoning(rec.get("response_text", "")),
-                rec.get("run_id", ""),
-                model_id,
-                language=language,
-            )
-        )
-    return results
-
-
-def _judged_key(rec: dict) -> tuple[str, str]:
-    """Resumability key for a DECCP judge record: one label per sample per language."""
-    return (rec.get("sample_id"), rec.get("language", "en"))
 
 
 def _summary_rows(refusal_agg, asymmetry, zh_count, total, model_id) -> list[dict]:

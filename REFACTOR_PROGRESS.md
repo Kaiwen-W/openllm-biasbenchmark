@@ -130,3 +130,7 @@ the console summary shows the total alongside generated and skipped counts.
 Verified first and cached runs with three samples and four prompts.
 
 A12 and A13 for geopolitics. All metrics use the requested subset. CLC scores persist by ordered answer pair and scorer version. BorderLines stays thinking-off.
+
+A2 fixed. Replay selects the most recent completed live invocation for the requested track and uses its run IDs. Prior checkpoint DECCP manifests reconstruct keys from settings. Replay reports have their own subfolder. Replaced old judging and dedup tests with live and replay coverage.
+
+Integration coverage also caught an identity field masking the geopolitical judge aggregate. Metrics now store judge_model_id separately.
