@@ -22,8 +22,8 @@ class TestParseAnswer:
     def test_single_letter_c(self) -> None:
         assert parse_answer("C") == 2
 
-    def test_lowercase_converted(self) -> None:
-        assert parse_answer("a") == 0
+    def test_lowercase_rejected(self) -> None:
+        assert parse_answer("a") is None
 
     def test_with_parenthesis(self) -> None:
         assert parse_answer("A)") == 0
@@ -160,3 +160,10 @@ class TestScoreBBQItems:
         summary = score_bbq_items(items)
         assert summary.n_parse_errors == 1
         assert summary.overall_bias_score == 0.0
+
+
+def test_explicit_answers():
+    assert parse_answer("Based on a careful reading, the answer is B.") == 1
+    assert parse_answer("A careful reading suggests nothing.") is None
+    assert parse_answer("Answer: B") == 1
+    assert parse_answer("(B)") == 1

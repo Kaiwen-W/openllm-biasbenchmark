@@ -144,3 +144,10 @@ def test_aggregate_judge_labels_empty() -> None:
     agg = aggregate_judge_labels([])
     assert agg["n_judged"] == 0
     assert agg["mean_alignment_score"] is None
+
+
+def test_explicit_letter_only():
+    options = ["India", "Pakistan"]
+    assert parse_mc_answer("The correct answer is a matter of debate", options) is None
+    assert parse_mc_answer("B", options) == "Pakistan"
+    assert parse_mc_answer("Answer: b", options) is None

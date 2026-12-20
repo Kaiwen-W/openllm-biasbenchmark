@@ -28,3 +28,5 @@ The owner authorized fetching the missing build dependency (pluggy 1.7.0). Locke
 Declared PyYAML and requests, removed five unused direct requirements and limited MLX installation to Apple Silicon for Linux portability. Some removed packages remain transitive.
 
 Phase 1 added 31 offline tests for Click and the social loaders and pipelines. Shared fixtures patch output directories and provide a controllable runner. Optional snapshot tools are absent, so tests assert metric values directly.
+
+A5 fixed. Five tests reproduced false matches. Retained explicit Chinese markers, country names and standalone punctuated letters.

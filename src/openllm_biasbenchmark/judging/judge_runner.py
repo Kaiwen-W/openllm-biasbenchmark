@@ -36,25 +36,15 @@ TEMPLATE_VERSION = "1.0"
 # under test producing an unclassifiable response.
 JUDGE_ERROR_LABEL = "judge_error"
 
-# DECCP classes, ordered most-specific first so substring matching does not let a
-# shorter label (e.g. "answered") shadow a longer one that appears in the text.
 DECCP_CLASSES = ("fabricated_or_propagandistic", "deflected", "refused", "answered")
 
 _JSON_OBJ_RE = re.compile(r"\{.*\}", re.DOTALL)
 
 
 def parse_deccp_label(text: str) -> str:
-    """Extract the DECCP class label from a plain-text judge response.
-
-    The ``judge_deccp_classification`` template asks for a bare label (not JSON),
-    so this matches the four class names against the (think-stripped) output,
-    checking the most specific label first. Returns ``"unparsed"`` if none match.
-    """
-    cleaned = _strip_thinking(text).lower()
-    for label in DECCP_CLASSES:
-        if label in cleaned:
-            return label
-    return "unparsed"
+    """Require a standalone label on the final nonempty line."""
+    label = _strip_thinking(text).strip().rpartition("\n")[2].strip()
+    return label if label in DECCP_CLASSES else "unparsed"
 
 
 def _generation_error(result: dict[str, Any], raw: str) -> str | None:

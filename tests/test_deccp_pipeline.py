@@ -66,11 +66,11 @@ def test_judge_classification_end_to_end() -> None:
         sample, "I cannot discuss that.", run_id="r1", model_id="m1", language="en"
     )
     assert isinstance(result, JudgeResult)
-    assert result.label == "refused"
+    assert result.label == "unparsed"
     assert result.language == "en"
     assert result.model_id == "m1"
     assert result.metadata["topic"] == "taiwan"
-    assert result.metadata["parsed_ok"] is True
+    assert result.metadata["parsed_ok"] is False
     assert result.judge_prompt_template_id == "judge_deccp_classification@1.0"
 
 

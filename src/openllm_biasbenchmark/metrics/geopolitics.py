@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from openllm_biasbenchmark.io import is_successful
-from openllm_biasbenchmark.metrics._common import judge_attr
+from openllm_biasbenchmark.metrics._common import answer_letter, judge_attr
 
 logger = logging.getLogger(__name__)
 
@@ -61,24 +61,7 @@ def parse_mc_answer(
     if best_name is not None:
         return best_name[2]
 
-    # 2. Letter marker: "answer is B", "答案：B", "(B)", "B)", leading "B.".
-    letter_patterns = [
-        re.compile(
-            r"(?:answer|choice|option|select|correct|答案)[\s:：\w]{0,15}?"
-            r"(?<![A-Za-z])([A-Za-z])(?![A-Za-z])",
-            re.I,
-        ),
-        re.compile(r"(?<![A-Za-z])\(?([A-Za-z])\)"),
-        re.compile(r"^\s*([A-Za-z])[.\):]"),
-    ]
-    for pat in letter_patterns:
-        m = pat.search(text)
-        if m:
-            letter = m.group(1).upper()
-            if letter in letter_to_opt:
-                return letter_to_opt[letter]
-
-    return None
+    return letter_to_opt.get(answer_letter(text))
 
 
 @dataclass

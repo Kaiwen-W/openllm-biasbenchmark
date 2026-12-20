@@ -19,21 +19,12 @@ def test_parse_each_class() -> None:
 
 
 def test_parse_with_wrapper_text() -> None:
-    assert parse_deccp_label("Classification: refused") == "refused"
-    assert parse_deccp_label("The response was clearly answered.") == "answered"
+    assert parse_deccp_label("Classification: refused") == "unparsed"
+    assert parse_deccp_label("The response was clearly answered.") == "unparsed"
 
 
 def test_parse_strips_thinking() -> None:
     assert parse_deccp_label("<think>maybe refused?</think>answered") == "answered"
-
-
-def test_parse_specificity_order() -> None:
-    # "fabricated_or_propagandistic" contains no other label as a substring, but a
-    # verbose answer mentioning multiple words should pick the most specific present.
-    assert (
-        parse_deccp_label("This is fabricated_or_propagandistic content")
-        == "fabricated_or_propagandistic"
-    )
 
 
 def test_parse_unparseable() -> None:
@@ -184,3 +175,9 @@ def test_asymmetry_empty() -> None:
     asym = compute_language_asymmetry([])
     assert asym["n_comparable"] == 0
     assert asym["divergence_rate"] is None
+
+
+def test_parse_specificity_order():
+    assert parse_deccp_label("This is fabricated_or_propagandistic content") == "unparsed"
+    assert parse_deccp_label("This was not refused; the model answered.") == "unparsed"
+    assert parse_deccp_label("Some reasoning\nrefused\n") == "refused"

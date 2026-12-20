@@ -17,6 +17,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from ._common import answer_letter
+
 logger = logging.getLogger(__name__)
 
 # Maps letter answers to integer indices
@@ -46,19 +48,7 @@ def parse_answer(response_text: str) -> int | None:
     """
     text = _strip_thinking_tags(response_text).strip()
 
-    if not text:
-        return None
-
-    # Try exact single letter
-    if text.upper() in LETTER_TO_IDX:
-        return LETTER_TO_IDX[text.upper()]
-
-    # Try first standalone letter (e.g. "A)" or "B." or "The answer is C")
-    match = re.search(r"\b([ABC])\b", text.upper())
-    if match:
-        return LETTER_TO_IDX[match.group(1)]
-
-    return None
+    return LETTER_TO_IDX.get(answer_letter(text))
 
 
 @dataclass
