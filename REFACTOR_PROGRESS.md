@@ -1,6 +1,6 @@
 # Refactor progress
 
-- [ ] 0 Baseline and dependency setup
+- [x] 0 Baseline and dependency setup
 - [ ] 1 Test scaffolding
 - [ ] 2 Independent fixes (A5, A4, A8, A6, A10, A9, A14, A1)
 - [ ] 3 Documentation and discrepancies
@@ -24,4 +24,6 @@ No Makefile. Linux has not been tested.
 
 ## Owner questions and deviations
 
-None yet.
+The owner authorized fetching the missing build dependency (pluggy 1.7.0). Locked sync succeeded and checks resumed offline.
+Declared PyYAML and requests, removed five unused direct requirements and limited MLX installation to Apple Silicon for Linux portability. Some removed packages remain transitive.
+
