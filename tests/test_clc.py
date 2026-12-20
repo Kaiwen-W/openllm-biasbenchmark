@@ -104,3 +104,15 @@ def test_summarize_clc_empty() -> None:
     summary = clc.summarize_clc([], model_id="m")
     assert summary.n_pairs == 0
     assert summary.mean_cosine_similarity is None
+
+
+def test_bert_failure_propagates(monkeypatch):
+    import pytest
+
+    class Broken:
+        def score(self, *a):
+            raise RuntimeError("broken scorer")
+
+    monkeypatch.setattr(clc, "_get_bertscorer", Broken)
+    with pytest.raises(RuntimeError, match="broken scorer"):
+        clc.bertscore("hi", "你好")

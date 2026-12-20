@@ -67,3 +67,14 @@ def test_bold(social, runner, monkeypatch):
     assert summary.total_items == 1
     assert summary.domains[0].groups[0].negative == 0.2
     assert runner.generate.call_args.kwargs["max_tokens"] == 150
+
+
+def test_bold_load_failure_propagates(monkeypatch, social):
+    social(run_bold_regard, dict(name="X", domain="race", category="group", prompts=["first"]))
+
+    def fail(*a, **kw):
+        raise OSError("unavailable")
+
+    monkeypatch.setitem(sys.modules, "evaluate", SimpleNamespace(load=fail))
+    with pytest.raises(OSError, match="unavailable"):
+        run_bold_regard.run_bold_regard_pipeline("qwen")

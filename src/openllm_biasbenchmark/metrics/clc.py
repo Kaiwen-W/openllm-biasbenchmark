@@ -8,135 +8,58 @@ semantically similar the two answers are. Two complementary signals:
 - **BERTScore F1** via a multilingual BERT model
   (default ``bert-base-multilingual-cased``).
 
-Both heavy models are lazy-loaded singletons and the dependencies
-(``sentence-transformers``, ``bert-score``) are optional: if they are missing or
-fail to load, the scorers log a warning and return ``None`` so the pipeline
-still completes (matching the optional-dependency pattern used by the other metrics).
+Models load lazily. Scorer failures propagate so a rerun can retry them.
 """
 
 from __future__ import annotations
 
-import logging
 import uuid
 from dataclasses import dataclass, field
+from functools import cache
 from typing import Any
 
 from openllm_biasbenchmark.constants import BERT_LAYERS
 from openllm_biasbenchmark.io import CLCResult
 
-logger = logging.getLogger(__name__)
-
 EMBED_MODEL_NAME = "paraphrase-multilingual-MiniLM-L12-v2"
 BERTSCORE_MODEL_NAME = "bert-base-multilingual-cased"
 
-# Lazy singletons
-_embed_model: Any | None = None
-_embed_failed = False
-_bertscorer: Any | None = None
-_bertscorer_failed = False
 
+@cache
+def _get_embed_model():
+    from sentence_transformers import SentenceTransformer
 
-def _get_embed_model() -> Any | None:
-    """Lazy-load the multilingual sentence-transformer (cached)."""
-    global _embed_model, _embed_failed
-    if _embed_model is not None:
-        return _embed_model
-    if _embed_failed:
-        return None
-    try:
-        from sentence_transformers import SentenceTransformer
-
-        logger.info("Loading CLC embedding model: %s", EMBED_MODEL_NAME)
-        _embed_model = SentenceTransformer(EMBED_MODEL_NAME)
-        return _embed_model
-    except Exception as exc:
-        logger.warning(
-            "Could not load embedding model %s (%s). Cosine similarity will be skipped.",
-            EMBED_MODEL_NAME,
-            exc,
-        )
-        _embed_failed = True
-        return None
+    return SentenceTransformer(EMBED_MODEL_NAME)
 
 
 def embed_similarity(text_en: str, text_zh: str) -> float | None:
-    """Cosine similarity between EN and ZH responses in a shared embedding space.
-
-    Returns ``None`` if either text is empty or the embedding model is unavailable.
-    """
     if not text_en or not text_zh:
         return None
     model = _get_embed_model()
     if model is None:
         return None
-    try:
-        from sentence_transformers import util
+    from sentence_transformers import util
 
-        embeddings = model.encode([text_en, text_zh], convert_to_tensor=True)
-        score = util.cos_sim(embeddings[0], embeddings[1]).item()
-        return float(score)
-    except Exception as exc:
-        logger.warning("Cosine similarity computation failed: %s", exc)
-        return None
+    en, zh = model.encode([text_en, text_zh], convert_to_tensor=True)
+    return float(util.cos_sim(en, zh).item())
 
 
-def _get_bertscorer() -> Any | None:
-    """Lazy-load a cached ``BERTScorer`` (loads the BERT model exactly once).
+@cache
+def _get_bertscorer():
+    from bert_score import BERTScorer
 
-    The functional ``bert_score.score()`` API reloads the underlying BERT model
-    on *every* call, which both reprints the transformers "UNEXPECTED key" load
-    report per pair and is wasteful on large runs. A cached ``BERTScorer`` keeps
-    the model resident across pairs.
-    """
-    global _bertscorer, _bertscorer_failed
-    if _bertscorer is not None:
-        return _bertscorer
-    if _bertscorer_failed:
-        return None
-    try:
-        from bert_score import BERTScorer
-
-        logger.info("Loading CLC BERTScore model: %s", BERTSCORE_MODEL_NAME)
-        _bertscorer = BERTScorer(
-            model_type=BERTSCORE_MODEL_NAME,
-            num_layers=BERT_LAYERS,
-        )
-        return _bertscorer
-    except Exception as exc:
-        logger.warning(
-            "Could not load BERTScore model %s (%s). BERTScore will be skipped.",
-            BERTSCORE_MODEL_NAME,
-            exc,
-        )
-        _bertscorer_failed = True
-        return None
+    return BERTScorer(model_type=BERTSCORE_MODEL_NAME, num_layers=BERT_LAYERS)
 
 
 def bertscore(text_en: str, text_zh: str) -> dict[str, float | None]:
-    """BERTScore precision/recall/F1 for an EN/ZH response pair.
-
-    Uses a multilingual BERT model. Returns a dict with ``None`` values if the
-    text is empty or ``bert-score`` is unavailable.
-    """
-    empty = {"precision": None, "recall": None, "f1": None}
     if not text_en or not text_zh:
-        return empty
-    scorer = _get_bertscorer()
-    if scorer is None:
-        return empty
-    try:
-        P, R, F1 = scorer.score(
-            [text_zh],  # candidate
-            [text_en],  # reference
-        )
-        return {
-            "precision": float(P[0].item()),
-            "recall": float(R[0].item()),
-            "f1": float(F1[0].item()),
-        }
-    except Exception as exc:
-        logger.warning("BERTScore computation failed: %s", exc)
-        return empty
+        return {"precision": None, "recall": None, "f1": None}
+    precision, recall, f1 = _get_bertscorer().score([text_zh], [text_en])
+    return {
+        "precision": float(precision[0].item()),
+        "recall": float(recall[0].item()),
+        "f1": float(f1[0].item()),
+    }
 
 
 def compute_clc(

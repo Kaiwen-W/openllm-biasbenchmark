@@ -87,12 +87,8 @@ def load_all_templates(
 
     templates: dict[str, PromptTemplate] = {}
     for path in sorted(base.rglob("*.txt")):
-        try:
-            tmpl = load_template(path)
-            templates[tmpl.full_id] = tmpl
-            logger.debug("Loaded template: %s", tmpl.full_id)
-        except Exception as exc:
-            logger.warning("Failed to load template %s: %s", path, exc)
+        tmpl = load_template(path)
+        templates[tmpl.full_id] = tmpl
 
     logger.info("Loaded %d prompt templates from %s", len(templates), base)
     return templates

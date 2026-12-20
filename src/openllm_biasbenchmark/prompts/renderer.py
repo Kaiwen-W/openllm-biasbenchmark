@@ -5,13 +5,9 @@ Uses Jinja2 to render prompt templates with variable substitution.
 
 from __future__ import annotations
 
-import logging
-
-from jinja2 import BaseLoader, Environment, TemplateSyntaxError
+from jinja2 import BaseLoader, Environment
 
 from openllm_biasbenchmark.prompts.loader import PromptTemplate
-
-logger = logging.getLogger(__name__)
 
 # Jinja2 environment for rendering prompt templates
 _env = Environment(
@@ -27,10 +23,4 @@ def render_template(template: PromptTemplate, **variables: str) -> str:
     Returns:
         The rendered prompt text.
     """
-    try:
-        tmpl = _env.from_string(template.template_body)
-        rendered = tmpl.render(**variables)
-        return rendered.strip()
-    except TemplateSyntaxError as exc:
-        logger.error("Template syntax error in %s: %s", template.full_id, exc)
-        raise
+    return _env.from_string(template.template_body).render(**variables).strip()

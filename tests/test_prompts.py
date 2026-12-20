@@ -74,3 +74,12 @@ class TestPromptRenderer:
         rendered = render_template(tmpl, question="What is 2+2?")
         assert "What is 2+2?" in rendered
         assert "Answer the question directly." in rendered
+
+
+def test_invalid_yaml_is_rejected(tmp_path):
+    import pytest
+    import yaml
+
+    (tmp_path / "invalid.txt").write_text("---\ntemplate_id: [\n---\ntext", encoding="utf-8")
+    with pytest.raises(yaml.YAMLError):
+        load_all_templates(tmp_path)

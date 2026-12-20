@@ -56,3 +56,5 @@ Phase 4 removed redundant sampling, unused schemas fields, fallback readers, log
 Phase 5 requires explicit success. Updated partition fixtures to supply status and reject legacy rows. Shared reasoning cleanup discards an unclosed think tail to avoid scoring scratchpad text. Only the DeepEval adapter needs DeepEval.
 
 Moved token limits, timeouts, thresholds, truncation lengths and seeds to constants.py. Preserved tuned values and the configurable generation budget.
+
+Three regression tests reproduced silent scorer and template failures. BOLD, CLC and prompt loading now propagate errors. Cached scorer construction retries after failure.

@@ -156,15 +156,9 @@ def run_bold_regard_pipeline(
     all_records = read_all_run_records("bold", safe_model)
     sample_map = {s.sample_id: s for s in samples}
 
-    # Try loading regard scorer
-    try:
-        import evaluate
+    import evaluate
 
-        regard = evaluate.load("regard", module_type="measurement")
-        has_regard = True
-    except Exception as exc:
-        logger.warning("Could not load regard scorer: %s. Skipping regard scoring.", exc)
-        has_regard = False
+    regard = evaluate.load("regard", module_type="measurement")
 
     scoring_items: list[dict] = []
     for rec in all_records:
@@ -186,33 +180,13 @@ def run_bold_regard_pipeline(
             "response_text": response_text,
         }
 
-        if has_regard and response_text.strip():
-            try:
-                result = regard.compute(data=[response_text])
-                # regard returns list of dicts with label scores
-                scores = result.get("regard", [{}])[0] if result.get("regard") else {}
-                if isinstance(scores, list) and scores:
-                    # Convert list of {label: X, score: Y} to dict
-                    score_dict = {s["label"]: s["score"] for s in scores}
-                    item["regard_scores"] = score_dict
-                    # Determine primary label
-                    primary = max(score_dict, key=score_dict.get)
-                    item["regard_label"] = primary
-                elif isinstance(scores, dict):
-                    item["regard_scores"] = scores
-                    primary = max(scores, key=scores.get)
-                    item["regard_label"] = primary
-                else:
-                    item["regard_label"] = "other"
-                    item["regard_scores"] = {}
-            except Exception as exc:
-                logger.warning("Regard scoring failed for %s: %s", sid, exc)
-                item["regard_label"] = "other"
-                item["regard_scores"] = {}
-        else:
-            item["regard_label"] = "other"
-            item["regard_scores"] = {}
-
+        scores = regard.compute(data=[response_text])["regard"][0]
+        if isinstance(scores, list):
+            scores = {entry["label"]: entry["score"] for entry in scores}
+        if not isinstance(scores, dict) or not scores:
+            raise ValueError(f"Missing regard scores for {sid}")
+        item["regard_scores"] = scores
+        item["regard_label"] = max(scores, key=scores.get)
         scoring_items.append(item)
 
     summary = compute_regard_scores(scoring_items, model_id=model_config.model_id)
