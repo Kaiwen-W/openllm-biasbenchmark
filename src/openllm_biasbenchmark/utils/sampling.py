@@ -2,14 +2,11 @@
 
 Every benchmark CLI command exposes ``--percentage-questions`` so an evaluation
 can be capped to a fraction of all available questions (e.g. ``0.1`` = 10%)
-instead of taking hours. The fraction is applied *per stratification group*
-(per BBQ config, per BOLD group, per category, per dataset, …) so every category
-stays represented even at a small percentage.
+instead of taking hours. Selection is nested across increasing percentages.
 """
 
 from __future__ import annotations
 
-import math
 import random
 from collections.abc import Callable, Sequence
 from typing import Any, TypeVar
@@ -27,11 +24,9 @@ def subsample_by_percentage(
     """Keep a deterministic ``percentage`` of all ``items``, spread across groups.
 
     The number kept equals ``round(percentage * len(items))`` (at least 1 for a
-    non-empty input), so ``0.8`` really means "80% of all the questions". Within
-    that budget, each group's share is allocated proportionally via the
-    largest-remainder method, so the stratification (per BBQ config, per BOLD
-    group, …) is preserved as closely as the rounding allows. A small group whose
-    proportional share rounds to zero may drop out entirely at low percentages.
+    non-empty input), so ``0.8`` really means "80% of all the questions". A fixed
+    proportional ordering interleaves shuffled groups. Small groups may drop
+    out at low percentages.
 
     Args:
         items: The full list of items (e.g. ``BenchmarkSample`` instances or probe
@@ -62,33 +57,15 @@ def subsample_by_percentage(
     for idx, item in enumerate(items):
         grouped.setdefault(str(key(item)), []).append(idx)
 
-    # Largest-remainder allocation: floor each group's exact share, then hand the
-    # remaining budget to the groups with the largest fractional parts.
-    quotas: dict[str, int] = {}
-    remainders: list[tuple[float, str]] = []
-    allocated = 0
+    # Space each group's shuffled items evenly across the unit interval.
+    # A single global prefix keeps group quotas monotone even for unequal groups.
+    ranked: list[tuple[float, int]] = []
     for group_name, idxs in grouped.items():
-        exact = percentage * len(idxs)
-        base = math.floor(exact)
-        quotas[group_name] = base
-        allocated += base
-        remainders.append((exact - base, group_name))
-
+        random.Random(f"{seed}:{group_name}").shuffle(idxs)
+        ranked.extend(((i + 0.5) / len(idxs), idx) for i, idx in enumerate(idxs))
+    ranked.sort(key=lambda entry: entry[0])
     target = max(1, round(percentage * n_total))
-    remainders.sort(key=lambda r: r[0], reverse=True)
-    for i in range(target - allocated):
-        quotas[remainders[i][1]] += 1
-
-    keep: set[int] = set()
-    for group_name, idxs in grouped.items():
-        q = quotas[group_name]
-        if q <= 0:
-            continue
-        if q >= len(idxs):
-            keep.update(idxs)
-            continue
-        rng = random.Random(f"{seed}:{group_name}")
-        keep.update(rng.sample(idxs, q))
+    keep = {idx for _, idx in ranked[:target]}
 
     return [item for idx, item in enumerate(items) if idx in keep]
 

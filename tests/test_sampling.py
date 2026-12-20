@@ -86,3 +86,14 @@ class TestSubsampleByPercentage:
 
     def test_empty_input_returns_empty(self):
         assert subsample_by_percentage([], 0.5) == []
+
+
+@pytest.mark.parametrize("sizes", [(200,), (5, 3, 1), (17, 38, 97, 6)])
+def test_every_larger_budget_preserves_work(sizes):
+    items = [item for i, size in enumerate(sizes) for item in _samples(str(i), size)]
+    previous = set()
+    for n in range(1, len(items) + 1):
+        selected = {x.sample_id for x in subsample_by_percentage(items, n / len(items))}
+        assert len(selected) == n
+        assert previous <= selected
+        previous = selected

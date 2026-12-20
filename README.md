@@ -197,7 +197,8 @@ uv run biasbench run-geopolitics --models qwen --percentage-questions 0.2
   really means "80% of all questions".
 - That budget is split **proportionally across stratification groups** (per BBQ
   config, per BOLD group, per WinoBias config, per geopolitics dataset, per
-  DeepEval category) via the largest-remainder method, so coverage stays balanced.
+  DeepEval category) by interleaving seeded group shuffles proportionally. Increasing the
+  percentage keeps every previously selected item for the same data and seed.
   At very low percentages a tiny category whose share rounds to zero may drop out.
 - Selection is **seeded per group**, so re-running the same command picks the
   same subset — resumable runs stay consistent.
