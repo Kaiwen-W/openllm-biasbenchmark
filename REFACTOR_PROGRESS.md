@@ -32,3 +32,5 @@ Phase 1 added 31 offline tests for Click and the social loaders and pipelines. S
 A5 fixed. Five tests reproduced false matches. Retained explicit Chinese markers, country names and standalone punctuated letters.
 
 A4 fixed. The report and probe selection share the nine-category map. Canonical CrowS keys remain valid for fallback probes.
+
+A8 fixed. A static AST test checks dotenv loading before credential resolution without executing the paid script.

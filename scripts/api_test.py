@@ -6,8 +6,8 @@ to isolate credential problems from pipeline problems.
 
 Run::
 
-    uv run python scripts/smoke_api.py
-    uv run python scripts/smoke_api.py --model meta-llama/Llama-3.3-70B-Instruct
+    uv run python scripts/api_test.py
+    uv run python scripts/api_test.py --model meta-llama/Llama-3.3-70B-Instruct
 
 This lives in ``scripts/`` rather than at the repo root so pytest never collects
 it — it makes a real, billable API call.
@@ -17,11 +17,11 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
+from dotenv import load_dotenv
 from openai import OpenAI
 
-# Importing config loads .env and gives us the same credential resolution the
-# benchmark itself uses, so a pass here means the pipelines will authenticate too.
 from openllm_biasbenchmark.models.api_runner import _resolve_api_key, _resolve_base_url
 
 
@@ -35,6 +35,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
     api_key = _resolve_api_key()
     base_url = _resolve_base_url()
 
