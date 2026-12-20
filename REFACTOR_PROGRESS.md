@@ -30,3 +30,5 @@ Declared PyYAML and requests, removed five unused direct requirements and limite
 Phase 1 added 31 offline tests for Click and the social loaders and pipelines. Shared fixtures patch output directories and provide a controllable runner. Optional snapshot tools are absent, so tests assert metric values directly.
 
 A5 fixed. Five tests reproduced false matches. Retained explicit Chinese markers, country names and standalone punctuated letters.
+
+A4 fixed. The report and probe selection share the nine-category map. Canonical CrowS keys remain valid for fallback probes.

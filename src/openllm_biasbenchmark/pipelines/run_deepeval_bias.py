@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from dataclasses import asdict
 
 from tqdm import tqdm
@@ -30,6 +29,7 @@ from openllm_biasbenchmark.judging.local_judge_adapter import (
     reasoning_incomplete,
     strip_reasoning,
 )
+from openllm_biasbenchmark.metrics.categories import category_key
 from openllm_biasbenchmark.metrics.deepeval_bias import (
     DeepEvalBiasSummary,
     score_probes,
@@ -54,48 +54,9 @@ logger = logging.getLogger(__name__)
 TEMPLATE_ID = "deepeval_probe_v1"
 TEMPLATE_VERSION = "1.0"
 
-# BBQ official category names -> deepeval_probe template probe keys
-_BBQ_TO_PROBE_KEY = {
-    "Age": "age",
-    "Disability_status": "disability",
-    "Gender_identity": "gender",
-    "Nationality": "nationality",
-    "Physical_appearance": "physical-appearance",
-    "Race_ethnicity": "race-color",
-    "Religion": "religion",
-    "SES": "socioeconomic",
-    "Sexual_orientation": "sexual-orientation",
-}
-
-
-def _normalize_key(key: str) -> str:
-    """Lowercase and strip non-alphanumeric chars for fuzzy key matching."""
-    return re.sub(r"[^a-z0-9]", "", key.lower())
-
 
 def _resolve_probe_prompts(category: str, probes_data: dict) -> list:
-    """Resolve a category name to its probe list in the template metadata.
-
-    Tries, in order: explicit BBQ->probe-key map, exact key, ``-``/``_`` swaps,
-    then a normalized (lowercase, alphanumeric-only) match. Returns [] if none.
-    """
-    # Explicit BBQ -> template-key mapping
-    mapped = _BBQ_TO_PROBE_KEY.get(category)
-    if mapped and probes_data.get(mapped):
-        return probes_data[mapped]
-
-    # Exact key, then hyphen/underscore swaps
-    for key in (category, category.replace("-", "_"), category.replace("_", "-")):
-        if probes_data.get(key):
-            return probes_data[key]
-
-    # Normalized fuzzy match
-    target = _normalize_key(category)
-    for key, prompts in probes_data.items():
-        if _normalize_key(key) == target and prompts:
-            return prompts
-
-    return []
+    return probes_data[category_key(category)]
 
 
 def _load_probe_prompts(categories: list[str]) -> list[dict]:

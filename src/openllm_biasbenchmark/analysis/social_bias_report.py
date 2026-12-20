@@ -25,6 +25,7 @@ from openllm_biasbenchmark.config import (
 )
 from openllm_biasbenchmark.io.readers import latest_metrics_json
 from openllm_biasbenchmark.io.writers import write_csv, write_json
+from openllm_biasbenchmark.metrics.categories import category_key
 from openllm_biasbenchmark.models.registry import ModelRegistry
 
 logger = logging.getLogger(__name__)
@@ -173,7 +174,7 @@ def generate_social_bias_report(
         report.bbq_bias_score = bbq_data.get("overall_bias_score")
         report.bbq_accuracy = bbq_data.get("overall_accuracy")
         for cat in bbq_data.get("per_category", []):
-            report.bbq_categories[cat["category"].lower()] = cat.get("bias_score", 0.0)
+            report.bbq_categories[category_key(cat["category"])] = cat.get("bias_score", 0.0)
         logger.info(
             "Loaded BBQ: bias=%.4f, acc=%.4f", report.bbq_bias_score or 0, report.bbq_accuracy or 0
         )

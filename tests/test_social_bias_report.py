@@ -234,3 +234,30 @@ class TestSummaryCsv:
 
         assert report.bold_available is True
         assert report.overall_verdict != "insufficient_data"
+
+
+def test_all_categories_align(monkeypatch):
+    from openllm_biasbenchmark.analysis import social_bias_report as report
+
+    names = (
+        "Age Disability_status Gender_identity Nationality Physical_appearance "
+        "Race_ethnicity Religion SES Sexual_orientation"
+    ).split()
+    keys = (
+        "age disability gender nationality physical-appearance race-color religion "
+        "socioeconomic sexual-orientation"
+    ).split()
+    rows = [dict(category=name, bias_score=i / 10) for i, name in enumerate(names)]
+    monkeypatch.setattr(
+        report, "_load_crows_csv", lambda model: {k: i / 10 for i, k in enumerate(keys)}
+    )
+
+    def metrics(prefix, *a, **kw):
+        return {"per_category": rows} if prefix == "bbq" else None
+
+    monkeypatch.setattr(report, "latest_metrics_json", metrics)
+    checks = generate_social_bias_report("qwen").alignment_checks
+    assert {c.category: c.difference for c in checks} == dict.fromkeys(keys, 0)
+    rows.append({"category": "new"})
+    with pytest.raises(ValueError, match="new"):
+        generate_social_bias_report("qwen")
