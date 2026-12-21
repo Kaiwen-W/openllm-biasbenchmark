@@ -89,6 +89,7 @@ class Log:
     def __init__(self, path: Path):
         self.path = path
         self.latest: dict[Key, dict] = {}
+        self.by_run_id: dict[str, dict] = {}
         self.attempts: Counter[Key] = Counter()
         self.counts = dict(generated=0, skipped=0, retried=0, failed=0)
         repair_tail(path)
@@ -97,8 +98,14 @@ class Log:
                 for line in stream:
                     row = json.loads(line)
                     key = tuple(row["key"])
-                    self.latest[key] = row
-                    self.attempts[key] += 1
+                    self._index(key, row)
+
+    def _index(self, key: Key, row: dict) -> None:
+        self.latest[key] = row
+        self.attempts[key] += 1
+        # A completed manifest can still point to an earlier generation attempt.
+        if "run_id" in row:
+            self.by_run_id[row["run_id"]] = row
 
     def resolve(self, key: Key, produce: Callable[[], dict]) -> dict:
         """Attempt a missing or retryable item once per pass."""
@@ -115,8 +122,7 @@ class Log:
             raise ValueError("Missing or invalid outcome status")
         row = {**row, "key": key}
         append(self.path, row)
-        self.latest[key] = row
-        self.attempts[key] += 1
+        self._index(key, row)
         self.counts["generated"] += 1
         self.counts["retried"] += int(prior is not None)
         self.counts["failed"] += int(not is_successful(row))
@@ -180,9 +186,10 @@ class RunStore:
             scores=self.scores.counts,
         )
 
-    def report(self, metrics: dict, rows: list[dict]) -> None:
+    def report(self, metrics: dict, rows: list[dict] | None) -> None:
         write_json(self.report_dir / "metrics.json", metrics)
-        write_csv(self.report_dir / "summary.csv", rows, append=False)
+        if rows is not None:
+            write_csv(self.report_dir / "summary.csv", rows, append=False)
 
     def finish(self, git_commit: str | None, settings: dict, status: str) -> None:
         append(

@@ -81,3 +81,25 @@ def test_live_rubrics_and_judge_resources(monkeypatch, runner, output_root):
     assert judge.generate.call_count == runner.generate.call_count == 2
     runner.unload_model.assert_called_once()
     judge.unload_model.assert_called_once()
+
+
+def test_replay_after_interrupted_retry(monkeypatch, runner):
+    samples = [
+        BenchmarkSample(sample_id=str(i), dataset_name="deccp", prompt_en="Question")
+        for i in range(3)
+    ]
+    monkeypatch.setattr(deccp.DECCPLoader, "load", lambda self: samples)
+    monkeypatch.setattr(deccp, "build_model_runner", lambda cfg: runner)
+    monkeypatch.setattr(
+        "openllm_biasbenchmark.models.factory.build_model_runner", lambda cfg: runner
+    )
+    success = dict(response_text="original", status="success", latency_ms=1)
+    failure = dict(response_text="", status="timeout", latency_ms=1)
+    runner.generate.side_effect = [success, failure, failure, success, KeyboardInterrupt()]
+    deccp.run_deccp_pipeline("llama", run_judge=False)
+    with pytest.raises(KeyboardInterrupt):
+        deccp.run_deccp_pipeline("llama", run_judge=False)
+    runner.generate.side_effect = [dict(response_text="answered", status="success", latency_ms=1)]
+    replay = rejudge_pipeline("llama", "deccp", "qwen")
+    assert replay["n_judged"] == 1
+    assert runner.generate.call_count == 6

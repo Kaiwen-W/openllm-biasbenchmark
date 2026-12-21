@@ -32,9 +32,11 @@ def write_csv(
     append: bool = True,
 ) -> None:
     """Write a list of dicts to a CSV file."""
-    if not records:
-        return
     path.parent.mkdir(parents=True, exist_ok=True)
+    if not records:
+        if not append:
+            path.write_text("", encoding="utf-8")
+        return
     if fieldnames is None:
         fieldnames = list(records[0].keys())
 

@@ -133,3 +133,10 @@ def test_storage_isolates_models_benchmarks_and_languages(output_root):
     assert row["model_id"] == "a/b" and row["benchmark"] == "test"
     assert row["settings"] == dict(seed=42, temperature=0.0)
     assert row["counts"]["generations"]["generated"] == 2
+
+
+def test_empty_report_replaces_previous_selection():
+    store = RunStore("model", "winobias", True, None)
+    store.report({"n": 1}, [{"sample": "old"}])
+    store.report({"n": 0}, [])
+    assert (store.report_dir / "summary.csv").read_text(encoding="utf-8") == ""

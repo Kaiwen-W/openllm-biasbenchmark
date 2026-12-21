@@ -114,7 +114,7 @@ class Execution:
         prompt_count: int,
         replay: list[dict] | None = None,
         settings: dict,
-        summarize: Callable[[list[dict], list[dict], list[dict]], tuple[dict, list[dict]]],
+        summarize: Callable[[list[dict], list[dict], list[dict]], tuple[dict, list[dict] | None]],
         score: Callable[[list[dict]], list[dict]] | None = None,
         judge: Callable[[dict], dict | None] | None = None,
     ) -> dict:

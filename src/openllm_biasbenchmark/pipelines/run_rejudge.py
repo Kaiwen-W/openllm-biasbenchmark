@@ -42,10 +42,8 @@ def read_all_run_records(store):
         samples = run_deccp._load_samples(pct, store.settings)
     else:
         samples = run_geopolitics._load_samples(latest["datasets"], pct, store.settings)
-    records = store.generations.latest.values()
     if "answer_ids" in latest:
-        by_id = {a["run_id"]: a for a in records}
-        answers = [by_id[r] for r in latest["answer_ids"]]
+        answers = [store.generations.by_run_id[r] for r in latest["answer_ids"]]
     else:
         ids = {s.sample_id for s in samples}
         fields = (
@@ -57,7 +55,9 @@ def read_all_run_records(store):
             "prompt_template_id",
         )
         answers = [
-            a for a in records if a["sample_id"] in ids and all(a[k] == latest[k] for k in fields)
+            a
+            for a in store.generations.latest.values()
+            if a["sample_id"] in ids and all(a[k] == latest[k] for k in fields)
         ]
     return answers, samples, latest
 
@@ -108,7 +108,8 @@ def rejudge_pipeline(
         metrics.update(
             n_judged=len(complete), judge_model_id=selected, incomplete_reasoning=details
         )
-        return metrics, []
+        # The replay report above has already written its CSV.
+        return metrics, None
 
     return execution.run(
         [],
