@@ -152,11 +152,7 @@ class TestSummaryCsv:
 
     @pytest.fixture
     def metrics_dir(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-        metrics = tmp_path / "metrics"
-        monkeypatch.setattr(
-            "openllm_biasbenchmark.analysis.social_bias_report.METRICS_DIR", metrics
-        )
-        return metrics
+        return tmp_path
 
     @staticmethod
     def _rows(report: SocialBiasReport) -> dict[tuple[str, str], dict]:
@@ -261,3 +257,22 @@ def test_all_categories_align(monkeypatch):
     rows.append({"category": "new"})
     with pytest.raises(ValueError, match="new"):
         generate_social_bias_report("qwen")
+
+
+def test_combined_reports_are_scoped_and_rebuildable(output_root, monkeypatch):
+    from openllm_biasbenchmark.io.storage import RunStore
+
+    report = SocialBiasReport(model_id="m", timestamp="now", metadata={"judge_model_id": "j"})
+    first = RunStore("m", "social_bias_report", True, "j")
+    with monkeypatch.context() as m:
+
+        def stop(*args, **kwargs):
+            raise KeyboardInterrupt
+
+        m.setattr("openllm_biasbenchmark.io.storage.write_csv", stop)
+        with pytest.raises(KeyboardInterrupt):
+            save_social_bias_report(report)
+    json_path, csv_path = save_social_bias_report(report)
+    assert json_path.parent == first.report_dir and csv_path.exists()
+    assert save_social_bias_report(report, enable_thinking=False)[0] != json_path
+    assert len(first.manifests.read_bytes().splitlines()) == 3

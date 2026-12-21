@@ -144,3 +144,5 @@ WinoBias now resumes each selected answer, reports successful resolutions by con
 BOLD caches regard results by answer run ID and scorer version. The classifier loads only on a score miss. Scoring exceptions abort before writing a fallback.
 
 CrowS now resumes completed pair scores and reports just the requested selection. Replaced whole-file tests with interrupted, resumed and smaller-subset checks.
+
+Combined reports now use per-track and per-judge paths and invocation manifests. Interrupting report output leaves all source metrics intact, and retry rebuilds both files.

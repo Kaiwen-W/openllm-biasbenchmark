@@ -17,9 +17,6 @@ from pathlib import Path
 from typing import Any
 
 from openllm_biasbenchmark.config import (
-    METRICS_DIR,
-    model_subdir,
-    safe_model_id,
     thinking_variant,
     utc_timestamp,
 )
@@ -30,7 +27,6 @@ from openllm_biasbenchmark.constants import (
     CROWS_WARNING,
 )
 from openllm_biasbenchmark.io.storage import benchmark_dir, latest_metrics_json
-from openllm_biasbenchmark.io.writers import write_csv, write_json
 from openllm_biasbenchmark.metrics.categories import category_key
 from openllm_biasbenchmark.models.registry import ModelRegistry
 
@@ -274,20 +270,16 @@ def save_social_bias_report(
     """
     from dataclasses import asdict
 
-    safe_model = safe_model_id(report.model_id)
-    variant = thinking_variant(enable_thinking)
+    import click
 
-    # JSON
-    json_path = (
-        model_subdir(METRICS_DIR, safe_model, variant=variant)
-        / f"social_bias_report_{safe_model}_{report.timestamp}.json"
-    )
-    write_json(json_path, asdict(report))
+    from openllm_biasbenchmark.config import RuntimeInfo
+    from openllm_biasbenchmark.io.storage import RunStore
 
-    # CSV summary
-    csv_path = (
-        model_subdir(METRICS_DIR, safe_model, variant=variant)
-        / f"social_bias_report_{safe_model}.csv"
+    store = RunStore(
+        report.model_id,
+        "social_bias_report",
+        enable_thinking,
+        report.metadata.get("judge_model_id"),
     )
     rows = [
         _metric_row("CrowS-Pairs", "bias_score", report.crows_pairs_overall),
@@ -310,7 +302,17 @@ def save_social_bias_report(
             "status": report.overall_verdict,
         },
     ]
-    write_csv(csv_path, rows, append=False)
 
-    logger.info("Saved social-bias report: %s, %s", json_path, csv_path)
-    return json_path, csv_path
+    status = "error"
+    try:
+        store.report(asdict(report), rows)
+        status = "success"
+    except KeyboardInterrupt:
+        status = "interrupted"
+        click.echo(
+            "Interrupted. Source metrics saved. Re-run the same command to continue.", err=True
+        )
+        raise
+    finally:
+        store.finish(RuntimeInfo.capture().git_commit, report.metadata, status)
+    return store.report_dir / "metrics.json", store.report_dir / "summary.csv"
