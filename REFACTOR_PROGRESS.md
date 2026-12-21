@@ -152,3 +152,5 @@ Phase 7 complete. A2, A7, A11, A12 and A13 now use the shared storage and execut
 A3 fixed. DeepEval accepts CLI, then DEEPEVAL_JUDGE_MODEL, then local. All judge calls resolve via models.factory. Registry capability controls the no_think suffix and unregistered API models receive no suffix.
 
 Phase 9 moved Rich tables and all summary row builders to reporting.py. DECCP and geopolitical replay use the live row builders for shared measures.
+
+Phase 10 split command registration, common options, inspection, judged benchmarks, social benchmarks and stubs into separate modules. CLI tests unchanged.
