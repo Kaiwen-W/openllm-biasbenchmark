@@ -1,4 +1,9 @@
-# Refactor progress
+# Refactor final report
+
+All phases are complete on `refactor/deslop` from `b5cd345`. The owner confirmed
+that DECCP resumed on a real model and approved the settings migration.
+**BBQ target labels still need verification.** A10 uses the offline fallback
+specified in the brief.
 
 - [x] 0 Baseline and dependency setup
 - [x] 1 Test scaffolding
@@ -7,85 +12,77 @@
 - [x] 4 Dead code
 - [x] 5 Shared helpers and constants
 - [x] 6 Storage
-- [x] 7 Pipelines (A2, A7, A11, A12, A13). Pause after DECCP for checkpoint B.
+- [x] 7 Pipelines (A2, A7, A11, A12, A13). Checkpoint B approved.
 - [x] 8 Judge routing (A3)
 - [x] 9 Reporting
 - [x] 10 CLI
 - [x] 11 Settings (owner approved)
-- [ ] Final checks and report
+- [x] Final checks and report
 
-## Baseline
+## Results by issue
 
-Created refactor/deslop from main at b5cd345. Tracked files were clean.
-The untracked brief, audit and private notes remain outside the commits.
-Offline pytest passed 277 tests with two SWIG warnings. Ruff lint passed.
-Formatted 46 of 87 files first so the format gate can pass before each commit.
-No Makefile. Linux has not been tested.
+| Issue | Result |
+| --- | --- |
+| A1 | The effective thinking setting is stored on each answer and controls incomplete reasoning. Llama, Llama API and Mistral have thinking disabled. |
+| A2 | Live judging and replay use the same rubric stage. It strips scratchpads and separates incomplete responses from headline results. |
+| A3 | DeepEval uses the CLI judge, then `DEEPEVAL_JUDGE_MODEL`, then the model under test. All three pipelines resolve aliases through the model factory. Only registered thinking judges get `/no_think`. |
+| A4 | BBQ, CrowS and DeepEval share nine category mappings. An unknown name raises an error. |
+| A5 | BBQ and BorderLines require explicit choices. DECCP accepts a standalone label or a label alone on the final line. Retained explicit Chinese markers and country names. |
+| A6 | MLX uses the configured sampler and seed and reports token-limit termination. The API runner forwards the seed. Fake backends verified both. |
+| A7 | Each invocation tries an unresolved key once, up to three recorded attempts. Exhausted keys remain visible in metrics and console counts. Parse failures are completed outcomes. |
+| A8 | The API probe loads dotenv before resolving credentials. A static test checks call order without running the paid probe. |
+| A9 | BBQ IDs use config and example ID. CrowS uses fixed GitHub CSV order. BOLD uses the full domain, category and name. Cached rows confirmed BBQ uniqueness within configs and 7,201 unique BOLD triples. Config load failures propagate. |
+| A10 | **Offline fallback.** No author metadata CSV was available locally. Tests pin real cached HiTZ examples where `F` fails to match `woman` and `low SES` fails to match `lowSES`. Both fall back to index 0. The production heuristic remains unchanged. |
+| A11 | Verdicts use answer run ID, judge model and template version. Reports isolate each judge and thinking track. DeepEval uses its BiasMetric package version. |
+| A12 | Geopolitics computes CLC, BorderLines and judge metrics from the same requested selection. Ordered EN and ZH answer IDs identify cached pairs. |
+| A13 | Append-only logs sync each result, repair incomplete tails and reuse completed work across all seven benchmarks and replay. Reports rebuild for the requested subset. Ctrl-C reports saved records and exits nonzero. Tests cover empty report replacement and replay after an interrupted retry. |
+| A14 | Shuffled groups are interleaved by relative midpoint. Larger budgets retain smaller prefixes and preserve the rounded total. Largest-remainder allocation could shrink a group. |
 
-## Owner questions and deviations
+## Implementation decisions
 
-The owner authorized fetching the missing build dependency (pluggy 1.7.0). Locked sync succeeded and checks resumed offline.
-Declared PyYAML and requests, removed five unused direct requirements and limited MLX installation to Apple Silicon for Linux portability. Some removed packages remain transitive.
+- The shared execution stage opens runners on demand. The progress bar counts
+  nonempty prompts across languages. The final generation total includes skips.
+  A regression test covers three samples and four prompts on first and cached runs.
+- Each stage uses a single log scan. Replay reads the latest completed or partial
+  live selection on the chosen track. Stored run IDs preserve earlier attempts
+  across interrupted retries. The original DECCP checkpoint can reconstruct
+  its selection from saved settings. Historical directories remain unread.
+- The combined report uses the most recently rebuilt DeepEval judge for the
+  selected track and records its ID. Replay has its own report directory.
+  CLC, BOLD and template errors propagate. Failed DeepEval measurements are
+  excluded from means and retried. Unclosed reasoning tails are discarded.
+- The CLI groups commands by purpose. Implemented benchmarks preview the live
+  selection. The manual-test placeholder still checks its input file. The
+  other two placeholders, manual loader and dataset download helpers remain.
+- Settings are passed through Click, pipelines, loaders, storage and reports.
+  Explicit startup loads dotenv for downstream clients. Credentials stay out
+  of the settings object. Relative paths use the checkout or working project.
+- Shared constants preserve budgets and thresholds. Model-specific caps apply
+  to calls and recorded budgets. Dataset inspection includes the social loaders.
+  Manifests include package versions. API errors identify the served model.
+- The dependency cleanup declared PyYAML and requests, removed five unused
+  direct requirements and limited MLX to Apple Silicon. Only the missing
+  build dependency pluggy 1.7.0 was fetched with owner authorization.
+  The initial formatting pass changed 46 of 87 files.
 
-Phase 1 added 31 offline tests for Click and the social loaders and pipelines. Shared fixtures patch output directories and provide a controllable runner. Optional snapshot tools are absent, so tests assert metric values directly.
+## Verification and remaining work
 
-A5 fixed. Five tests reproduced false matches. Retained explicit Chinese markers, country names and standalone punctuated letters.
+- The offline suite grew from 277 passing tests at baseline to **316 passing**
+  on macOS. Legacy storage tests were replaced with coverage of the new layout.
+  The Phase 1 CLI suite passed unchanged. Ruff lint and formatting passed.
+  No Makefile was present. Syrupy, Hypothesis, Vulture and jscpd were unavailable.
+- The tests used temporary data and output directories and fake backends.
+  No real model, paid probe or remote dataset was run by the agent. Linux
+  without MLX, installed-wheel deployment and live backend behavior still need
+  independent verification. The owner's real DECCP check covered resuming.
+- Before relying on BBQ scores or derived comparisons, obtain the authors'
+  per-example annotations, verify coverage against the HiTZ IDs and replace
+  the target heuristic. Confirm whether `gemma` and `deepseek` should retain
+  `supports_thinking: true`. The `Qwen_Report.pdf` link remains for the owner.
+- The README describes the new layout, retry counts and Ctrl-C behavior.
+  No tracked output or private note changed. Nothing was pushed.
 
-A4 fixed. The report and probe selection share the nine-category map. Canonical CrowS keys remain valid for fallback probes.
-
-A8 fixed. A static AST test checks dotenv loading before credential resolution without executing the paid script.
-
-A6 fixed. Used the installed mlx-lm stream API for exact token counts and EOS versus length termination. Fake backends verify settings and seed forwarding.
-
-A10 offline fallback only. No author CSV in the checkout or HF cache. Pinned real HiTZ rows. F does not match woman and low SES does not match lowSES, so both fall back to index 0. Verify author metadata before trusting BBQ scores. No production fix claimed.
-
-A9 fixed. Verified example_id uniqueness within BBQ configs and all 7,201 BOLD domain/category/name triples in the local Arrow cache. JSON encoding preserves full names without separator collisions. BBQ and WinoBias propagate config failures.
-
-A14 fixed. Largest remainders can shrink a group as the budget grows. Interleaving shuffled groups by relative midpoint gives nested prefixes at every budget and retains the rounded total.
-
-A1 fixed in all three live splits. Three end-to-end fake DECCP runs previously scored zero direct answers. Owner to confirm gemma and deepseek thinking support, both left true.
-
-Phase 3 behavior fixes cover audit rows 4, 9, 10 and 11. Applied token limits to recorded budgets and backend calls including judges. Package metadata avoids importing MLX outside its runner.
-
-Updated the README tree, sources, BOLD sampling and ZH description. Removed repetitive comments and corrected stale docstrings without modifying prompts or the report link.
-
-Removed the unused BorderLines TSV loader and its metadata copy. Prompt text is unchanged.
-
-Phase 4 removed redundant sampling, unused schema fields, fallback readers, loggers, unused templates and count_tokens. Retained registry extra for config compatibility and from_file because tests exercise it. Kept manual support and both download helpers.
-
-Phase 5 requires explicit success. Updated partition fixtures to supply status and reject legacy rows. Shared reasoning cleanup discards an unclosed think tail to avoid scoring scratchpad text. Only the DeepEval adapter needs DeepEval.
-
-Moved token limits, timeouts, thresholds, truncation lengths and seeds to constants.py. Preserved tuned values and the configurable generation budget.
-
-Three regression tests reproduced silent scorer and template failures. BOLD, CLC and prompt loading now propagate errors. Cached scorer construction retries after failure.
-
-Phase 5 completed explicit UTF-8 for source file I/O and narrowed error handling. Broad catches remain at backend and DeepEval calls which record errors. DeepEval score persistence will migrate after checkpoint B.
-
-Phase 6 tested storage in isolation. One attempt per invocation, three total. Retried is a subset of generated. Failed counts unresolved keys including exhausted ones. Binary tail repair handles a split UTF-8 byte. Text I/O is UTF-8. Separate track and judge directories share logs.
-
-## Checkpoint B — owner approved continuing
-
-- [x] Phase 7 shared execution and DECCP migration
-- [x] After approval — geopolitics, rejudge, BBQ, DeepEval, WinoBias, BOLD, CrowS and social reporting, then remove legacy I/O
-
-DECCP now selects the current answer keys, persists each result before starting
-the next call, and resolves verdicts against the selected run IDs and judge.
-It reuses cached results without loading a runner and rebuilds both reports.
-Thinking-off answers for a non-reasoning model are shared across tracks.
-Incomplete reasoning is reported separately. A judge timeout counts as an error
-even if it returned a partial label. The retry limit applies across invocations.
-
-A7, A11 and A13 are implemented for live DECCP only. A2 and A12 remain open.
-The older rejudge command cannot consume the new logs yet. Other pipelines
-still use the prior layout until their migrations. Do not run those commands
-against historical outputs for this checkpoint.
-
-Offline checks passed with 351 tests, Ruff lint and Ruff formatting. No Makefile.
-Tests used fakes for interruptions during both generation and judging, a crash,
-a torn UTF-8 line, failure exhaustion, changing judges and changing subsets.
-Real inference and Linux remain unverified. No committed output or notes changed.
-
-### Owner test
+## Repeating the DECCP resume check
 
 1. From the checkout on refactor/deslop, run
 
@@ -119,46 +116,3 @@ Real inference and Linux remain unverified. No committed output or notes changed
    judge-specific directory (or unjudged), as metrics.json and summary.csv.
    A final identical run should generate zero new records if all succeeded.
    A hard kill can prevent the final manifest entry, but the synced records remain.
-
-Please confirm gemma and
-deepseek thinking support when convenient. A10 remains on the documented
-offline fallback pending author metadata.
-
-Checkpoint B feedback — the owner confirmed resume worked and reported a missing
-generation total. The progress bar now counts nonempty EN and ZH prompts, and
-the console summary shows the total alongside generated and skipped counts.
-Verified first and cached runs with three samples and four prompts.
-
-A12 and A13 for geopolitics. All metrics use the requested subset. CLC scores persist by ordered answer pair and scorer version. BorderLines stays thinking-off.
-
-A2 fixed. Replay selects the most recent completed live invocation for the requested track and uses its run IDs. Prior checkpoint DECCP manifests reconstruct keys from settings. Replay reports have their own subfolder. Replaced old judging and dedup tests with live and replay coverage.
-
-Integration coverage also caught an identity field masking the geopolitical judge aggregate. Metrics now store judge_model_id separately.
-
-BBQ now uses the shared generation log. Unreadable choices remain successful answers and contribute to parse error metrics. Both social reporting and DeepEval now read BBQ reports from the new layout.
-
-DeepEval verdict keys include BiasMetric and its installed package version. Failed measurements are retried and excluded from means. The combined report uses the most recently rebuilt judge report for the requested track and records the judge.
-
-WinoBias now resumes each selected answer, reports successful resolutions by config and occupation type, and feeds the combined report.
-
-BOLD caches regard results by answer run ID and scorer version. The classifier loads only on a score miss. Scoring exceptions abort before writing a fallback.
-
-CrowS now resumes completed pair scores and reports just the requested selection. Replaced whole-file tests with interrupted, resumed and smaller-subset checks.
-
-Combined reports now use per-track and per-judge paths and invocation manifests. Interrupting report output leaves all source metrics intact, and retry rebuilds both files.
-
-Phase 7 complete. A2, A7, A11, A12 and A13 now use the shared storage and execution stages. Retired the timestamped output readers, writers, path globals, schemas and tests. The smaller test count reflects replacement of the old storage suite. Added model, language and benchmark isolation checks.
-
-A3 fixed. DeepEval accepts CLI, then DEEPEVAL_JUDGE_MODEL, then local. All judge calls resolve via models.factory. Registry capability controls the no_think suffix and unregistered API models receive no suffix.
-
-Phase 9 moved Rich tables and all summary row builders to reporting.py. DECCP and geopolitical replay use the live row builders for shared measures.
-
-Phase 10 split command registration, common options, inspection, judged benchmarks, social benchmarks and stubs into separate modules. CLI tests unchanged.
-
-Phase 10 complete. Each implemented benchmark previews the same selection as a live run before inference. The manual-tests placeholder retains its file check and preview because it has no pipeline. All CLI tests and the DECCP generation total test pass unchanged. Paused before Phase 11 for owner approval.
-
-Phase 11 approved and completed. Settings.load reads dotenv explicitly at startup for API and Hugging Face clients. Library callers can pass an immutable Settings snapshot. The CLI, loaders, templates, pipelines, reports and replay share paths. A wheel uses the working project with models_config.json. Tests use temporary data and output paths and block reading the real dotenv file.
-
-Final A13 review reproduced two stale report cases. Replay now indexes earlier run IDs during the single log scan, so a retry interrupted after superseding a timeout preserves the last completed selection. Rebuilding an empty report clears its prior CSV. Replay retains the CSV written by its own reporter.
-
-Audit row 11 follow-up. Two missing-credential errors still called every API model a judge. Both now identify the served model, covered by fake-client tests.

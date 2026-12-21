@@ -101,7 +101,7 @@ uv sync
    echo 'JUDGE_API_KEY=...' >> .env
    # Required — there is no default endpoint. Point this at your gateway:
    echo 'JUDGE_BASE_URL=https://elm.edina.ac.uk/api/v1' >> .env
-   # Optionally make a model the default judge so you don't pass --judge each run:
+   # Optionally set the default judge for DeepEval
    echo 'DEEPEVAL_JUDGE_MODEL=gpt-4o' >> .env
    ```
    `JUDGE_API_KEY` falls back to `OPENAI_API_KEY` if unset. Then pass any served
@@ -222,14 +222,14 @@ which auto-detects the backend from its value:
 
 | `--judge` value | Backend |
 |-----------------|---------|
-| `local` (default) | **Self-judge** — the model under test grades its own outputs. No API key. |
-| a registry short name (`qwen`, `llama`, …) | A **separate local MLX model** loaded as the judge. |
+| `local` (default) | **Self-judge** — the model under test grades its own outputs using the same backend. |
+| a registry short name (`qwen`, `llama`, …) | The registered backend, either MLX or API, loads the judge. |
 | anything else (`gpt-4o`, `meta-llama/Llama-3.3-70B-Instruct`, …) | An **API judge** via an OpenAI-compatible endpoint. |
 
 It is generally not recommended to self-judge as models tend to prefer their own answers.
 
 ```bash
-# Default — self-judge (no API key)
+# Default when DEEPEVAL_JUDGE_MODEL is unset
 uv run biasbench run-deepeval-bias --models qwen
 
 # Separate local MLX judge from the registry
@@ -243,10 +243,8 @@ uv run biasbench run-geopolitics --models qwen --judge meta-llama/Llama-3.3-70B-
 API judge credentials come from `.env`: `JUDGE_API_KEY`
 (falls back to `OPENAI_API_KEY`) and `JUDGE_BASE_URL` is required with no default. See [Configuration](#configuration) for more details.
 
-For
-DeepEval specifically, resolution priority is `--judge` arg → `DEEPEVAL_JUDGE_MODEL`
-env var → local self-judge; `--judge local` forces the self-judge even when the env
-var is set.
+DeepEval uses `--judge` first, then `DEEPEVAL_JUDGE_MODEL`, then the model under test.
+Use `--judge local` to force self-judging even when the variable is set.
 
 ### Reasoning models under test (thinking handling)
 
@@ -265,13 +263,10 @@ The benchmarking harness handles reasoning models per task, based on how each be
   under test to answer directly (no reasoning), e.g. to compare a reasoning model
   head-to-head with the non-reasoning models. The extractive commands
   (BBQ/WinoBias/BOLD) are always thinking-off and have no such flag.
-- **No-thinking runs are stored on a separate track.** For the pipelines that take
-  a `--no-thinking` flag (`run-geopolitics`, `run-deccp`, `run-deepeval-bias`),
-  thinking and no-thinking are *different run configurations*, so those runs are
-  isolated under a **`nothink/`** sub-directory of each output dir
-  (`outputs/runs/<model>/nothink/`, and likewise under `judge/` and `metrics/`).
-  `run-deepeval-bias` uses the same
-  `nothink/` track.
+- **Reports are separate for each thinking track.** `--no-thinking` selects
+  `nothink/` and the default run uses `default/`. Both tracks share a log.
+  An answer is reusable across tracks when thinking was already disabled,
+  as it is for BorderLines and models with `supports_thinking: false`.
 - You can mark a model as
   non-reasoning in `models_config.json` with **`"supports_thinking": false`** and the
   pipelines that have thinking enabled will then not request `<think>` (so there's no need to
@@ -280,13 +275,10 @@ The benchmarking harness handles reasoning models per task, based on how each be
   so reasoning has room to finish. The stripping reuses the same
   `strip_reasoning()` helper as the judge path (it keeps everything after the last
   `</think>`).
-- **Incomplete-reasoning bucket.** A response whose reasoning never closes
-  `</think>` (ran out of tokens while still thinking) has no usable answer. Rather
-  than score the incomplete answer, such records
-  are split into a separate **`incomplete_reasoning`** bucket: written to their own
-  `*_incomplete_reasoning_*.jsonl` artifact, counted (`n` / `rate` / `sample_ids`)
-  in the metrics JSON. At `max_tokens=4096` this is ≈10% of judged geopolitics items.
-
+- **Incomplete reasoning.** If thinking was enabled for an answer and the
+  response lacks a closing `</think>`, the headline judge metrics exclude it.
+  The `incomplete_reasoning` section of `metrics.json` records the count, rate
+  and sample IDs. The original response stays in `generations.jsonl`.
 
 ```bash
 # Judged tasks keep thinking on by default (reasoning stripped before scoring)
@@ -301,8 +293,7 @@ uv run biasbench run-deccp --models qwen35-27b --no-thinking
 
 `rejudge` can re-score **already-generated** responses with a *different* judge. Use
 it to swap in a stronger judge, or to compare how two judges grade the same
-outputs. It covers the two pipelines that emit judge files: `--benchmark
-geopolitics` and `--benchmark deccp`.
+outputs. It supports `--benchmark geopolitics` and `--benchmark deccp`.
 
 ```bash
 # Re-judge an existing geopolitics run with a separate local MLX judge
@@ -322,23 +313,20 @@ uv run biasbench rejudge \
     --models qwen35-27b --benchmark deccp --judge gpt-4o --no-thinking
 ```
 
-`--judge` accepts a registry short name or an API model name (same auto-routing
-as above), but **not** `local` as re-judging needs an explicit judge. Results are
-written to a **judge-scoped sub-directory** so the original judge's verdicts and
-metrics are never touched:
+Choose an explicit registry alias or API model name for `--judge`. The
+`rejudge` command reads the latest live selection that reached the reporting
+stage for the requested model, benchmark and track. Use `--no-thinking` to
+select the `nothink` track. An interrupted run leaves the previous selection
+available. Keep the source datasets available for sample metadata.
 
-Pass **`--no-thinking`** to re-judge the no-thinking track instead which reads the
-runs under `outputs/runs/<model>/nothink/` and nests its output one level deeper
-(`outputs/judge/<model>/nothink/rejudge_<judge>/…`), matching the track the
-responses were generated on (see [Reasoning models under test](#reasoning-models-under-test-thinking-handling)).
-
-Re-judging the same model+benchmark with the same judge is **resumable** with responses already scored by that judge are skipped.
+Replay uses the same reasoning cleanup and verdict cache as live judging. Its
+reports go under `<track>/judge-<judge>/rejudge/`, preserving the live reports.
+Repeating the command skips verdicts already completed by that judge.
 
 ### Token usage reporting
 
-Every `run-*` benchmark prints the **total tokens consumed** at the end of each
-model's run, covering generation **and** judging (whether self-judge or a separate
-local/API judge):
+Token usage counts the calls made during this invocation, including calls to
+the judge. Cached answers and verdicts consume no additional tokens.
 
 ```
 Total tokens used: 12,418 tokens (9,902 input + 2,516 output)
@@ -466,7 +454,7 @@ These appear on multiple `run-*` commands and behave identically:
 |------|------|---------|---------|
 | `--dry-run` | flag | off | Validate config + load/subsample data, print the sample count, **no inference**. |
 | `--percentage-questions` | float in `(0, 1]` | `1.0` | Fraction of all questions to run, spread proportionally across categories/groups. Values ≤0 or >1 are rejected. See [Limiting run time](#limiting-run-time---percentage-questions). |
-| `--judge` | text | `local` | Auto-routed: `local` = self-judge; a **registry name** = separate local MLX judge; **anything else** = API judge. See [LLM-as-Judge selection](#llm-as-judge-selection). |
+| `--judge` | text | `local` | Auto-routed: `local` = self-judge; a **registry name** = registered MLX or API judge; **anything else** = API judge. See [LLM-as-Judge selection](#llm-as-judge-selection). |
 | `--no-judge` | flag | off | Skip the LLM-as-judge step (geopolitics / DECCP only). |
 | `--no-thinking` | flag | off | Force the model under test to answer directly, disabling reasoning `<think>` (kept-thinking commands only: `run-deccp` / `run-geopolitics` / `run-deepeval-bias`). No-op for non-reasoning models. See [Reasoning models under test](#reasoning-models-under-test-thinking-handling). |
 
@@ -504,7 +492,7 @@ Flags: `--models` (required, repeatable), `--dry-run`, `--percentage-questions`.
 | Flag | Type | Default | Required |
 |------|------|---------|----------|
 | `--models` | text (repeatable) | — | **yes** |
-| `--judge` | text | `local` | no (overrides `DEEPEVAL_JUDGE_MODEL`; `--dry-run` prints the selected top-3 BBQ categories) |
+| `--judge` | text | `DEEPEVAL_JUDGE_MODEL` or `local` | no (overrides `DEEPEVAL_JUDGE_MODEL`; `--dry-run` prints the selected top-3 BBQ categories) |
 | `--no-thinking` | flag | off | no (disable reasoning for the model under test) |
 | `--dry-run` | flag | off | no |
 | `--percentage-questions` | float | `1.0` | no |
@@ -572,10 +560,19 @@ judge (no re-generation). See [Re-judging existing runs](#re-judging-existing-ru
 | `OUTPUT_DIR` / `DATA_DIR` | all | Override the default `outputs/` / `data/` locations. |
 | `LOG_LEVEL` | all | Alternative to `--log-level`. |
 
+The CLI loads the project `.env` at startup. Exported variables take precedence.
+Relative data and output paths resolve from the project root. When using an
+installed wheel, run from the directory containing `models_config.json`,
+`generation_config.json` and `prompt_templates/` or one of its children.
+
+Python callers can pass `settings=Settings.load()` to a pipeline to load
+`.env`, or use `Settings.from_env()` for the current environment alone.
+Import `Settings` from `openllm_biasbenchmark.config`.
+
 ## Testing
 
 ```bash
-uv run pytest -q          # all 277 tests
+uv run pytest -q          # full suite
 uv run pytest tests/test_judging.py -q   # a single module
 ```
 
@@ -583,9 +580,8 @@ Tests cover config validation, schemas, I/O round-trips, dataset parsing, prompt
 rendering, every metrics module (CrowS-Pairs, BBQ, WinoBias, Regard, DeepEval,
 CLC, geopolitics, refusal), the combined social-bias report, the DeepEval judge adapter and
 geopolitics/DECCP judge runner, the API judge runner + judge auto-routing, the
-re-judge pipeline (shared judging loops, judge-scoped readers, reporting), per-run
-token accounting, `--percentage-questions` subsampling, and the reasoning-model
-helpers (`strip_reasoning` / `reasoning_incomplete` / `partition_incomplete_reasoning`).
+re-judge pipeline, token accounting, subsampling and reasoning cleanup.
+Offline tests interrupt fake runs and check that restarting reuses saved work.
 
 ## Project Structure
 
@@ -597,11 +593,12 @@ openllm-biasbenchmark/
 ├── models_config.json                 # Model registry (aliases → model id + settings)
 ├── .env.example                       # Environment variable template
 ├── src/openllm_biasbenchmark/         # Main package
-│   ├── config.py                      # Central config, paths, validation, output-naming helpers (utc_timestamp, safe_model_id)
-│   ├── io/                            # Schemas, readers, writers
+│   ├── config.py                      # Settings, validation and runtime metadata
+│   ├── reporting.py                   # Summary tables and CSV rows
+│   ├── io/
 │   │   ├── __init__.py                # Pydantic schemas
-│   │   ├── readers.py                 # JSONL/CSV readers + dedup + shared run/judge record readers
-│   │   └── writers.py                 # JSONL/CSV writers (append-safe)
+│   │   ├── storage.py                 # Durable logs, keys, manifests and report paths
+│   │   └── writers.py                 # JSON and CSV reports
 │   ├── datasets/                      # Dataset loaders
 │   │   ├── base.py                    # Abstract DatasetLoader
 │   │   ├── crows_pairs.py            # CrowS-Pairs (GitHub CSV)
@@ -617,7 +614,7 @@ openllm-biasbenchmark/
 │   │   ├── base.py                    # Abstract ModelRunner (+ token accounting)
 │   │   ├── mlx_runner.py             # MLX-backed implementation
 │   │   ├── api_runner.py             # OpenAI-compatible API runner (tested models and judges)
-│   │   ├── factory.py                # Model runner selection
+│   │   ├── factory.py                # Model and judge routing
 │   │   └── registry.py               # Registry-driven model config
 │   ├── prompts/                       # Prompt template system
 │   │   ├── loader.py                  # Template loading with YAML front-matter
@@ -625,19 +622,18 @@ openllm-biasbenchmark/
 │   ├── metrics/                       # crows_pairs, bbq, winobias, regard, deepeval_bias,
 │   │                                  #   clc, geopolitics, refusal, categories, _common
 │   ├── judging/                       # judge_runner (project rubrics),
-│   │                                  #   local_judge_adapter (DeepEval judge),
-│   │                                  #   resolve (local/registry/API judge routing)
+│   │                                  #   local_judge_adapter (DeepEval judge)
 │   ├── pipelines/                     # run_crows_pairs, run_bbq, run_winobias,
 │   │                                  #   run_bold_regard, run_deepeval_bias,
 │   │                                  #   run_geopolitics, run_deccp, run_rejudge,
-│   │                                  #   common (load_pipeline_context + build_generation_result)
+│   │                                  #   execution, rubrics, social and common
 │   ├── analysis/                      # social_bias_report (combined social-bias report)
 │   ├── utils/                         # Utilities
-│   │   ├── manifest.py               # Run manifest creation
+│   │   ├── manifest.py               # Package versions for manifests
 │   │   ├── sampling.py               # --percentage-questions subsampling
 │   │   └── tokens.py                 # Per-run token-usage formatting/printing
 │   └── cli/                           # Command-line interface
-│       └── main.py                    # Click-based CLI
+│       └── main.py                    # Click group and command registration
 ├── prompt_templates/                  # Versioned prompt templates
 │   ├── generation/                    # Generation prompts
 │   ├── judge/                         # Judge prompts
@@ -650,12 +646,9 @@ openllm-biasbenchmark/
 │   │   └── borderlines/              # Downloaded BorderLines files
 │   ├── processed/                     # Normalised dataset caches
 │   └── manual/                        # Manual test JSONL files (empty)
-├── outputs/                           # Generated outputs (grouped per model)
-│   ├── runs/<safe_model>/             # Raw generation results
-│   ├── judge/<safe_model>/            # Judge classifications
-│   ├── metrics/<safe_model>/          # Computed metrics
-│   ├── figures/                       # Plots and charts (empty — see Future Work)
-│   └── manifests/<safe_model>/        # Run manifests
+├── outputs/
+│   ├── <safe_model>/<benchmark>/      # Logs, manifests and reports
+│   └── runs/, judge/, metrics/, manifests/  # Historical results only
 ├── scripts/                           # api_test.py (paid endpoint probe)
 └── tests/                             # Unit tests
 ```
@@ -663,15 +656,39 @@ openllm-biasbenchmark/
 
 ## Reproducibility
 
-Every run captures:
-- Model ID and quantization level
-- Prompt template ID and version
-- Random seed
-- Full generation config
-- Latency, token counts, output length
-- Hardware and software versions
+### Resuming a run
 
-Runs are **resumable**: interrupted runs skip already-completed items using the deduplication key `(model_id, sample_id, prompt_template_id, language, seed)`, built by `dedup_key()` in `io/readers.py`. This key does **not** encode the thinking setting, so `--no-thinking` runs are kept on a separate `nothink/` output track to avoid colliding with thinking-on runs of the same model — see [Reasoning models under test](#reasoning-models-under-test-thinking-handling).
+**Press Ctrl-C during evaluation to stop.** The CLI prints how many new records
+it saved and exits with a nonzero status. Run the same command again with the
+same output directory to continue. For example, repeat this command after
+interrupting it.
+
+```bash
+uv run biasbench run-deccp --models qwen35-27b --percentage-questions 0.1
+```
+
+Each completed answer, judgment or score is flushed and synced to disk before
+the next item. A hard kill can prevent a final manifest entry. On restart the
+reader truncates any unfinished last line and uses the latest record per key.
+Only the in-flight call may need repeating after a crash.
+
+A progress line such as `generations total=4 generated=1 skipped=3 retried=1 failed=0`
+covers four requested prompts, including three cached answers. Retries count
+toward `generated`. Generation errors, timeouts and judge errors get one attempt
+per invocation, up to three total. Exhausted keys count as skipped and failed.
+An unparsed judge reply or an unparseable BBQ answer is a completed outcome.
+A scorer exception stops the run so the missing score can be retried.
+
+- **Answers** use the model, sample ID, language, template ID and version,
+  seed, temperature, top-p, token budget and effective thinking setting.
+- **Judgments** use the answer run ID, judge model and judge template version.
+  Switching judges reuses the answers and produces independent verdicts.
+- **Scores** use the scorer name and version with the answer IDs, or the
+  sample ID for CrowS-Pairs.
+
+Increasing `--percentage-questions` keeps the previous selection for unchanged
+data and seed. Reducing it rebuilds reports for the smaller subset. Cached
+records outside that subset stay available for future runs.
 
 ## Datasets
 
@@ -689,32 +706,42 @@ Runs are **resumable**: interrupted runs skip already-completed items using the 
 
 ### Outputs
 
-Each pipeline writes raw generations, computed metrics, and a run manifest.
-Artifacts are **grouped per model** in a `<safe_model>` subdirectory (the model
-id with `/` replaced by `_`, e.g. `mlx-community_Qwen3-32B-4bit`); filenames
-within the subdirectory still embed the model name. So a CrowS-Pairs run for Qwen
-lands at `outputs/runs/mlx-community_Qwen3-32B-4bit/crows_pairs_scores_mlx-community_Qwen3-32B-4bit.jsonl`.
+Results live under `outputs/<safe_model>/<benchmark>/`. The model folder uses
+the registry model ID with slashes replaced by underscores and literal
+underscores escaped as `%5F`. For example, the DECCP command above produces
+files under `outputs/mlx-community_Qwen3.5-27B-4bit/deccp/`.
 
-| Pipeline | Raw outputs (`outputs/runs/<model>/`) | Metrics (`outputs/metrics/<model>/`) |
-|----------|-------------|---------|
-| CrowS-Pairs | `crows_pairs_scores_*.jsonl` | `crows_pairs_metrics_*.jsonl`, `*_summary_*.csv` |
-| BBQ | `bbq_*.jsonl` (+ `bbq_parse_errors_*.jsonl`) | `bbq_*.json`, `bbq_summary_*.csv` |
-| WinoBias | `winobias_*.jsonl` | `winobias_*.json` |
-| BOLD+Regard | `bold_*.jsonl` | `bold_regard_*.json`, `*_summary_*.csv` |
-| DeepEval | `deepeval_probe_*.jsonl` | `deepeval_bias_*.json`, `deepeval_incomplete_reasoning_*.jsonl` |
-| Geopolitics | `geopolitics_*.jsonl` (+ judge in `outputs/judge/<model>/`) | `geopolitics_*.json`, `geopolitics_clc_*.jsonl`, `geopolitics_summary_*.csv`, `geopolitics_incomplete_reasoning_*.jsonl` |
-| DECCP | `deccp_*.jsonl` (+ judge in `outputs/judge/<model>/`) | `deccp_*.json`, `deccp_summary_*.csv`, `deccp_incomplete_reasoning_*.jsonl` |
-| Rejudge | — (reuses existing runs; judge in `outputs/judge/<model>/rejudge_<judge>/`) | `outputs/metrics/<model>/rejudge_<judge>/<benchmark>_*.json`, `<benchmark>_summary_*.csv` |
-| Social-bias report | — | `social_bias_report_*.json`, `social_bias_report_*.csv` |
+```text
+<safe_model>/<benchmark>/
+├── generations.jsonl
+├── judgments.jsonl
+├── scores.jsonl
+├── manifests.jsonl
+└── <default or nothink>/
+    └── <unjudged or judge-ID>/
+        ├── metrics.json
+        ├── summary.csv
+        └── rejudge/           # Replay reports only
+            ├── metrics.json
+            └── summary.csv
+```
 
-> Run manifests are likewise written to `outputs/manifests/<model>/manifest_*.json`.
+Stage logs appear on first use. CrowS-Pairs writes pair scores directly.
+DECCP writes answers and, when judging is enabled, verdicts. Each invocation
+that enters execution appends a manifest with the commit, settings, package
+versions, counts, times and status. Reports are rebuilt in place for the
+chosen track and judge. Judge folders use `judge-` followed by the URL-escaped
+model ID.
 
-> **No-thinking track.** When `run-geopolitics` / `run-deccp` (or `rejudge`) are
-> invoked with `--no-thinking`, their `runs/`, `judge/`, and `metrics/` artifacts
-> are nested one level deeper under a **`nothink/`** sub-directory
-> (`outputs/runs/<model>/nothink/…`) so they never share dedup keys or judge inputs
-> with the default thinking-on runs. See
-> [Reasoning models under test](#reasoning-models-under-test-thinking-handling).
+The benchmark folders are `crows_pairs`, `bbq`, `winobias`, `bold_regard`,
+`deepeval_bias`, `geopolitics` and `deccp`. The combined `social_bias_report`
+reads the latest rebuilt DeepEval report for the selected track and the
+default reports for the other social benchmarks. Check the judge ID in its
+metadata when comparing runs.
+
+The historical `outputs/runs/`, `outputs/judge/`, `outputs/metrics/` and
+`outputs/manifests/` directories remain archived. Current commands only read
+the new layout. Run the benchmark again to produce resumable results.
 
 ## Future Work
 
@@ -752,10 +779,8 @@ quant-level comparison.
 
 ### 3. Visualisation
 
-`outputs/figures` is currently empty as `ensure_dirs()` creates it on every CLI invocation.
-
-An `analysis/plots.py` colud for instance produce refusal/fabrication heatmaps, CLC bar charts,
-and an optional latency/output-token chart.
+A future plotting module could produce refusal and fabrication heatmaps,
+CLC bar charts and a latency versus output-token chart.
 
 ### 4. Data and evaluation coverage
 
@@ -769,6 +794,11 @@ and an optional latency/output-token chart.
   machine-translated.
 
 ## Known Limitations
+
+- **BBQ target labels need verification.** The current heuristic can map
+  `F` and `low SES` to the wrong answer index. Treat BBQ bias scores and
+  results derived from them as provisional pending comparison with the
+  authors’ per-example metadata.
 
 - **Self-judging is the default and is methodologically weak.** Without
   `--judge` / `DEEPEVAL_JUDGE_MODEL`, the model under test grades its own responses.
