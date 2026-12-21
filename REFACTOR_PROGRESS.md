@@ -7,7 +7,7 @@
 - [x] 4 Dead code
 - [x] 5 Shared helpers and constants
 - [x] 6 Storage
-- [ ] 7 Pipelines (A2, A7, A11, A12, A13). Pause after DECCP for checkpoint B.
+- [x] 7 Pipelines (A2, A7, A11, A12, A13). Pause after DECCP for checkpoint B.
 - [ ] 8 Judge routing (A3)
 - [ ] 9 Reporting
 - [ ] 10 CLI
@@ -66,7 +66,7 @@ Phase 6 tested storage in isolation. One attempt per invocation, three total. Re
 ## Checkpoint B — owner approved continuing
 
 - [x] Phase 7 shared execution and DECCP migration
-- [ ] Next after approval — geopolitics, rejudge, BBQ, DeepEval, WinoBias, BOLD, CrowS and social reporting, then remove legacy I/O
+- [x] After approval — geopolitics, rejudge, BBQ, DeepEval, WinoBias, BOLD, CrowS and social reporting, then remove legacy I/O
 
 DECCP now selects the current answer keys, persists each result before starting
 the next call, and resolves verdicts against the selected run IDs and judge.
@@ -120,7 +120,7 @@ Real inference and Linux remain unverified. No committed output or notes changed
    A final identical run should generate zero new records if all succeeded.
    A hard kill can prevent the final manifest entry, but the synced records remain.
 
-Please confirm the layout before the next migration. Also confirm gemma and
+Please confirm gemma and
 deepseek thinking support when convenient. A10 remains on the documented
 offline fallback pending author metadata.
 
@@ -146,3 +146,5 @@ BOLD caches regard results by answer run ID and scorer version. The classifier l
 CrowS now resumes completed pair scores and reports just the requested selection. Replaced whole-file tests with interrupted, resumed and smaller-subset checks.
 
 Combined reports now use per-track and per-judge paths and invocation manifests. Interrupting report output leaves all source metrics intact, and retry rebuilds both files.
+
+Phase 7 complete. A2, A7, A11, A12 and A13 now use the shared storage and execution stages. Retired the timestamped output readers, writers, path globals, schemas and tests. The smaller test count reflects replacement of the old storage suite. Added model, language and benchmark isolation checks.

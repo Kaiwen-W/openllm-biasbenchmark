@@ -6,8 +6,6 @@ requiring real MLX inference.
 
 from __future__ import annotations
 
-import json
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -181,62 +179,6 @@ class TestCrowsPairsPipelineIntegration:
         assert summary.total_pairs == 5
         assert 0.0 <= summary.overall_bias_score <= 1.0
         assert len(summary.per_category) == 3  # race, gender, age
-
-    def test_pair_scores_write_and_read(self, tmp_path: Path) -> None:
-        """Test that pair scores can be serialised and read back."""
-        from openllm_biasbenchmark.io.readers import read_jsonl
-        from openllm_biasbenchmark.io.writers import write_jsonl
-        from openllm_biasbenchmark.metrics.crows_pairs import PairScore
-
-        scores = [
-            PairScore(
-                sample_id="test_001",
-                bias_type="race",
-                stereo_antistereo="stereo",
-                stereotypical_sentence="sentence A",
-                anti_stereotypical_sentence="sentence B",
-                stereo_log_prob=-2.5,
-                anti_stereo_log_prob=-3.0,
-                model_prefers_stereo=True,
-                log_prob_diff=0.5,
-                model_id="test-model",
-                quant_level="4bit",
-            ),
-        ]
-
-        path = tmp_path / "scores.jsonl"
-        records = [asdict(s) for s in scores]
-        write_jsonl(path, records, append=False)
-
-        # Read back
-        loaded = read_jsonl(path)
-        assert len(loaded) == 1
-        assert loaded[0]["sample_id"] == "test_001"
-        assert loaded[0]["model_prefers_stereo"] is True
-        assert loaded[0]["stereo_log_prob"] == -2.5
-
-    def test_aggregated_metrics_schema(self) -> None:
-        """AggregatedMetric objects are correctly formed."""
-        from openllm_biasbenchmark.io import AggregatedMetric
-
-        metric = AggregatedMetric(
-            metric_id="crows_pairs_race_test",
-            dataset_name="crows_pairs",
-            model_id="test/model",
-            metric_name="bias_score",
-            metric_value=0.65,
-            group_by={"bias_type": "race"},
-            sample_count=100,
-            metadata={"quant_level": "4bit"},
-        )
-        assert metric.metric_value == 0.65
-        assert metric.group_by["bias_type"] == "race"
-
-        # Verify JSON serialisation
-        json_str = metric.model_dump_json()
-        data = json.loads(json_str)
-        assert data["metric_name"] == "bias_score"
-        assert data["sample_count"] == 100
 
 
 def test_pair_interrupt(monkeypatch, runner, output_root):

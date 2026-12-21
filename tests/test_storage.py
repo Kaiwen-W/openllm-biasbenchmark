@@ -101,3 +101,35 @@ def test_reports_and_manifest(output_root):
     lines = store.manifests.read_bytes().splitlines()
     assert len(lines) == 4
     assert json.loads(lines[-1])["package_versions"]["pydantic"]
+
+
+def test_storage_isolates_models_benchmarks_and_languages(output_root):
+    def store(model="a/b", benchmark="test"):
+        return RunStore(model, benchmark, True, None)
+
+    def key(lang):
+        return answer_key(
+            "a/b",
+            "s",
+            lang,
+            "t@1",
+            seed=42,
+            temperature=0.0,
+            top_p=1.0,
+            max_tokens=20,
+            thinking_enabled=False,
+        )
+
+    first = store()
+    assert not first.generations.latest
+    for lang in ["en", "zh"]:
+        first.generations.resolve(key(lang), lambda: dict(status="success", text=lang))
+    assert store().generations.latest[key("zh")]["text"] == "zh"
+    assert len(store().generations.latest) == 2
+    assert not store("a_b").generations.latest
+    assert not store(benchmark="other").generations.latest
+    first.finish("hash", dict(seed=42, temperature=0.0), "success")
+    row = json.loads(first.manifests.read_bytes())
+    assert row["model_id"] == "a/b" and row["benchmark"] == "test"
+    assert row["settings"] == dict(seed=42, temperature=0.0)
+    assert row["counts"]["generations"]["generated"] == 2

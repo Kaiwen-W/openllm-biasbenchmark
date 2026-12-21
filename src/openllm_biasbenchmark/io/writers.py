@@ -1,42 +1,18 @@
-"""I/O writers for JSONL and CSV output formats.
-
-All writes are append-friendly so interrupted runs can be resumed.
-"""
-
-from __future__ import annotations
+"""Rebuild JSON and CSV reports."""
 
 import csv
 import json
 import logging
-from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel
-
 logger = logging.getLogger(__name__)
-
-
-def write_jsonl(
-    path: Path, records: Sequence[BaseModel | dict[str, Any]], append: bool = True
-) -> None:
-    """Write a list of Pydantic models or dicts to a JSONL file."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    mode = "a" if append else "w"
-    with open(path, mode, encoding="utf-8") as f:
-        for record in records:
-            if isinstance(record, BaseModel):
-                line = record.model_dump_json()
-            else:
-                line = json.dumps(record, ensure_ascii=False, default=str)
-            f.write(line + "\n")
-    logger.debug("Wrote %d records to %s (append=%s)", len(records), path, append)
 
 
 def write_json(path: Path, data: Any) -> None:
     """Write a single object to a pretty-printed JSON file.
 
-    Used for metrics summaries, reports, and manifests. Like ``write_jsonl`` it
+    Used for metrics summaries, reports, and manifests. It
     creates the parent directory, uses ``default=str`` so dataclass/Pydantic
     values that aren't natively serialisable (paths, datetimes) still write, and
     sets ``ensure_ascii=False`` so Chinese prompts and responses stay readable

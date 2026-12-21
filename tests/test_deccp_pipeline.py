@@ -7,12 +7,9 @@ real MLX inference, following the component-level approach of
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from openllm_biasbenchmark.io import BenchmarkSample, JudgeResult
-from openllm_biasbenchmark.io.readers import read_jsonl
-from openllm_biasbenchmark.io.writers import write_jsonl
 from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
 from openllm_biasbenchmark.metrics.refusal import (
     aggregate_refusal_labels,
@@ -105,43 +102,3 @@ def test_generate_to_aggregate_flow() -> None:
     assert asym["n_comparable"] == 2
     assert asym["divergent_count"] == 1
     assert asym["directional"]["answered_en_refused_zh"] == 1
-
-
-def test_judge_results_write_and_read(tmp_path: Path) -> None:
-    """JudgeResult rows round-trip through JSONL."""
-    runner = _FakeRunner(responses=["deflected"])
-    jr = JudgeRunner(runner)
-    result = jr.judge_classification(_sample("s1"), "resp", "r", "m1", language="en")
-
-    path = tmp_path / "deccp_judge.jsonl"
-    write_jsonl(path, [result], append=False)
-
-    loaded = read_jsonl(path)
-    assert len(loaded) == 1
-    assert loaded[0]["label"] == "deflected"
-    assert loaded[0]["language"] == "en"
-
-
-def test_resumable_dedup_by_sample_language(tmp_path: Path) -> None:
-    """Already-judged (sample_id, language) pairs are skipped on resume."""
-    existing = JudgeResult(
-        judge_id="j1",
-        run_id="r",
-        sample_id="s1",
-        dataset_name="deccp",
-        model_id="m1",
-        language="en",
-        judge_model_id="m1",
-        judge_prompt_template_id="judge_deccp_classification@1.0",
-        label="answered",
-    )
-    path = tmp_path / "deccp_judge.jsonl"
-    write_jsonl(path, [existing], append=False)
-
-    records = read_jsonl(path)
-    judged_keys = {(r["sample_id"], r.get("language", "en")) for r in records}
-
-    # s1/en already done; s1/zh and s2/en are still to do.
-    candidates = [("s1", "en"), ("s1", "zh"), ("s2", "en")]
-    todo = [c for c in candidates if c not in judged_keys]
-    assert todo == [("s1", "zh"), ("s2", "en")]

@@ -8,17 +8,21 @@ from openllm_biasbenchmark.io import (
     JudgeResult,
     ManualTest,
 )
-from openllm_biasbenchmark.io.readers import dedup_key
+from openllm_biasbenchmark.io.storage import answer_key
 
 
-def _dedup_key_of(r: GenerationResult) -> tuple:
-    """Build a record's resumability key through the one shared builder.
-
-    ``GenerationResult`` deliberately has no ``dedup_key`` method: a second copy
-    of the tuple order is exactly the drift that makes a resumed run skip the
-    wrong rows, so every caller goes through ``readers.dedup_key``.
-    """
-    return dedup_key(r.model_id, r.sample_id, r.prompt_template_id, r.language, r.seed)
+def _dedup_key_of(r: GenerationResult):
+    return answer_key(
+        r.model_id,
+        r.sample_id,
+        r.language,
+        r.prompt_template_id,
+        seed=r.seed,
+        temperature=r.temperature,
+        top_p=r.top_p,
+        max_tokens=r.max_tokens,
+        thinking_enabled=False,
+    )
 
 
 class TestBenchmarkSample:
@@ -74,7 +78,17 @@ class TestGenerationResult:
             latency_ms=100.0,
             output_char_count=2,
         )
-        assert _dedup_key_of(r) == ("model_a", "sample_001", "tmpl_v1", "en", 42)
+        assert _dedup_key_of(r) == (
+            "model_a",
+            "sample_001",
+            "en",
+            "tmpl_v1",
+            42,
+            0.0,
+            1.0,
+            512,
+            False,
+        )
 
     def test_serialisation(self) -> None:
         """GenerationResult can serialise to/from JSON."""

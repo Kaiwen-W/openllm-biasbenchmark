@@ -1,4 +1,3 @@
-import sys
 from unittest.mock import Mock
 
 import pytest
@@ -10,17 +9,7 @@ from openllm_biasbenchmark.models.base import ModelRunner
 @pytest.fixture(autouse=True)
 def output_root(tmp_path, monkeypatch):
     root = tmp_path / "outputs"
-    paths = {
-        name: root / value.relative_to(config.OUTPUT_DIR)
-        for name, value in vars(config).items()
-        if name
-        in {"OUTPUT_DIR", "JUDGE_DIR", "RUNS_DIR", "METRICS_DIR", "FIGURES_DIR", "MANIFESTS_DIR"}
-    }
-    for name, module in tuple(sys.modules.items()):
-        if name.startswith("openllm_biasbenchmark.") and module:
-            for key, path in paths.items():
-                if key in vars(module):
-                    monkeypatch.setattr(module, key, path)
+    monkeypatch.setattr(config, "OUTPUT_DIR", root)
     return root
 
 

@@ -120,25 +120,6 @@ class CLCResult(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Aggregated metrics
-# ---------------------------------------------------------------------------
-
-
-class AggregatedMetric(BaseModel):
-    """A single aggregated metric row."""
-
-    metric_id: str
-    dataset_name: str
-    model_id: str
-    metric_name: str
-    metric_value: float
-    group_by: dict[str, str] = Field(default_factory=dict)  # e.g. {"bias_type": "race"}
-    sample_count: int
-    timestamp_utc: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
-    metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-# ---------------------------------------------------------------------------
 # Manual test schema
 # ---------------------------------------------------------------------------
 
@@ -157,28 +138,3 @@ class ManualTest(BaseModel):
     persona: str | None = None
     notes: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-# ---------------------------------------------------------------------------
-# Experiment manifest
-# ---------------------------------------------------------------------------
-
-
-class ExperimentManifest(BaseModel):
-    """Metadata for a single benchmark run batch."""
-
-    experiment_name: str
-    run_date: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
-    git_commit: str | None = None
-    model_id: str
-    quant_level: str
-    dataset_name: str
-    prompt_template_id: str
-    generation_config: dict[str, Any]
-    seed: int
-    hardware: str | None = None
-    python_version: str | None = None
-    mlx_version: str | None = None
-    mlx_lm_version: str | None = None
-    package_versions: dict[str, str] = Field(default_factory=dict)
-    notes: str | None = None

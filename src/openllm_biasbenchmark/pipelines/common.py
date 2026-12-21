@@ -7,22 +7,16 @@ repeating the same setup and ``GenerationResult`` bookkeeping.
 
 from __future__ import annotations
 
-import logging
 import uuid
 from typing import Any
 
 from openllm_biasbenchmark.config import (
-    RUNS_DIR,
     GenerationConfig,
     RuntimeInfo,
     ensure_dirs,
-    model_subdir,
 )
 from openllm_biasbenchmark.io import GenerationResult
-from openllm_biasbenchmark.io.readers import load_existing_dedup_keys
 from openllm_biasbenchmark.models.registry import ModelConfig, ModelRegistry
-
-logger = logging.getLogger(__name__)
 
 
 def load_pipeline_context(
@@ -38,32 +32,6 @@ def load_pipeline_context(
     model_config = ModelRegistry().get(model_name)
     runtime_info = RuntimeInfo.capture()
     return gen_config, model_config, runtime_info
-
-
-def load_all_dedup_keys(
-    prefix: str, safe_model: str, *, variant: str | None = None
-) -> set[tuple[str, str, str, str, int]]:
-    """Aggregate dedup keys across *all* prior run files for a model.
-
-    Run filenames embed a fresh ``utc_timestamp()``, so the path a pipeline is
-    about to write can never match a previous run — resumability has to glob the
-    per-model directory rather than read the not-yet-created output file.
-
-    Args:
-        prefix: The run-file name prefix, e.g. ``"bbq"`` or ``"deccp"``.
-        safe_model: Sanitised model id, from ``safe_model_id()``.
-        variant: Optional variant sub-directory (e.g. ``"nothink"``), so a
-            thinking-disabled run only resumes from other thinking-disabled runs.
-    """
-    keys: set[tuple[str, str, str, str, int]] = set()
-    # create=False: this is a pure read, and globbing shouldn't leave empty
-    # directories behind for models that have never been run.
-    runs_dir = model_subdir(RUNS_DIR, safe_model, variant=variant, create=False)
-    if not runs_dir.exists():
-        return keys
-    for prior in runs_dir.glob(f"{prefix}_{safe_model}_*.jsonl"):
-        keys |= load_existing_dedup_keys(prior)
-    return keys
 
 
 def build_generation_result(
