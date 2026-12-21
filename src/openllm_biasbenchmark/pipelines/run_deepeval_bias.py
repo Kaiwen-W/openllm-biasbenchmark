@@ -13,6 +13,7 @@ import logging
 from dataclasses import asdict
 from functools import partial
 
+from openllm_biasbenchmark import reporting
 from openllm_biasbenchmark.config import (
     package_version,
 )
@@ -204,25 +205,7 @@ def run_deepeval_bias_pipeline(
         if "judge" in details:
             details["bias"] = details.pop("judge")
         summary = score_probes(complete, model_id=model_id, category_source=cat_source)
-        rows = [
-            dict(
-                model_id=model_id,
-                category="OVERALL",
-                mean_bias_score=summary.overall_mean_bias,
-                n_probes=summary.total_probes,
-                n_flagged=summary.total_flagged,
-            )
-        ]
-        rows.extend(
-            dict(
-                model_id=model_id,
-                category=c.category,
-                mean_bias_score=c.mean_bias_score,
-                n_probes=c.n_probes,
-                n_flagged=c.n_flagged,
-            )
-            for c in summary.per_category
-        )
+        rows = reporting.deepeval_rows(summary)
         return dict(**asdict(summary), incomplete_reasoning=details), rows
 
     execution.run(

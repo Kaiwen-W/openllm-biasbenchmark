@@ -9,7 +9,7 @@
 - [x] 6 Storage
 - [x] 7 Pipelines (A2, A7, A11, A12, A13). Pause after DECCP for checkpoint B.
 - [x] 8 Judge routing (A3)
-- [ ] 9 Reporting
+- [x] 9 Reporting
 - [ ] 10 CLI
 - [ ] 11 Settings (approval required)
 - [ ] Final checks and report
@@ -150,3 +150,5 @@ Combined reports now use per-track and per-judge paths and invocation manifests.
 Phase 7 complete. A2, A7, A11, A12 and A13 now use the shared storage and execution stages. Retired the timestamped output readers, writers, path globals, schemas and tests. The smaller test count reflects replacement of the old storage suite. Added model, language and benchmark isolation checks.
 
 A3 fixed. DeepEval accepts CLI, then DEEPEVAL_JUDGE_MODEL, then local. All judge calls resolve via models.factory. Registry capability controls the no_think suffix and unregistered API models receive no suffix.
+
+Phase 9 moved Rich tables and all summary row builders to reporting.py. DECCP and geopolitical replay use the live row builders for shared measures.

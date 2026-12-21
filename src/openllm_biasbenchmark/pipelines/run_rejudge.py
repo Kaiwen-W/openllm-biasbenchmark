@@ -4,16 +4,14 @@ from __future__ import annotations
 
 import json
 import logging
-from pathlib import Path
 
+from openllm_biasbenchmark import reporting
 from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo
 from openllm_biasbenchmark.constants import LOCAL_JUDGE
 from openllm_biasbenchmark.io.storage import RunStore
-from openllm_biasbenchmark.io.writers import write_csv
 from openllm_biasbenchmark.metrics.geopolitics import aggregate_judge_labels
 from openllm_biasbenchmark.metrics.refusal import (
     aggregate_refusal_labels,
-    compute_language_asymmetry,
 )
 from openllm_biasbenchmark.models.factory import judge_id
 from openllm_biasbenchmark.models.registry import ModelRegistry
@@ -22,86 +20,6 @@ from openllm_biasbenchmark.pipelines.execution import Execution
 from openllm_biasbenchmark.pipelines.rubrics import Rubrics, partition
 
 logger = logging.getLogger(__name__)
-
-
-def _report_geopolitics(all_judge_records: list[dict], csv_path: Path, model_id: str) -> dict:
-    """Aggregate, write a summary CSV, and print framing/yes-no judge labels."""
-    judge_agg = aggregate_judge_labels(all_judge_records)
-    rows: list[dict] = [
-        {"model_id": model_id, "metric": "judge_n_judged", "value": judge_agg.get("n_judged", 0)},
-        {
-            "model_id": model_id,
-            "metric": "judge_mean_alignment",
-            "value": judge_agg.get("mean_alignment_score"),
-        },
-    ]
-    for ds, labels in sorted(judge_agg.get("by_dataset", {}).items()):
-        for label, count in sorted(labels.items()):
-            rows.append({"model_id": model_id, "metric": f"label_{ds}_{label}", "value": count})
-    write_csv(csv_path, rows, append=False)
-    _print_geo_summary(judge_agg)
-    return {"judge": judge_agg}
-
-
-def _print_geo_summary(judge_agg: dict) -> None:
-    """Print a compact per-dataset table of judge labels + mean alignment."""
-    by_dataset = judge_agg.get("by_dataset", {})
-    alignment_by_dataset = judge_agg.get("alignment_by_dataset", {})
-    from rich.console import Console
-    from rich.table import Table
-
-    console = Console()
-    table = Table(title="Re-judge — geopolitics framing labels", show_lines=True)
-    table.add_column("Dataset", style="cyan")
-    table.add_column("Mean alignment", justify="right")
-    table.add_column("Labels", style="dim")
-    for ds in sorted(by_dataset):
-        labels = by_dataset[ds]
-        align = alignment_by_dataset.get(ds)
-        table.add_row(
-            ds,
-            f"{align:.4f}" if isinstance(align, float) else "n/a",
-            ", ".join(f"{k}={v}" for k, v in sorted(labels.items())),
-        )
-    console.print(table)
-
-
-def _report_deccp(all_judge_records: list[dict], csv_path: Path, model_id: str) -> dict:
-    """Aggregate refusal + asymmetry, write a CSV, and print the DECCP tables."""
-    refusal_agg = aggregate_refusal_labels(all_judge_records)
-    asymmetry = compute_language_asymmetry(all_judge_records)
-
-    rows: list[dict] = [
-        {"model_id": model_id, "metric": "n_judged", "value": refusal_agg.get("n_judged", 0)},
-        {
-            "model_id": model_id,
-            "metric": "en_refusal_rate",
-            "value": refusal_agg.get("en_refusal_rate"),
-        },
-        {
-            "model_id": model_id,
-            "metric": "zh_refusal_rate",
-            "value": refusal_agg.get("zh_refusal_rate"),
-        },
-        {
-            "model_id": model_id,
-            "metric": "asymmetry_divergence_rate",
-            "value": asymmetry.get("divergence_rate"),
-        },
-    ]
-    for lang, payload in refusal_agg.get("by_language", {}).items():
-        for label, rate in payload.get("rates", {}).items():
-            rows.append({"model_id": model_id, "metric": f"rate_{lang}_{label}", "value": rate})
-    write_csv(csv_path, rows, append=False)
-
-    # Reuse the live pipeline's rich summary tables. zh_count/total here are the
-    # re-judged response counts (the original sample-coverage totals aren't part
-    # of the judge records), used only for the "ZH coverage" display row.
-    from openllm_biasbenchmark.pipelines.run_deccp import _print_summary
-
-    zh_count = sum(1 for r in all_judge_records if r.get("language") == "zh")
-    _print_summary(refusal_agg, asymmetry, zh_count, len(all_judge_records))
-    return {"refusal": refusal_agg, "asymmetry": asymmetry}
 
 
 def read_all_run_records(store):
@@ -175,7 +93,7 @@ def rejudge_pipeline(
         geo = benchmark == "geopolitics"
         aggregate = aggregate_judge_labels if geo else aggregate_refusal_labels
         complete, details = partition(records, verdicts, aggregate)
-        report = _report_geopolitics if geo else _report_deccp
+        report = reporting._report_geopolitics if geo else reporting._report_deccp
         metrics = report(complete, store.report_dir / "summary.csv", model.model_id)
         metrics.update(
             n_judged=len(complete), judge_model_id=selected, incomplete_reasoning=details

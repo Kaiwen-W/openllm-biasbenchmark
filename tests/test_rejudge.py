@@ -15,10 +15,10 @@ from openllm_biasbenchmark.datasets.airi import AIRILoader
 from openllm_biasbenchmark.datasets.nature_us_china import NatureUSChinaLoader
 from openllm_biasbenchmark.io import JudgeResult
 from openllm_biasbenchmark.io.readers import read_csv
-from openllm_biasbenchmark.pipelines.run_rejudge import (
+from openllm_biasbenchmark.pipelines.run_rejudge import rejudge_pipeline
+from openllm_biasbenchmark.reporting import (
     _report_deccp,
     _report_geopolitics,
-    rejudge_pipeline,
 )
 
 

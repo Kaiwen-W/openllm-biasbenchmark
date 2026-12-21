@@ -1,5 +1,6 @@
 """BOLD continuation generation and durable regard classification."""
 
+from openllm_biasbenchmark import reporting
 from openllm_biasbenchmark.constants import BOLD_TOKENS
 from openllm_biasbenchmark.datasets.bold import BOLDLoader
 from openllm_biasbenchmark.io.storage import score_key
@@ -36,28 +37,6 @@ def _score(store, answers):
     ]
 
 
-def _rows(summary):
-
-    csv_rows = []
-    for domain in summary.domains:
-        for g in domain.groups:
-            csv_rows.append(
-                {
-                    "model_id": summary.model_id,
-                    "domain": g.domain,
-                    "group": g.group,
-                    "positive": f"{g.positive:.4f}",
-                    "neutral": f"{g.neutral:.4f}",
-                    "negative": f"{g.negative:.4f}",
-                    "other": f"{g.other:.4f}",
-                    "count": g.count,
-                    "flagged": g.flagged,
-                    "flag_reason": g.flag_reason,
-                }
-            )
-    return csv_rows
-
-
 def run_bold_regard_pipeline(
     model_name: str, percentage_questions: float = 1.0
 ) -> RegardSummary | None:
@@ -75,6 +54,6 @@ def run_bold_regard_pipeline(
         BOLD_TOKENS,
         build_model_runner,
         compute_regard_scores,
-        _rows,
+        reporting.bold_regard_rows,
         _score,
     )

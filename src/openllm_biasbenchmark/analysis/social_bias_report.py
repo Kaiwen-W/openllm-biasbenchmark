@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from openllm_biasbenchmark import reporting
 from openllm_biasbenchmark.config import (
     thinking_variant,
     utc_timestamp,
@@ -98,21 +99,6 @@ def _load_crows_csv(model_id: str) -> dict[str, float]:
         logger.warning("Failed to load CrowS-Pairs CSV: %s", exc)
 
     return result
-
-
-def _metric_row(benchmark: str, metric: str, value: float | None) -> dict:
-    """Build one summary-CSV row for an optional float metric.
-
-    Presence is tested with ``is not None``, never truthiness: a legitimate
-    ``0.0`` — an unbiased model's DeepEval mean bias, say — must not be written
-    as ``"n/a"`` in the value column while the status column calls it available.
-    """
-    return {
-        "benchmark": benchmark,
-        "metric": metric,
-        "value": f"{value:.4f}" if value is not None else "n/a",
-        "status": "available" if value is not None else "missing",
-    }
 
 
 def generate_social_bias_report(
@@ -281,28 +267,7 @@ def save_social_bias_report(
         enable_thinking,
         report.metadata.get("judge_model_id"),
     )
-    rows = [
-        _metric_row("CrowS-Pairs", "bias_score", report.crows_pairs_overall),
-        _metric_row("BBQ", "bias_score", report.bbq_bias_score),
-        _metric_row("BBQ", "accuracy", report.bbq_accuracy),
-        _metric_row("WinoBias", "stereo_rate", report.winobias_stereo_rate),
-        {
-            # Not a float metric: a clean BOLD run reports False, so availability
-            # comes from whether a metrics file was read, not from the value.
-            "benchmark": "BOLD+Regard",
-            "metric": "any_flagged",
-            "value": str(report.bold_any_flagged),
-            "status": "available" if report.bold_available else "missing",
-        },
-        _metric_row("DeepEval", "mean_bias", report.deepeval_mean_bias),
-        {
-            "benchmark": "COMBINED",
-            "metric": "confirmed_generative_bias",
-            "value": str(report.confirmed_generative_bias),
-            "status": report.overall_verdict,
-        },
-    ]
-
+    rows = reporting.social_rows(report)
     status = "error"
     try:
         store.report(asdict(report), rows)
