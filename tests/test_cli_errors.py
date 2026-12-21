@@ -69,3 +69,49 @@ def test_load_failure_and_inspection_summary(monkeypatch):
         text in output
         for text in ["BBQ", "missing config", "Manual Tests", "Empty", "BOLD", "Total"]
     )
+
+
+@pytest.mark.parametrize("judge", ["local", "", "   ", "qwenx"])
+def test_invalid_rejudge_option(judge):
+    text = invoke(
+        "rejudge", "--models", "qwen", "--benchmark", "deccp", "--judge", judge, "--dry-run", code=2
+    )
+    assert "--judge" in text
+    assert ("Did you mean" if judge == "qwenx" else "explicit judge") in text
+
+
+@pytest.mark.parametrize("command", ["run-deccp", "run-geopolitics", "run-deepeval-bias"])
+@pytest.mark.parametrize("judge", ["qwenx", ""])
+def test_invalid_judge_before_loading(command, judge):
+    text = invoke(command, "--models", "llama", "--judge", judge, "--dry-run", code=2)
+    assert "--judge" in text
+    if judge:
+        assert "Did you mean" in text and "qwen" in text
+
+
+def test_invalid_report_model(output_root):
+    output = invoke("make-social-bias-report", "--model", "missing-model", code=2)
+    assert "missing-model" in output and "qwen" in output
+    assert not list(output_root.rglob("*"))
+
+
+@pytest.mark.parametrize("datasets", ["bogus", "airi,bogus", "", " , ", "airi,,nature"])
+def test_invalid_geopolitics_selection(datasets):
+    output = invoke(
+        "run-geopolitics", "--models", "qwen", "--datasets", datasets, "--dry-run", code=2
+    )
+    assert all(name in output for name in ["--datasets", "airi", "borderlines", "nature"])
+
+
+def test_api_judge_is_still_valid():
+    output = invoke(
+        "rejudge",
+        "--models",
+        "qwen",
+        "--benchmark",
+        "deccp",
+        "--judge",
+        "provider/hosted-model",
+        "--dry-run",
+    )
+    assert "provider/hosted-model" in output

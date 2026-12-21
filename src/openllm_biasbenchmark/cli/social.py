@@ -167,6 +167,7 @@ def make_social_bias_report(settings: Settings, model: str, no_thinking: bool) -
         save_social_bias_report,
     )
 
+    _resolve_models(settings, (model,))
     console.print(
         f"[cyan]Generating social-bias report[/] for model: {model} "
         f"(DeepEval track: thinking {'off' if no_thinking else 'on'})"

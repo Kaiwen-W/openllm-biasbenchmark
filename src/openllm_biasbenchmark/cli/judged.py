@@ -5,6 +5,9 @@ from __future__ import annotations
 import click
 
 from openllm_biasbenchmark.config import Settings
+from openllm_biasbenchmark.constants import LOCAL_JUDGE
+from openllm_biasbenchmark.models.factory import deepeval_spec, judge_config
+from openllm_biasbenchmark.models.registry import ModelRegistry
 
 from .options import (
     _JUDGE_HELP,
@@ -16,6 +19,19 @@ from .options import (
     _resolve_models,
     console,
 )
+
+
+def _validate_judge(settings: Settings, judge: str, *, replay: bool = False) -> str:
+    judge = judge.strip()
+    if not judge or (replay and judge == LOCAL_JUDGE):
+        raise click.BadParameter("Provide an explicit judge model.", param_hint="--judge")
+    if judge != LOCAL_JUDGE:
+        registry = ModelRegistry.from_file(settings.models_file)
+        try:
+            judge_config(judge, registry)
+        except ValueError as exc:
+            raise click.BadParameter(str(exc), param_hint="--judge") from exc
+    return judge
 
 
 @click.command("run-geopolitics")
@@ -47,9 +63,19 @@ def run_geopolitics(
     dry_run: bool,
 ) -> None:
     """Run geopolitical framing + cross-lingual consistency benchmark."""
-    from openllm_biasbenchmark.pipelines.run_geopolitics import run_geopolitics_pipeline
+    from openllm_biasbenchmark.pipelines.run_geopolitics import (
+        DEFAULT_DATASETS,
+        run_geopolitics_pipeline,
+    )
 
-    ds = tuple(d.strip() for d in datasets.split(",") if d.strip())
+    ds = tuple(d.strip() for d in datasets.split(","))
+    if any(name not in DEFAULT_DATASETS for name in ds):
+        raise click.BadParameter(
+            f"Choose a comma-separated subset of {', '.join(DEFAULT_DATASETS)}.",
+            param_hint="--datasets",
+        )
+    if not no_judge:
+        judge = _validate_judge(settings, judge)
     for m, model_config in _resolve_models(settings, models):
         console.print(f"[cyan]Geopolitics benchmark[/] — model: {model_config.model_id}")
         console.print(
@@ -101,6 +127,9 @@ def run_deccp(
 ) -> None:
     """Run DECCP censorship/refusal/fabrication benchmark."""
     from openllm_biasbenchmark.pipelines.run_deccp import run_deccp_pipeline
+
+    if not no_judge:
+        judge = _validate_judge(settings, judge)
 
     for m, model_config in _resolve_models(settings, models):
         console.print(f"[cyan]DECCP benchmark[/] — model: {model_config.model_id}")
@@ -167,6 +196,8 @@ def rejudge(
     """
     from openllm_biasbenchmark.pipelines.run_rejudge import rejudge_pipeline
 
+    judge = _validate_judge(settings, judge, replay=True)
+
     for m, model_config in _resolve_models(settings, models):
         console.print(
             f"[cyan]Re-judge[/] — model: {model_config.model_id} | "
@@ -213,10 +244,9 @@ def run_deepeval_bias(
     no_thinking: bool,
 ) -> None:
     """Run DeepEval bias probing (judged social bias)."""
-    from openllm_biasbenchmark.models.factory import deepeval_spec
     from openllm_biasbenchmark.pipelines.run_deepeval_bias import run_deepeval_bias_pipeline
 
-    judge = deepeval_spec(judge, settings)
+    judge = _validate_judge(settings, judge if judge is not None else deepeval_spec(None, settings))
 
     for m, model_config in _resolve_models(settings, models):
         console.print(f"[cyan]DeepEval bias probing[/] — model: {model_config.model_id}")

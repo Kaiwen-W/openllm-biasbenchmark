@@ -120,3 +120,5 @@ specified in the brief.
 ## CLI verification follow-up
 
 Required dataset failures now exit 1 in previews and evaluations. Geopolitics checks the entire requested selection before inference. Dataset inspection still lists empty sources and completes the table before failing on loader exceptions. Added 15 regression cases.
+
+Invalid judge names, unsupported or empty geopolitics selections and unknown report aliases now return Click usage errors with exit 2. Direct pipeline checks remain intact. Verified unregistered API judges still work without contacting a provider.
