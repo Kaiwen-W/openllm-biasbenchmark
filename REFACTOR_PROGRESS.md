@@ -10,7 +10,7 @@
 - [x] 7 Pipelines (A2, A7, A11, A12, A13). Pause after DECCP for checkpoint B.
 - [x] 8 Judge routing (A3)
 - [x] 9 Reporting
-- [ ] 10 CLI
+- [x] 10 CLI
 - [ ] 11 Settings (approval required)
 - [ ] Final checks and report
 
@@ -154,3 +154,5 @@ A3 fixed. DeepEval accepts CLI, then DEEPEVAL_JUDGE_MODEL, then local. All judge
 Phase 9 moved Rich tables and all summary row builders to reporting.py. DECCP and geopolitical replay use the live row builders for shared measures.
 
 Phase 10 split command registration, common options, inspection, judged benchmarks, social benchmarks and stubs into separate modules. CLI tests unchanged.
+
+Phase 10 complete. Each implemented benchmark previews the same selection as a live run before inference. The manual-tests placeholder retains its file check and preview because it has no pipeline. All CLI tests and the DECCP generation total test pass unchanged. Paused before Phase 11 for owner approval.

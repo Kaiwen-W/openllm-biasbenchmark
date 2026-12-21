@@ -3,6 +3,8 @@
 from dataclasses import asdict
 from functools import partial
 
+import click
+
 from openllm_biasbenchmark.io import is_successful
 from openllm_biasbenchmark.io.storage import RunStore
 from openllm_biasbenchmark.pipelines.common import load_pipeline_context
@@ -22,7 +24,15 @@ def run_social(
     aggregate,
     rows,
     score=None,
+    *,
+    dry_run=False,
 ):
+    if dry_run:
+        click.echo(
+            f"DRY RUN — {len(samples)} samples, {len(samples)} generations "
+            f"(percentage_questions={percentage}). No inference."
+        )
+        return None
     if not samples:
         return None
     cfg, model, runtime = load_pipeline_context(model_name)

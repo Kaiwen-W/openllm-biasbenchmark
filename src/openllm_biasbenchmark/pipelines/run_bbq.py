@@ -9,7 +9,9 @@ from openllm_biasbenchmark.pipelines.social import run_social
 from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
 
 
-def run_bbq_pipeline(model_name: str, percentage_questions: float = 1.0) -> BBQSummary | None:
+def run_bbq_pipeline(
+    model_name: str, percentage_questions: float = 1.0, *, dry_run: bool = False
+) -> BBQSummary | None:
     samples = subsample_by_percentage(
         BBQLoader().load(),
         percentage_questions,
@@ -25,6 +27,7 @@ def run_bbq_pipeline(model_name: str, percentage_questions: float = 1.0) -> BBQS
         build_model_runner,
         score_bbq_items,
         reporting.bbq_rows,
+        dry_run=dry_run,
     )
     if summary:
         reporting.print_bbq(summary)

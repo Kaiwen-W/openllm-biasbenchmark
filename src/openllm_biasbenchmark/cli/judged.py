@@ -148,11 +148,8 @@ def rejudge(
 ) -> None:
     """Re-score existing benchmark runs with a different LLM-as-judge model.
 
-    Reads already-generated responses (no re-running the model under test) and
-    judges them with a new model, writing to a judge-scoped sub-directory
-    (outputs/judge/<model>/rejudge_<judge>/, or .../nothink/rejudge_<judge>/ with
-    --no-thinking) so the original judge results and metrics stay intact and the
-    two judges can be compared.
+    Reuses saved answers from the selected thinking track and writes a
+    separate report for the new judge, preserving the live metrics.
     """
     from openllm_biasbenchmark.pipelines.run_rejudge import rejudge_pipeline
 
@@ -206,19 +203,15 @@ def run_deepeval_bias(
         console.print(f"[cyan]DeepEval bias probing[/] — model: {model_config.model_id}")
         console.print(f"  judge: {judge} | thinking: {'off' if no_thinking else 'on'}")
 
-        if dry_run:
-            from openllm_biasbenchmark.metrics.deepeval_bias import select_top_categories
-
-            cats, src = select_top_categories(model_config.model_id)
-            console.print(f"[yellow]DRY RUN[/] — categories={cats} (source={src}). No inference.")
-            continue
-
         summary = run_deepeval_bias_pipeline(
             model_name=m,
+            dry_run=dry_run,
             judge=judge,
             percentage_questions=percentage_questions,
             enable_thinking=not no_thinking,
         )
+        if dry_run:
+            continue
         if summary:
             console.print(
                 f"[green]OK[/] DeepEval complete for {m}: "

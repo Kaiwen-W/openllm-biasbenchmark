@@ -13,6 +13,8 @@ import logging
 from dataclasses import asdict
 from functools import partial
 
+import click
+
 from openllm_biasbenchmark import reporting
 from openllm_biasbenchmark.config import (
     package_version,
@@ -135,6 +137,8 @@ def run_deepeval_bias_pipeline(
     judge: str | None = None,
     percentage_questions: float = 1.0,
     enable_thinking: bool = True,
+    *,
+    dry_run: bool = False,
 ) -> DeepEvalBiasSummary | None:
     """Run DeepEval bias probing pipeline."""
     gen_config, model_config, runtime_info = load_pipeline_context(model_name)
@@ -146,6 +150,12 @@ def run_deepeval_bias_pipeline(
     probes = subsample_by_percentage(
         probes, percentage_questions, group_key=lambda p: p["category"]
     )
+    if dry_run:
+        click.echo(
+            f"DRY RUN — categories={categories} (source={cat_source}), "
+            f"{len(probes)} generations. No inference."
+        )
+        return None
     if not probes:
         logger.error("No probe prompts found — aborting.")
         return None

@@ -38,7 +38,7 @@ def _score(store, answers):
 
 
 def run_bold_regard_pipeline(
-    model_name: str, percentage_questions: float = 1.0
+    model_name: str, percentage_questions: float = 1.0, *, dry_run: bool = False
 ) -> RegardSummary | None:
     samples = subsample_by_percentage(
         BOLDLoader().load(),
@@ -56,4 +56,5 @@ def run_bold_regard_pipeline(
         compute_regard_scores,
         reporting.bold_regard_rows,
         _score,
+        dry_run=dry_run,
     )

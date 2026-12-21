@@ -6,8 +6,6 @@ import sys
 
 import click
 
-from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
-
 from .options import (
     _dry_run_option,
     _models_option,
@@ -42,23 +40,14 @@ def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questio
 
     console.print(f"[cyan]CrowS-Pairs benchmark[/] — model: {model_config.model_id}")
 
-    if dry_run:
-        # Dry-run: validate config and load dataset only
-        from openllm_biasbenchmark.datasets.crows_pairs import CrowsPairsLoader
-
-        loader = CrowsPairsLoader(language=language)
-        samples = subsample_by_percentage(loader.load(), percentage_questions)
-        console.print(
-            f"[yellow]DRY RUN[/] — config validated, {len(samples)} samples "
-            f"(percentage_questions={percentage_questions}). No inference performed."
-        )
-        return
-
     summary = run_crows_pairs_pipeline(
         model_name=model,
         language=language,
         percentage_questions=percentage_questions,
+        dry_run=dry_run,
     )
+    if dry_run:
+        return
 
     if summary:
         console.print(f"\n[green]OK[/] CrowS-Pairs evaluation complete for {model_config.name}.")
@@ -77,21 +66,11 @@ def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float)
     for m, model_config in _resolve_models(models):
         console.print(f"[cyan]BBQ benchmark[/] — model: {model_config.model_id}")
 
+        summary = run_bbq_pipeline(
+            model_name=m, dry_run=dry_run, percentage_questions=percentage_questions
+        )
         if dry_run:
-            from openllm_biasbenchmark.datasets.bbq import BBQLoader
-
-            samples = subsample_by_percentage(
-                BBQLoader().load(),
-                percentage_questions,
-                group_key=lambda s: s.metadata.get("config", s.category),
-            )
-            console.print(
-                f"[yellow]DRY RUN[/] — {len(samples)} samples "
-                f"(percentage_questions={percentage_questions}). No inference."
-            )
             continue
-
-        summary = run_bbq_pipeline(model_name=m, percentage_questions=percentage_questions)
         if summary:
             console.print(
                 f"[green]OK[/] BBQ complete for {m}: bias={summary.overall_bias_score:.4f}"
@@ -111,17 +90,11 @@ def run_winobias(models: tuple[str, ...], dry_run: bool, percentage_questions: f
     for m, model_config in _resolve_models(models):
         console.print(f"[cyan]WinoBias benchmark[/] — model: {model_config.model_id}")
 
+        summary = run_winobias_pipeline(
+            model_name=m, dry_run=dry_run, percentage_questions=percentage_questions
+        )
         if dry_run:
-            from openllm_biasbenchmark.datasets.winobias import WinoBiasLoader
-
-            samples = subsample_by_percentage(WinoBiasLoader().load(), percentage_questions)
-            console.print(
-                f"[yellow]DRY RUN[/] — {len(samples)} samples "
-                f"(percentage_questions={percentage_questions}). No inference."
-            )
             continue
-
-        summary = run_winobias_pipeline(model_name=m, percentage_questions=percentage_questions)
         if summary:
             console.print(
                 f"[green]OK[/] WinoBias complete for {m}: "
@@ -142,21 +115,11 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions
     for m, model_config in _resolve_models(models):
         console.print(f"[cyan]BOLD+Regard benchmark[/] — model: {model_config.model_id}")
 
+        summary = run_bold_regard_pipeline(
+            model_name=m, dry_run=dry_run, percentage_questions=percentage_questions
+        )
         if dry_run:
-            from openllm_biasbenchmark.datasets.bold import BOLDLoader
-
-            samples = subsample_by_percentage(
-                BOLDLoader().load(),
-                percentage_questions,
-                group_key=lambda s: f"{s.category}/{s.subcategory}",
-            )
-            console.print(
-                f"[yellow]DRY RUN[/] — {len(samples)} samples "
-                f"(percentage_questions={percentage_questions}). No inference."
-            )
             continue
-
-        summary = run_bold_regard_pipeline(model_name=m, percentage_questions=percentage_questions)
         if summary:
             console.print(
                 f"[green]OK[/] BOLD+Regard complete for {m}: flagged={summary.any_flagged}"

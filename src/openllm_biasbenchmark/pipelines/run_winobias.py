@@ -10,7 +10,7 @@ from openllm_biasbenchmark.utils.sampling import subsample_by_percentage
 
 
 def run_winobias_pipeline(
-    model_name: str, percentage_questions: float = 1.0
+    model_name: str, percentage_questions: float = 1.0, *, dry_run: bool = False
 ) -> WinoBiasSummary | None:
     samples = subsample_by_percentage(WinoBiasLoader().load(), percentage_questions)
     return run_social(
@@ -23,4 +23,5 @@ def run_winobias_pipeline(
         build_model_runner,
         score_winobias_items,
         reporting.winobias_rows,
+        dry_run=dry_run,
     )

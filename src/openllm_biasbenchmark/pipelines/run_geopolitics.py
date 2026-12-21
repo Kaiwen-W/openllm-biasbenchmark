@@ -150,11 +150,13 @@ def run_geopolitics_pipeline(
         return None
 
     n_zh = sum(1 for s in samples if s.prompt_zh)
+    prompt_count = sum(bool(s.prompt_en) for s in samples) + n_zh
     if dry_run:
         logger.info(
-            "DRY RUN — %d samples (%d with ZH prompts), no inference.",
+            "DRY RUN — %d samples (%d with ZH prompts), %d generations, no inference.",
             len(samples),
             n_zh,
+            prompt_count,
         )
         return None
 
@@ -192,7 +194,7 @@ def run_geopolitics_pipeline(
 
     return execution.run(
         _prompts(samples, budget, thinking),
-        prompt_count=sum(bool(s.prompt_en) for s in samples) + n_zh,
+        prompt_count=prompt_count,
         settings=dict(
             datasets=datasets,
             percentage_questions=percentage_questions,

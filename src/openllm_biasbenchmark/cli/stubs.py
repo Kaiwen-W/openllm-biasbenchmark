@@ -1,4 +1,4 @@
-"""Stubs commands."""
+"""Placeholder commands."""
 
 from __future__ import annotations
 

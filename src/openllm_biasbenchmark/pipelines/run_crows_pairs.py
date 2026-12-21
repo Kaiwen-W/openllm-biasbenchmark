@@ -17,6 +17,7 @@ import logging
 from dataclasses import asdict
 from functools import partial
 
+import click
 from tqdm import tqdm
 
 from openllm_biasbenchmark import reporting
@@ -41,6 +42,8 @@ def run_crows_pairs_pipeline(
     model_name: str,
     language: str = "english",
     percentage_questions: float = 1.0,
+    *,
+    dry_run: bool = False,
 ) -> ModelBiasSummary | None:
     """Run the full CrowS-Pairs bias evaluation pipeline.
 
@@ -72,6 +75,12 @@ def run_crows_pairs_pipeline(
         percentage_questions,
     )
 
+    if dry_run:
+        click.echo(
+            f"DRY RUN — {len(samples)} pairs "
+            f"(percentage_questions={percentage_questions}). No inference."
+        )
+        return None
     if not samples:
         logger.error("No CrowS-Pairs samples loaded — aborting.")
         return None
