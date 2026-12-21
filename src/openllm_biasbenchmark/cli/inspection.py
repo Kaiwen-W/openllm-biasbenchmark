@@ -56,6 +56,7 @@ def load_datasets(
         ("BOLD", BOLDLoader()),
     ]
 
+    failures = []
     total = 0
     for name, loader in loaders:
         try:
@@ -65,6 +66,7 @@ def load_datasets(
             status = "Loaded" if count > 0 else "Empty"
             table.add_row(name, str(count), status)
         except (ValueError, OSError, RuntimeError, ImportError) as exc:
+            failures.append(name)
             table.add_row(name, "—", f"Error: {exc}")
             logger.error("Failed to load %s: %s", name, exc)
 
@@ -72,6 +74,8 @@ def load_datasets(
     table.add_row("[bold]Total", f"[bold]{total}", "")
 
     console.print(table)
+    if failures:
+        raise click.ClickException(f"Could not load {', '.join(failures)}.")
 
 
 @click.command("list-models")

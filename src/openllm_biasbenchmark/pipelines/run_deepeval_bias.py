@@ -21,6 +21,7 @@ from openllm_biasbenchmark.config import (
     package_version,
 )
 from openllm_biasbenchmark.constants import DEEPEVAL_THRESHOLD, LOCAL_JUDGE
+from openllm_biasbenchmark.datasets.base import DatasetUnavailable
 from openllm_biasbenchmark.io import is_successful
 from openllm_biasbenchmark.io.storage import RunStore
 from openllm_biasbenchmark.metrics.categories import category_key
@@ -149,16 +150,14 @@ def run_deepeval_bias_pipeline(
     probes = subsample_by_percentage(
         probes, percentage_questions, group_key=lambda p: p["category"]
     )
+    if not probes:
+        raise DatasetUnavailable(f"No DeepEval probes available in {template.full_id}.")
     if dry_run:
         click.echo(
             f"DRY RUN — categories={categories} (source={cat_source}), "
             f"{len(probes)} generations. No inference."
         )
         return None
-    if not probes:
-        logger.error("No probe prompts found — aborting.")
-        return None
-
     from openllm_biasbenchmark.judging.local_judge_adapter import get_judge_model
 
     model_id = model_config.model_id

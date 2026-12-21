@@ -17,7 +17,7 @@ def run_winobias_pipeline(
     dry_run: bool = False,
     settings: Settings | None = None,
 ) -> WinoBiasSummary | None:
-    samples = subsample_by_percentage(WinoBiasLoader().load(), percentage_questions)
+    samples = subsample_by_percentage(WinoBiasLoader().load_required(), percentage_questions)
     return run_social(
         model_name,
         "winobias",

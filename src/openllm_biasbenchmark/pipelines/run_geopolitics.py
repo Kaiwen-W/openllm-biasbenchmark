@@ -20,6 +20,7 @@ from functools import partial
 from openllm_biasbenchmark import reporting
 from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo, Settings
 from openllm_biasbenchmark.datasets.airi import AIRILoader
+from openllm_biasbenchmark.datasets.base import DatasetUnavailable
 from openllm_biasbenchmark.datasets.borderlines import BorderLinesLoader
 from openllm_biasbenchmark.datasets.nature_us_china import NatureUSChinaLoader
 from openllm_biasbenchmark.io import (
@@ -64,15 +65,28 @@ def _load_samples(
 ) -> list[BenchmarkSample]:
     """Load samples from the selected datasets, keeping a percentage of each."""
     samples: list[BenchmarkSample] = []
+    if not datasets:
+        raise DatasetUnavailable("No geopolitics datasets selected.")
+    errors = []
     for name in datasets:
-        loader_cls = _LOADERS.get(name)
-        if loader_cls is None:
-            logger.warning("Unknown geopolitics dataset '%s' — skipping.", name)
+        if name not in _LOADERS:
+            errors.append(f"Unknown geopolitics dataset {name!r}.")
             continue
-        loaded = loader_cls(settings=settings).load()
+        loader = _LOADERS[name](settings=settings)
+        source = loader.path if isinstance(loader, NatureUSChinaLoader) else loader.data_dir
+        try:
+            loaded = loader.load_required(source)
+        except DatasetUnavailable as exc:
+            errors.append(str(exc))
+            continue
         loaded = subsample_by_percentage(loaded, percentage_questions)
+        if not any(s.prompt_en or s.prompt_zh for s in loaded):
+            errors.append(f"No usable {name} prompts in {source}.")
+            continue
         logger.info("Loaded %d samples from %s", len(loaded), name)
         samples.extend(loaded)
+    if errors:
+        raise DatasetUnavailable(" ".join(errors))
     return samples
 
 
@@ -149,10 +163,6 @@ def run_geopolitics_pipeline(
     )
 
     samples = _load_samples(datasets, percentage_questions, settings)
-    if not samples:
-        logger.error("No geopolitics samples loaded — aborting.")
-        return None
-
     n_zh = sum(1 for s in samples if s.prompt_zh)
     prompt_count = sum(bool(s.prompt_en) for s in samples) + n_zh
     if dry_run:

@@ -116,3 +116,7 @@ specified in the brief.
    judge-specific directory (or unjudged), as metrics.json and summary.csv.
    A final identical run should generate zero new records if all succeeded.
    A hard kill can prevent the final manifest entry, but the synced records remain.
+
+## CLI verification follow-up
+
+Required dataset failures now exit 1 in previews and evaluations. Geopolitics checks the entire requested selection before inference. Dataset inspection still lists empty sources and completes the table before failing on loader exceptions. Added 15 regression cases.

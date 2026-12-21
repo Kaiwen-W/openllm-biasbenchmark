@@ -46,7 +46,7 @@ def run_bold_regard_pipeline(
     settings: Settings | None = None,
 ) -> RegardSummary | None:
     samples = subsample_by_percentage(
-        BOLDLoader().load(),
+        BOLDLoader().load_required(),
         percentage_questions,
         group_key=lambda s: f"{s.category}/{s.subcategory}",
     )

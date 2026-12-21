@@ -1,0 +1,71 @@
+"""CLI failure and preview contracts with no external data or models."""
+
+import pytest
+from click.testing import CliRunner
+
+from openllm_biasbenchmark.cli.main import cli
+from openllm_biasbenchmark.datasets.airi import AIRILoader
+from openllm_biasbenchmark.datasets.bbq import BBQLoader
+from openllm_biasbenchmark.datasets.bold import BOLDLoader
+from openllm_biasbenchmark.datasets.crows_pairs import CrowsPairsLoader
+from openllm_biasbenchmark.datasets.winobias import WinoBiasLoader
+from openllm_biasbenchmark.io import BenchmarkSample
+from openllm_biasbenchmark.pipelines import run_deepeval_bias, run_geopolitics
+
+
+def invoke(*args, code=0):
+    result = CliRunner().invoke(cli, args, catch_exceptions=False)
+    assert result.exit_code == code, result.output
+    assert "Traceback" not in result.output
+    return result.output
+
+
+@pytest.mark.parametrize("preview", [[], ["--dry-run"]])
+@pytest.mark.parametrize(
+    "command,loader,dataset",
+    [
+        ("run-deccp", None, "deccp.jsonl"),
+        ("run-bbq", BBQLoader, "bbq"),
+        ("run-winobias", WinoBiasLoader, "winobias"),
+        ("run-bold-regard", BOLDLoader, "bold"),
+        ("run-crows-pairs", CrowsPairsLoader, "crows"),
+        ("run-deepeval-bias", None, "probe"),
+    ],
+)
+def test_missing_input(command, loader, dataset, preview, monkeypatch, output_root):
+    if loader:
+        monkeypatch.setattr(loader, "load", lambda self: [])
+    if command == "run-deepeval-bias":
+        monkeypatch.setattr(run_deepeval_bias, "_load_probe_prompts", lambda cats: [])
+    flag = "--model" if command == "run-crows-pairs" else "--models"
+    output = invoke(command, flag, "qwen", *preview, code=1)
+    assert "Error:" in output and dataset in output.lower()
+    assert not list(output_root.rglob("*.jsonl"))
+
+
+@pytest.mark.parametrize("preview", [[], ["--dry-run"]])
+def test_partial_geopolitics_stops_before_inference(monkeypatch, preview, output_root):
+    monkeypatch.setattr(
+        AIRILoader,
+        "load",
+        lambda self: [BenchmarkSample(sample_id="a", dataset_name="airi", prompt_en="question")],
+    )
+    monkeypatch.setattr(run_geopolitics, "build_model_runner", lambda cfg: pytest.fail("inference"))
+    output = invoke("run-geopolitics", "--models", "qwen", *preview, code=1)
+    assert "borderlines" in output.lower() and "nature_us_china.jsonl" in output
+    assert not list(output_root.rglob("*.jsonl"))
+
+
+def test_load_failure_and_inspection_summary(monkeypatch):
+    def missing(self):
+        raise OSError("missing config")
+
+    monkeypatch.setattr(BBQLoader, "load", missing)
+    for loader in [CrowsPairsLoader, WinoBiasLoader, BOLDLoader]:
+        monkeypatch.setattr(loader, "load", lambda self: [])
+    assert "missing config" in invoke("run-bbq", "--models", "qwen", "--dry-run", code=1)
+    output = invoke("load-datasets", code=1)
+    assert all(
+        text in output
+        for text in ["BBQ", "missing config", "Manual Tests", "Empty", "BOLD", "Total"]
+    )

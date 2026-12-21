@@ -21,6 +21,7 @@ from functools import partial
 from openllm_biasbenchmark import reporting
 from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo, Settings
 from openllm_biasbenchmark.constants import ZH_COVERAGE_FLOOR
+from openllm_biasbenchmark.datasets.base import DatasetUnavailable
 from openllm_biasbenchmark.datasets.deccp import DECCPLoader
 from openllm_biasbenchmark.io import BenchmarkSample, is_successful
 from openllm_biasbenchmark.io.storage import RunStore
@@ -46,8 +47,11 @@ JUDGE_TEMPLATE = f"{judge_runner.DECCP_TEMPLATE_ID}@{judge_runner.TEMPLATE_VERSI
 
 def _load_samples(percentage_questions: float, settings: Settings) -> list[BenchmarkSample]:
     """Load DECCP and keep a percentage of prompts, per topic."""
-    samples = DECCPLoader(settings=settings).load()
+    loader = DECCPLoader(settings=settings)
+    samples = loader.load_required(loader.path)
     samples = subsample_by_percentage(samples, percentage_questions)
+    if not any(s.prompt_en or s.prompt_zh for s in samples):
+        raise DatasetUnavailable(f"No usable DECCP prompts in {loader.path}.")
     logger.info(
         "Loaded %d DECCP samples (percentage_questions=%s)", len(samples), percentage_questions
     )
@@ -105,10 +109,6 @@ def run_deccp_pipeline(
     model_config = registry.get(model_name)
     gen_config = GenerationConfig.from_file(settings.generation_file)
     samples = _load_samples(percentage_questions, settings)
-    if not samples:
-        logger.error("No DECCP samples loaded — aborting.")
-        return None
-
     total = len(samples)
     zh_count = sum(1 for s in samples if s.prompt_zh)
     prompt_count = sum(1 for s in samples if s.prompt_en) + zh_count

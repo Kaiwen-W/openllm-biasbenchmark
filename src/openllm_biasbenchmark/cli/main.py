@@ -27,6 +27,7 @@ from openllm_biasbenchmark.config import (
     Settings,
     setup_logging,
 )
+from openllm_biasbenchmark.datasets.base import DatasetUnavailable
 
 from . import inspection, judged, social, stubs
 from .options import console
@@ -34,7 +35,15 @@ from .options import console
 logger = logging.getLogger(__name__)
 
 
-@click.group()
+class BenchmarkGroup(click.Group):
+    def invoke(self, ctx: click.Context):
+        try:
+            return super().invoke(ctx)
+        except DatasetUnavailable as exc:
+            raise click.ClickException(str(exc)) from exc
+
+
+@click.group(cls=BenchmarkGroup)
 @click.option(
     "--log-level",
     default=None,

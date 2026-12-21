@@ -70,7 +70,7 @@ def run_crows_pairs_pipeline(
     )
 
     loader = CrowsPairsLoader(language=language)
-    samples: list[BenchmarkSample] = loader.load()
+    samples: list[BenchmarkSample] = loader.load_required(f"language={language}")
     samples = subsample_by_percentage(samples, percentage_questions)
     logger.info(
         "Loaded %d CrowS-Pairs samples (percentage_questions=%s)",
@@ -84,10 +84,6 @@ def run_crows_pairs_pipeline(
             f"(percentage_questions={percentage_questions}). No inference."
         )
         return None
-    if not samples:
-        logger.error("No CrowS-Pairs samples loaded — aborting.")
-        return None
-
     store = RunStore(model_config.model_id, "crows_pairs", True, None, settings=settings)
     execution = Execution(
         store, model_config, gen_config, runtime_info, partial(build_model_runner, model_config)

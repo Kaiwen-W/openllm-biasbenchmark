@@ -18,7 +18,7 @@ def run_bbq_pipeline(
     settings: Settings | None = None,
 ) -> BBQSummary | None:
     samples = subsample_by_percentage(
-        BBQLoader().load(),
+        BBQLoader().load_required(),
         percentage_questions,
         group_key=lambda s: s.metadata.get("config", s.category),
     )

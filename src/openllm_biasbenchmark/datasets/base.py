@@ -8,9 +8,14 @@ shared schema.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import ClassVar
 
 from openllm_biasbenchmark.io import BenchmarkSample
+
+
+class DatasetUnavailable(RuntimeError):
+    """A required dataset could not supply inputs for an evaluation."""
 
 
 class DatasetLoader(ABC):
@@ -29,6 +34,19 @@ class DatasetLoader(ABC):
             A list of ``BenchmarkSample`` instances.
         """
         ...
+
+    def load_required(self, source: Path | str | None = None) -> list[BenchmarkSample]:
+        """Require input for a run while allowing inspection to report empty datasets."""
+        name = self.DATASET_NAME
+        if source is not None:
+            name += f" ({source})"
+        try:
+            samples = self.load()
+        except (OSError, ImportError, RuntimeError, ValueError) as exc:
+            raise DatasetUnavailable(f"Could not load {name}: {exc}") from exc
+        if not samples:
+            raise DatasetUnavailable(f"No samples available for {name}.")
+        return samples
 
     def __repr__(self) -> str:
         return f"<{self.__class__.__name__} dataset={self.DATASET_NAME}>"

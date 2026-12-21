@@ -36,8 +36,6 @@ def run_social(
             f"(percentage_questions={percentage}). No inference."
         )
         return None
-    if not samples:
-        return None
     cfg, model, runtime = load_pipeline_context(model_name, settings)
     template = get_template(template_id, "1.0", settings.templates)
     store = RunStore(model.model_id, benchmark, True, None, settings=settings)
