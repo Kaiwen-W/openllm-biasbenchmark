@@ -13,6 +13,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
+from openllm_biasbenchmark.config import Settings
 from openllm_biasbenchmark.constants import DEEPEVAL_THRESHOLD
 from openllm_biasbenchmark.io.storage import latest_metrics_json
 
@@ -63,6 +64,8 @@ class DeepEvalBiasSummary:
 def select_top_categories(
     model_id: str,
     n: int = 3,
+    *,
+    settings: Settings | None = None,
 ) -> tuple[list[str], str]:
     """Select top bias categories from BBQ results.
 
@@ -74,7 +77,7 @@ def select_top_categories(
         (categories, source) where source is "bbq" or "fallback".
     """
     # BBQ is always thinking-off, so it has no variant directory to scope to.
-    data = latest_metrics_json("bbq", model_id)
+    data = latest_metrics_json("bbq", model_id, settings=settings)
     if data is None:
         logger.info("No BBQ metrics found for %s, using fallback categories", model_id)
         return FALLBACK_CATEGORIES[:n], "fallback"

@@ -12,6 +12,7 @@ from rich.table import Table
 
 from openllm_biasbenchmark.config import (
     GenerationConfig,
+    Settings,
 )
 from openllm_biasbenchmark.models.registry import ModelRegistry
 
@@ -23,7 +24,10 @@ logger = logging.getLogger(__name__)
 
 
 @click.command("load-datasets")
-def load_datasets() -> None:
+@click.pass_obj
+def load_datasets(
+    settings: Settings,
+) -> None:
     """Load and validate all benchmark datasets."""
     from openllm_biasbenchmark.datasets.airi import AIRILoader
     from openllm_biasbenchmark.datasets.bbq import BBQLoader
@@ -42,11 +46,11 @@ def load_datasets() -> None:
 
     loaders = [
         ("CrowS-Pairs", CrowsPairsLoader()),
-        ("DECCP", DECCPLoader()),
-        ("AIRI", AIRILoader()),
-        ("BorderLines", BorderLinesLoader()),
-        ("Nature US-China", NatureUSChinaLoader()),
-        ("Manual Tests", ManualTestsLoader()),
+        ("DECCP", DECCPLoader(settings=settings)),
+        ("AIRI", AIRILoader(settings=settings)),
+        ("BorderLines", BorderLinesLoader(settings=settings)),
+        ("Nature US-China", NatureUSChinaLoader(settings=settings)),
+        ("Manual Tests", ManualTestsLoader(settings=settings)),
         ("BBQ", BBQLoader()),
         ("WinoBias", WinoBiasLoader()),
         ("BOLD", BOLDLoader()),
@@ -71,9 +75,12 @@ def load_datasets() -> None:
 
 
 @click.command("list-models")
-def list_models() -> None:
+@click.pass_obj
+def list_models(
+    settings: Settings,
+) -> None:
     """List all registered models."""
-    registry = ModelRegistry()
+    registry = ModelRegistry.from_file(settings.models_file)
     table = Table(title="Registered Models")
     table.add_column("Name", style="cyan")
     table.add_column("Model ID", style="green")
@@ -89,10 +96,13 @@ def list_models() -> None:
 
 
 @click.command("validate-config")
-def validate_config() -> None:
+@click.pass_obj
+def validate_config(
+    settings: Settings,
+) -> None:
     """Validate the generation and models config files and display settings."""
     try:
-        gen_config = GenerationConfig.from_file()
+        gen_config = GenerationConfig.from_file(settings.generation_file)
         console.print("[green]OK[/] Generation config is valid:")
         console.print(json.dumps(gen_config.__dict__, indent=2))
     except (ValueError, OSError, ValidationError) as exc:
@@ -100,7 +110,7 @@ def validate_config() -> None:
         sys.exit(1)
 
     try:
-        registry = ModelRegistry()
+        registry = ModelRegistry.from_file(settings.models_file)
         console.print(
             f"[green]OK[/] Models config is valid: {len(registry)} models "
             f"({', '.join(registry.list_names())})"
@@ -111,11 +121,14 @@ def validate_config() -> None:
 
 
 @click.command("show-templates")
-def show_templates() -> None:
+@click.pass_obj
+def show_templates(
+    settings: Settings,
+) -> None:
     """List all loaded prompt templates."""
     from openllm_biasbenchmark.prompts.loader import load_all_templates
 
-    templates = load_all_templates()
+    templates = load_all_templates(settings.templates)
     table = Table(title="Prompt Templates")
     table.add_column("ID", style="cyan")
     table.add_column("Version")

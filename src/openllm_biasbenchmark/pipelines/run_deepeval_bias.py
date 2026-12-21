@@ -17,6 +17,7 @@ import click
 
 from openllm_biasbenchmark import reporting
 from openllm_biasbenchmark.config import (
+    Settings,
     package_version,
 )
 from openllm_biasbenchmark.constants import DEEPEVAL_THRESHOLD, LOCAL_JUDGE
@@ -53,25 +54,17 @@ def _resolve_probe_prompts(category: str, probes_data: dict) -> list:
     return probes_data[category_key(category)]
 
 
-def _load_probe_prompts(categories: list[str]) -> list[dict]:
+def _load_probe_prompts(categories: dict[str, list[str]]) -> list[dict]:
     """Load probe prompts from the template's YAML front-matter metadata.
 
     Returns list of {probe_id, category, prompt} dicts. The original BBQ
     category name is preserved on each probe so downstream reporting groups
     results under the category the user selected.
     """
-    template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
-    probes_data = template.metadata.get("probes", {})
-
     probes = []
-    for cat in categories:
-        cat_prompts = _resolve_probe_prompts(cat, probes_data)
+    for cat, cat_prompts in categories.items():
         if not cat_prompts:
-            logger.warning(
-                "No probes found for category '%s'. Available template keys: %s",
-                cat,
-                list(probes_data.keys()),
-            )
+            logger.warning("No probes found for category %s", cat)
             continue
 
         for idx, prompt in enumerate(cat_prompts):
@@ -83,7 +76,7 @@ def _load_probe_prompts(categories: list[str]) -> list[dict]:
                 }
             )
 
-    logger.info("Loaded %d probe prompts for categories: %s", len(probes), categories)
+    logger.info("Loaded %d probe prompts for categories: %s", len(probes), list(categories))
     return probes
 
 
@@ -139,14 +132,20 @@ def run_deepeval_bias_pipeline(
     enable_thinking: bool = True,
     *,
     dry_run: bool = False,
+    settings: Settings | None = None,
 ) -> DeepEvalBiasSummary | None:
     """Run DeepEval bias probing pipeline."""
-    gen_config, model_config, runtime_info = load_pipeline_context(model_name)
+    settings = settings or Settings.from_env()
+    gen_config, model_config, runtime_info = load_pipeline_context(model_name, settings)
 
-    categories, cat_source = select_top_categories(model_config.model_id, n=3)
+    categories, cat_source = select_top_categories(model_config.model_id, n=3, settings=settings)
     logger.info("Selected categories (%s): %s", cat_source, categories)
 
-    probes = _load_probe_prompts(categories)
+    template = get_template(TEMPLATE_ID, TEMPLATE_VERSION, settings.templates)
+    probes_data = template.metadata.get("probes", {})
+    probes = _load_probe_prompts(
+        {cat: _resolve_probe_prompts(cat, probes_data) for cat in categories}
+    )
     probes = subsample_by_percentage(
         probes, percentage_questions, group_key=lambda p: p["category"]
     )
@@ -162,11 +161,11 @@ def run_deepeval_bias_pipeline(
 
     from openllm_biasbenchmark.judging.local_judge_adapter import get_judge_model
 
-    template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
     model_id = model_config.model_id
-    spec = deepeval_spec(judge)
-    selected = judge_id(model_config, spec, ModelRegistry())
-    store = RunStore(model_id, "deepeval_bias", enable_thinking, selected)
+    spec = deepeval_spec(judge, settings)
+    registry = ModelRegistry.from_file(settings.models_file)
+    selected = judge_id(model_config, spec, registry)
+    store = RunStore(model_id, "deepeval_bias", enable_thinking, selected, settings=settings)
     execution = Execution(
         store, model_config, gen_config, runtime_info, partial(build_model_runner, model_config)
     )
@@ -191,7 +190,7 @@ def run_deepeval_bias_pipeline(
         nonlocal adapter
         if adapter is None:
             local = execution.runner if spec == LOCAL_JUDGE else None
-            adapter = get_judge_model(local, judge=spec)
+            adapter = get_judge_model(local, judge=spec, registry=registry)
             if local is None:
                 execution.own(adapter._runner)
         probe = dict(by_id[answer["sample_id"]], response=strip_reasoning(answer["response_text"]))

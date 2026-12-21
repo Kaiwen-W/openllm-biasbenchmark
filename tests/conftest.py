@@ -9,7 +9,9 @@ from openllm_biasbenchmark.models.base import ModelRunner
 @pytest.fixture(autouse=True)
 def output_root(tmp_path, monkeypatch):
     root = tmp_path / "outputs"
-    monkeypatch.setattr(config, "OUTPUT_DIR", root)
+    monkeypatch.setenv("OUTPUT_DIR", str(root))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(config, "load_dotenv", lambda path, **kwargs: False)
     return root
 
 

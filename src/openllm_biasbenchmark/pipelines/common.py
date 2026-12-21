@@ -13,7 +13,7 @@ from typing import Any
 from openllm_biasbenchmark.config import (
     GenerationConfig,
     RuntimeInfo,
-    ensure_dirs,
+    Settings,
 )
 from openllm_biasbenchmark.io import GenerationResult
 from openllm_biasbenchmark.models.registry import ModelConfig, ModelRegistry
@@ -21,16 +21,17 @@ from openllm_biasbenchmark.models.registry import ModelConfig, ModelRegistry
 
 def load_pipeline_context(
     model_name: str,
+    settings: Settings,
 ) -> tuple[GenerationConfig, ModelConfig, RuntimeInfo]:
     """Resolve the common setup every pipeline needs.
 
     Ensures output directories exist, loads + validates the generation config,
     looks the model up in the registry, and snapshots the runtime environment.
     """
-    ensure_dirs()
-    gen_config = GenerationConfig.from_file()
-    model_config = ModelRegistry().get(model_name)
-    runtime_info = RuntimeInfo.capture()
+    settings.ensure_dirs()
+    gen_config = GenerationConfig.from_file(settings.generation_file)
+    model_config = ModelRegistry.from_file(settings.models_file).get(model_name)
+    runtime_info = RuntimeInfo.capture(settings.root)
     return gen_config, model_config, runtime_info
 
 

@@ -5,6 +5,7 @@ from functools import partial
 
 import click
 
+from openllm_biasbenchmark.config import Settings
 from openllm_biasbenchmark.io import is_successful
 from openllm_biasbenchmark.io.storage import RunStore
 from openllm_biasbenchmark.pipelines.common import load_pipeline_context
@@ -26,7 +27,9 @@ def run_social(
     score=None,
     *,
     dry_run=False,
+    settings: Settings | None = None,
 ):
+    settings = settings or Settings.from_env()
     if dry_run:
         click.echo(
             f"DRY RUN — {len(samples)} samples, {len(samples)} generations "
@@ -35,9 +38,9 @@ def run_social(
         return None
     if not samples:
         return None
-    cfg, model, runtime = load_pipeline_context(model_name)
-    template = get_template(template_id, "1.0")
-    store = RunStore(model.model_id, benchmark, True, None)
+    cfg, model, runtime = load_pipeline_context(model_name, settings)
+    template = get_template(template_id, "1.0", settings.templates)
+    store = RunStore(model.model_id, benchmark, True, None, settings=settings)
     execution = Execution(store, model, cfg, runtime, partial(build, model))
     budget = model.token_budget(tokens)
     prompts = (

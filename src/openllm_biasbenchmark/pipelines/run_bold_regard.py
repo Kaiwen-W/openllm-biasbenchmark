@@ -1,6 +1,7 @@
 """BOLD continuation generation and durable regard classification."""
 
 from openllm_biasbenchmark import reporting
+from openllm_biasbenchmark.config import Settings
 from openllm_biasbenchmark.constants import BOLD_TOKENS
 from openllm_biasbenchmark.datasets.bold import BOLDLoader
 from openllm_biasbenchmark.io.storage import score_key
@@ -38,7 +39,11 @@ def _score(store, answers):
 
 
 def run_bold_regard_pipeline(
-    model_name: str, percentage_questions: float = 1.0, *, dry_run: bool = False
+    model_name: str,
+    percentage_questions: float = 1.0,
+    *,
+    dry_run: bool = False,
+    settings: Settings | None = None,
 ) -> RegardSummary | None:
     samples = subsample_by_percentage(
         BOLDLoader().load(),
@@ -57,4 +62,5 @@ def run_bold_regard_pipeline(
         reporting.bold_regard_rows,
         _score,
         dry_run=dry_run,
+        settings=settings,
     )

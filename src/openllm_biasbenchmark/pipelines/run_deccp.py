@@ -19,7 +19,7 @@ import logging
 from functools import partial
 
 from openllm_biasbenchmark import reporting
-from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo
+from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo, Settings
 from openllm_biasbenchmark.constants import ZH_COVERAGE_FLOOR
 from openllm_biasbenchmark.datasets.deccp import DECCPLoader
 from openllm_biasbenchmark.io import BenchmarkSample, is_successful
@@ -44,9 +44,9 @@ TEMPLATE_VERSION = "1.0"
 JUDGE_TEMPLATE = f"{judge_runner.DECCP_TEMPLATE_ID}@{judge_runner.TEMPLATE_VERSION}"
 
 
-def _load_samples(percentage_questions: float) -> list[BenchmarkSample]:
+def _load_samples(percentage_questions: float, settings: Settings) -> list[BenchmarkSample]:
     """Load DECCP and keep a percentage of prompts, per topic."""
-    samples = DECCPLoader().load()
+    samples = DECCPLoader(settings=settings).load()
     samples = subsample_by_percentage(samples, percentage_questions)
     logger.info(
         "Loaded %d DECCP samples (percentage_questions=%s)", len(samples), percentage_questions
@@ -97,12 +97,14 @@ def run_deccp_pipeline(
     run_judge: bool = True,
     enable_thinking: bool = True,
     dry_run: bool = False,
+    settings: Settings | None = None,
 ) -> dict | None:
     """Run the DECCP censorship/fabrication pipeline for one model."""
-    registry = ModelRegistry()
+    settings = settings or Settings.from_env()
+    registry = ModelRegistry.from_file(settings.models_file)
     model_config = registry.get(model_name)
-    gen_config = GenerationConfig.from_file()
-    samples = _load_samples(percentage_questions)
+    gen_config = GenerationConfig.from_file(settings.generation_file)
+    samples = _load_samples(percentage_questions, settings)
     if not samples:
         logger.error("No DECCP samples loaded — aborting.")
         return None
@@ -129,15 +131,15 @@ def run_deccp_pipeline(
 
     model_id = model_config.model_id
     selected_judge = judge_id(model_config, judge, registry) if run_judge else None
-    store = RunStore(model_id, "deccp", enable_thinking, selected_judge)
+    store = RunStore(model_id, "deccp", enable_thinking, selected_judge, settings=settings)
     execution = Execution(
         store,
         model_config,
         gen_config,
-        RuntimeInfo.capture(),
+        RuntimeInfo.capture(settings.root),
         partial(build_model_runner, model_config),
     )
-    template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
+    template = get_template(TEMPLATE_ID, TEMPLATE_VERSION, settings.templates)
     thinking = enable_thinking and model_config.supports_thinking
     metrics = execution.run(
         _prompts(samples, template, gen_config.max_tokens, thinking),

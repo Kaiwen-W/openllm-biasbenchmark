@@ -14,7 +14,7 @@ from typing import Any
 
 import yaml
 
-from openllm_biasbenchmark.config import PROMPT_TEMPLATES_DIR
+from openllm_biasbenchmark.config import project_root
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ def load_all_templates(
 
     Returns a dict keyed by ``full_id`` (``template_id@version``).
     """
-    base = base_dir or PROMPT_TEMPLATES_DIR
+    base = base_dir or project_root() / "prompt_templates"
     if not base.exists():
         logger.warning("Prompt templates directory does not exist: %s", base)
         return {}

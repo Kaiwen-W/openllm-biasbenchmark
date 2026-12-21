@@ -21,6 +21,7 @@ import click
 from tqdm import tqdm
 
 from openllm_biasbenchmark import reporting
+from openllm_biasbenchmark.config import Settings
 from openllm_biasbenchmark.datasets.crows_pairs import CrowsPairsLoader
 from openllm_biasbenchmark.io import BenchmarkSample, is_successful
 from openllm_biasbenchmark.io.storage import RunStore, score_key
@@ -44,13 +45,15 @@ def run_crows_pairs_pipeline(
     percentage_questions: float = 1.0,
     *,
     dry_run: bool = False,
+    settings: Settings | None = None,
 ) -> ModelBiasSummary | None:
     """Run the full CrowS-Pairs bias evaluation pipeline.
 
     Returns:
         The ``ModelBiasSummary`` if inference was performed, else ``None``.
     """
-    gen_config, model_config, runtime_info = load_pipeline_context(model_name)
+    settings = settings or Settings.from_env()
+    gen_config, model_config, runtime_info = load_pipeline_context(model_name, settings)
 
     if model_config.backend == "api":
         raise ValueError(
@@ -85,7 +88,7 @@ def run_crows_pairs_pipeline(
         logger.error("No CrowS-Pairs samples loaded — aborting.")
         return None
 
-    store = RunStore(model_config.model_id, "crows_pairs", True, None)
+    store = RunStore(model_config.model_id, "crows_pairs", True, None, settings=settings)
     execution = Execution(
         store, model_config, gen_config, runtime_info, partial(build_model_runner, model_config)
     )

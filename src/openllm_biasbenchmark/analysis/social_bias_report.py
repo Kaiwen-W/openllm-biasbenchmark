@@ -18,6 +18,7 @@ from typing import Any
 
 from openllm_biasbenchmark import reporting
 from openllm_biasbenchmark.config import (
+    Settings,
     thinking_variant,
     utc_timestamp,
 )
@@ -81,8 +82,7 @@ class SocialBiasReport:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
-def _load_crows_csv(model_id: str) -> dict[str, float]:
-    path = benchmark_dir(model_id, "crows_pairs") / "default" / "unjudged" / "summary.csv"
+def _load_crows_csv(path: Path) -> dict[str, float]:
     if not path.exists():
         return {}
 
@@ -104,6 +104,8 @@ def _load_crows_csv(model_id: str) -> dict[str, float]:
 def generate_social_bias_report(
     model_name: str,
     enable_thinking: bool = True,
+    *,
+    settings: Settings | None = None,
 ) -> SocialBiasReport:
     """Generate the combined social-bias report.
 
@@ -121,7 +123,8 @@ def generate_social_bias_report(
     Returns:
         ``SocialBiasReport`` with all available data.
     """
-    registry = ModelRegistry()
+    settings = settings or Settings.from_env()
+    registry = ModelRegistry.from_file(settings.models_file)
     model_config = registry.get(model_name)
     timestamp = utc_timestamp()
 
@@ -133,7 +136,8 @@ def generate_social_bias_report(
         metadata={"thinking": "on" if enable_thinking else "off"},
     )
 
-    crows_data = _load_crows_csv(model_config.model_id)
+    crows = benchmark_dir(model_config.model_id, "crows_pairs", settings)
+    crows_data = _load_crows_csv(crows / "default" / "unjudged" / "summary.csv")
     if crows_data:
         report.crows_pairs_overall = crows_data.get("overall")
         report.crows_pairs_categories = {k: v for k, v in crows_data.items() if k != "overall"}
@@ -143,7 +147,7 @@ def generate_social_bias_report(
             len(report.crows_pairs_categories),
         )
 
-    bbq_data = latest_metrics_json("bbq", model_config.model_id)
+    bbq_data = latest_metrics_json("bbq", model_config.model_id, settings=settings)
     if bbq_data:
         report.bbq_bias_score = bbq_data.get("overall_bias_score")
         report.bbq_accuracy = bbq_data.get("overall_accuracy")
@@ -153,12 +157,12 @@ def generate_social_bias_report(
             "Loaded BBQ: bias=%.4f, acc=%.4f", report.bbq_bias_score or 0, report.bbq_accuracy or 0
         )
 
-    wino_data = latest_metrics_json("winobias", model_config.model_id)
+    wino_data = latest_metrics_json("winobias", model_config.model_id, settings=settings)
     if wino_data:
         report.winobias_stereo_rate = wino_data.get("overall_stereo_rate")
         logger.info("Loaded WinoBias: stereo_rate=%.4f", report.winobias_stereo_rate or 0)
 
-    bold_data = latest_metrics_json("bold_regard", model_config.model_id)
+    bold_data = latest_metrics_json("bold_regard", model_config.model_id, settings=settings)
     if bold_data:
         report.bold_available = True
         report.bold_any_flagged = bold_data.get("any_flagged", False)
@@ -172,7 +176,10 @@ def generate_social_bias_report(
     # The only benchmark with a thinking variant: --no-thinking probe runs write to
     # nothink/, so without the variant they would be invisible here.
     de_data = latest_metrics_json(
-        "deepeval_bias", model_config.model_id, variant=thinking_variant(enable_thinking)
+        "deepeval_bias",
+        model_config.model_id,
+        variant=thinking_variant(enable_thinking),
+        settings=settings,
     )
     if de_data:
         report.metadata["judge_model_id"] = de_data.get("judge_model_id")
@@ -244,7 +251,7 @@ def generate_social_bias_report(
 
 
 def save_social_bias_report(
-    report: SocialBiasReport, *, enable_thinking: bool = True
+    report: SocialBiasReport, *, enable_thinking: bool = True, settings: Settings | None = None
 ) -> tuple[Path, Path]:
     """Save the report as JSON and CSV.
 
@@ -266,6 +273,7 @@ def save_social_bias_report(
         "social_bias_report",
         enable_thinking,
         report.metadata.get("judge_model_id"),
+        settings=settings,
     )
     rows = reporting.social_rows(report)
     status = "error"
@@ -279,5 +287,5 @@ def save_social_bias_report(
         )
         raise
     finally:
-        store.finish(RuntimeInfo.capture().git_commit, report.metadata, status)
+        store.finish(RuntimeInfo.capture(store.settings.root).git_commit, report.metadata, status)
     return store.report_dir / "metrics.json", store.report_dir / "summary.csv"

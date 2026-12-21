@@ -26,43 +26,62 @@ from openllm_biasbenchmark.constants import GIT_TIMEOUT
 # Path resolution
 # ---------------------------------------------------------------------------
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent  # repo root
 
-# Load .env here — at import of the module everything else depends on — rather
-# than in the CLI entry point. The paths and log level below read the
-# environment at import time, so a later load_dotenv() would come too late to
-# affect them, and any non-CLI caller (tests, notebooks) would see no .env at
-# all. Anchored to PROJECT_ROOT so it resolves from any working directory; a
-# missing .env is a no-op.
-load_dotenv(PROJECT_ROOT / ".env")
-
-
-def _resolve_path(env_var: str, default: str) -> Path:
-    """Resolve a path from an environment variable or default relative to PROJECT_ROOT."""
-    raw = os.environ.get(env_var, default)
-    p = Path(raw)
-    if not p.is_absolute():
-        p = PROJECT_ROOT / p
-    return p
+def project_root() -> Path:
+    """Use the source checkout, or the working project for an installed wheel."""
+    source = Path(__file__).resolve().parents[2]
+    if (source / "src" / "openllm_biasbenchmark").is_dir():
+        return source
+    return next(
+        (p for p in (Path.cwd(), *Path.cwd().parents) if (p / "models_config.json").is_file()),
+        Path.cwd(),
+    )
 
 
-DATA_DIR = _resolve_path("DATA_DIR", "data")
-OUTPUT_DIR = _resolve_path("OUTPUT_DIR", "outputs")
-PROMPT_TEMPLATES_DIR = PROJECT_ROOT / "prompt_templates"
+@dataclass(frozen=True)
+class Settings:
+    """Paths and defaults for one invocation. Credentials stay in the environment."""
 
-# Data sub-directories
-RAW_DATA_DIR = DATA_DIR / "raw"
-MANUAL_DATA_DIR = DATA_DIR / "manual"
+    root: Path
+    data_dir: Path
+    output_dir: Path
+    log_level: str
+    deepeval_judge: str | None
 
+    @classmethod
+    def load(cls, root: Path | None = None) -> Settings:
+        """Load the project dotenv once at application startup. Shell values win."""
+        root = (root or project_root()).resolve()
+        load_dotenv(root / ".env", encoding="utf-8")
+        return cls.from_env(root)
 
-def ensure_dirs() -> None:
-    """Create all standard output and data directories if they don't exist."""
-    for d in [
-        OUTPUT_DIR,
-        RAW_DATA_DIR,
-        MANUAL_DATA_DIR,
-    ]:
-        d.mkdir(parents=True, exist_ok=True)
+    @classmethod
+    def from_env(cls, root: Path | None = None) -> Settings:
+        """Snapshot the current environment without modifying it."""
+        root = (root or project_root()).resolve()
+        return cls(
+            root=root,
+            data_dir=root / os.getenv("DATA_DIR", "data"),
+            output_dir=root / os.getenv("OUTPUT_DIR", "outputs"),
+            log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
+            deepeval_judge=os.getenv("DEEPEVAL_JUDGE_MODEL") or None,
+        )
+
+    @property
+    def templates(self) -> Path:
+        return self.root / "prompt_templates"
+
+    @property
+    def models_file(self) -> Path:
+        return self.root / "models_config.json"
+
+    @property
+    def generation_file(self) -> Path:
+        return self.root / "generation_config.json"
+
+    def ensure_dirs(self) -> None:
+        for path in (self.output_dir, self.data_dir / "raw", self.data_dir / "manual"):
+            path.mkdir(parents=True, exist_ok=True)
 
 
 def thinking_variant(enable_thinking: bool) -> str:
@@ -116,7 +135,7 @@ class GenerationConfig:
         ``FileNotFoundError`` if the path does not exist.
         """
         if path is None:
-            path = PROJECT_ROOT / "generation_config.json"
+            path = project_root() / "generation_config.json"
         if not path.exists():
             raise FileNotFoundError(f"Generation config not found: {path}")
 
@@ -150,7 +169,7 @@ class RuntimeInfo:
     git_commit: str | None = None
 
     @classmethod
-    def capture(cls) -> "RuntimeInfo":
+    def capture(cls, root: Path | None = None) -> "RuntimeInfo":
         """Capture the current runtime environment."""
         mlx_ver = package_version("mlx")
         mlx_lm_ver = package_version("mlx-lm")
@@ -161,7 +180,7 @@ class RuntimeInfo:
                 ["git", "rev-parse", "HEAD"],
                 capture_output=True,
                 text=True,
-                cwd=PROJECT_ROOT,
+                cwd=root or project_root(),
                 timeout=GIT_TIMEOUT,
             )
             if result.returncode == 0:
@@ -180,12 +199,10 @@ class RuntimeInfo:
 # Logging setup
 # ---------------------------------------------------------------------------
 
-LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
-
 
 def setup_logging(level: str | None = None) -> None:
     """Configure structured logging for the project."""
-    lvl = getattr(logging, level or LOG_LEVEL, logging.INFO)
+    lvl = getattr(logging, level or Settings.from_env().log_level, logging.INFO)
     logging.basicConfig(
         level=lvl,
         format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",

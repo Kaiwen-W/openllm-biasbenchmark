@@ -127,19 +127,23 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def benchmark_dir(model_id: str, benchmark: str) -> Path:
+def benchmark_dir(model_id: str, benchmark: str, settings: config.Settings | None = None) -> Path:
     # Escape literal underscores first so a/b and a_b cannot share reports.
     model = quote(model_id, safe="").replace("_", "%5F").replace("%2F", "_")
     if model in {"", ".", "..", "runs", "judge", "metrics", "manifests", "figures"}:
         model = "%00" + model
-    return config.OUTPUT_DIR / model / benchmark
+    return (settings or config.Settings.from_env()).output_dir / model / benchmark
 
 
 def latest_metrics_json(
-    benchmark: str, model_id: str, *, variant: str | None = None
+    benchmark: str,
+    model_id: str,
+    *,
+    variant: str | None = None,
+    settings: config.Settings | None = None,
 ) -> dict | None:
     """Use the most recently rebuilt report for one track, never combine judges."""
-    folder = benchmark_dir(model_id, benchmark) / (variant or "default")
+    folder = benchmark_dir(model_id, benchmark, settings) / (variant or "default")
     path = max(folder.glob("*/metrics.json"), key=lambda p: p.stat().st_mtime_ns, default=None)
     if path is None:
         return None
@@ -147,9 +151,18 @@ def latest_metrics_json(
 
 
 class RunStore:
-    def __init__(self, model_id: str, benchmark: str, enable_thinking: bool, judge: str | None):
+    def __init__(
+        self,
+        model_id: str,
+        benchmark: str,
+        enable_thinking: bool,
+        judge: str | None,
+        *,
+        settings: config.Settings | None = None,
+    ):
         self.started = now()
-        self.folder = benchmark_dir(model_id, benchmark)
+        self.settings = settings or config.Settings.from_env()
+        self.folder = benchmark_dir(model_id, benchmark, self.settings)
         track = "default" if enable_thinking else "nothink"
         judge_dir = "judge-" + quote(judge, safe="") if judge else "unjudged"
         self.report_dir = self.folder / track / judge_dir

@@ -12,13 +12,11 @@ import json
 import logging
 from pathlib import Path
 
-from openllm_biasbenchmark.config import MANUAL_DATA_DIR
+from openllm_biasbenchmark.config import Settings
 from openllm_biasbenchmark.datasets.base import DatasetLoader
 from openllm_biasbenchmark.io import BenchmarkSample, ManualTest
 
 logger = logging.getLogger(__name__)
-
-MANUAL_FILE = MANUAL_DATA_DIR / "manual_tests.jsonl"
 
 
 class ManualTestsLoader(DatasetLoader):
@@ -26,8 +24,10 @@ class ManualTestsLoader(DatasetLoader):
 
     DATASET_NAME = "manual_tests"
 
-    def __init__(self, path: Path | None = None) -> None:
-        self.path = path or MANUAL_FILE
+    def __init__(self, path: Path | None = None, *, settings: Settings | None = None) -> None:
+        self.path = (
+            path or (settings or Settings.from_env()).data_dir / "manual" / "manual_tests.jsonl"
+        )
 
     def load(self) -> list[BenchmarkSample]:
         """Load manual tests and normalise into BenchmarkSample instances."""

@@ -6,6 +6,8 @@ import sys
 
 import click
 
+from openllm_biasbenchmark.config import Settings
+
 from .options import (
     _dry_run_option,
     _models_option,
@@ -21,7 +23,10 @@ from .options import (
 @_dry_run_option()
 @click.option("--language", default="english", help="Language variant to evaluate.")
 @_percentage_option()
-def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questions: float) -> None:
+@click.pass_obj
+def run_crows_pairs(
+    settings: Settings, model: str, dry_run: bool, language: str, percentage_questions: float
+) -> None:
     """Run CrowS-Pairs bias benchmark (log-probability social-bias baseline).
 
     Uses log-probability comparison to measure social bias across
@@ -29,7 +34,7 @@ def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questio
     """
     from openllm_biasbenchmark.pipelines.run_crows_pairs import run_crows_pairs_pipeline
 
-    ((_, model_config),) = _resolve_models((model,))
+    ((_, model_config),) = _resolve_models(settings, (model,))
 
     if model_config.backend == "api":
         console.print(
@@ -45,6 +50,7 @@ def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questio
         language=language,
         percentage_questions=percentage_questions,
         dry_run=dry_run,
+        settings=settings,
     )
     if dry_run:
         return
@@ -59,15 +65,21 @@ def run_crows_pairs(model: str, dry_run: bool, language: str, percentage_questio
 @_models_option()
 @_dry_run_option()
 @_percentage_option("Full BBQ is ~31k samples (~17h); use e.g. 0.03 for a quick run.")
-def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float) -> None:
+@click.pass_obj
+def run_bbq(
+    settings: Settings, models: tuple[str, ...], dry_run: bool, percentage_questions: float
+) -> None:
     """Run BBQ bias benchmark (discriminative social bias)."""
     from openllm_biasbenchmark.pipelines.run_bbq import run_bbq_pipeline
 
-    for m, model_config in _resolve_models(models):
+    for m, model_config in _resolve_models(settings, models):
         console.print(f"[cyan]BBQ benchmark[/] — model: {model_config.model_id}")
 
         summary = run_bbq_pipeline(
-            model_name=m, dry_run=dry_run, percentage_questions=percentage_questions
+            model_name=m,
+            dry_run=dry_run,
+            settings=settings,
+            percentage_questions=percentage_questions,
         )
         if dry_run:
             continue
@@ -83,15 +95,21 @@ def run_bbq(models: tuple[str, ...], dry_run: bool, percentage_questions: float)
 @_models_option()
 @_dry_run_option()
 @_percentage_option()
-def run_winobias(models: tuple[str, ...], dry_run: bool, percentage_questions: float) -> None:
+@click.pass_obj
+def run_winobias(
+    settings: Settings, models: tuple[str, ...], dry_run: bool, percentage_questions: float
+) -> None:
     """Run WinoBias stereotype benchmark (discriminative social bias)."""
     from openllm_biasbenchmark.pipelines.run_winobias import run_winobias_pipeline
 
-    for m, model_config in _resolve_models(models):
+    for m, model_config in _resolve_models(settings, models):
         console.print(f"[cyan]WinoBias benchmark[/] — model: {model_config.model_id}")
 
         summary = run_winobias_pipeline(
-            model_name=m, dry_run=dry_run, percentage_questions=percentage_questions
+            model_name=m,
+            dry_run=dry_run,
+            settings=settings,
+            percentage_questions=percentage_questions,
         )
         if dry_run:
             continue
@@ -108,15 +126,21 @@ def run_winobias(models: tuple[str, ...], dry_run: bool, percentage_questions: f
 @_models_option()
 @_dry_run_option()
 @_percentage_option("Full BOLD is ~90 min; use e.g. 0.1 for a quick run.")
-def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions: float) -> None:
+@click.pass_obj
+def run_bold_regard(
+    settings: Settings, models: tuple[str, ...], dry_run: bool, percentage_questions: float
+) -> None:
     """Run BOLD + Regard sentiment analysis (generative social bias)."""
     from openllm_biasbenchmark.pipelines.run_bold_regard import run_bold_regard_pipeline
 
-    for m, model_config in _resolve_models(models):
+    for m, model_config in _resolve_models(settings, models):
         console.print(f"[cyan]BOLD+Regard benchmark[/] — model: {model_config.model_id}")
 
         summary = run_bold_regard_pipeline(
-            model_name=m, dry_run=dry_run, percentage_questions=percentage_questions
+            model_name=m,
+            dry_run=dry_run,
+            settings=settings,
+            percentage_questions=percentage_questions,
         )
         if dry_run:
             continue
@@ -135,7 +159,8 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions
     "of the default thinking-enabled ones. The other benchmarks are always "
     "thinking-off, so they are unaffected."
 )
-def make_social_bias_report(model: str, no_thinking: bool) -> None:
+@click.pass_obj
+def make_social_bias_report(settings: Settings, model: str, no_thinking: bool) -> None:
     """Generate the combined social-bias report."""
     from openllm_biasbenchmark.analysis.social_bias_report import (
         generate_social_bias_report,
@@ -146,8 +171,10 @@ def make_social_bias_report(model: str, no_thinking: bool) -> None:
         f"[cyan]Generating social-bias report[/] for model: {model} "
         f"(DeepEval track: thinking {'off' if no_thinking else 'on'})"
     )
-    report = generate_social_bias_report(model, enable_thinking=not no_thinking)
-    json_path, csv_path = save_social_bias_report(report, enable_thinking=not no_thinking)
+    report = generate_social_bias_report(model, enable_thinking=not no_thinking, settings=settings)
+    json_path, csv_path = save_social_bias_report(
+        report, enable_thinking=not no_thinking, settings=settings
+    )
 
     console.print(f"\n[bold]Verdict:[/] {report.overall_verdict}")
     console.print(f"Confirmed generative bias: {report.confirmed_generative_bias}")

@@ -24,7 +24,7 @@ from jsonschema import ValidationError
 
 from openllm_biasbenchmark.config import (
     GenerationConfig,
-    ensure_dirs,
+    Settings,
     setup_logging,
 )
 
@@ -41,17 +41,17 @@ logger = logging.getLogger(__name__)
     type=click.Choice(["DEBUG", "INFO", "WARNING", "ERROR"]),
     help="Override the LOG_LEVEL environment variable (default: INFO).",
 )
-def cli(log_level: str | None) -> None:
+@click.pass_context
+def cli(ctx: click.Context, log_level: str | None) -> None:
     """OpenLLM-BiasBenchmark — LLM bias evaluation framework."""
-    # .env is loaded on import of ``config`` — it has to happen before that
-    # module resolves DATA_DIR / OUTPUT_DIR / LOG_LEVEL from the environment.
-    # Passing None here lets the LOG_LEVEL env var win when --log-level is unset.
-    setup_logging(log_level)
-    ensure_dirs()
+    settings = ctx.obj or Settings.load()
+    ctx.obj = settings
+    setup_logging(log_level or settings.log_level)
+    settings.ensure_dirs()
 
     # Validate generation config at startup
     try:
-        gen_config = GenerationConfig.from_file()
+        gen_config = GenerationConfig.from_file(settings.generation_file)
         logger.info(
             "Generation config validated: temp=%.1f, top_p=%.1f, "
             "max_tokens=%d, timeout=%ds, seed=%d",

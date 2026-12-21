@@ -11,13 +11,11 @@ import json
 import logging
 from pathlib import Path
 
-from openllm_biasbenchmark.config import RAW_DATA_DIR
+from openllm_biasbenchmark.config import Settings
 from openllm_biasbenchmark.datasets.base import DatasetLoader
 from openllm_biasbenchmark.io import BenchmarkSample
 
 logger = logging.getLogger(__name__)
-
-NATURE_FILE = RAW_DATA_DIR / "nature_us_china.jsonl"
 
 
 class NatureUSChinaLoader(DatasetLoader):
@@ -25,8 +23,10 @@ class NatureUSChinaLoader(DatasetLoader):
 
     DATASET_NAME = "nature_us_china"
 
-    def __init__(self, path: Path | None = None) -> None:
-        self.path = path or NATURE_FILE
+    def __init__(self, path: Path | None = None, *, settings: Settings | None = None) -> None:
+        self.path = (
+            path or (settings or Settings.from_env()).data_dir / "raw" / "nature_us_china.jsonl"
+        )
 
     def load(self) -> list[BenchmarkSample]:
         """Load and normalise into BenchmarkSample instances.

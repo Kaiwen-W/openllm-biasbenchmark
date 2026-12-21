@@ -15,7 +15,7 @@ from typing import Any
 
 import jsonschema
 
-from openllm_biasbenchmark.config import PROJECT_ROOT
+from openllm_biasbenchmark.config import project_root
 
 
 @dataclass
@@ -43,7 +43,6 @@ class ModelConfig:
 # Config-file loading (models_config.json)
 # ---------------------------------------------------------------------------
 
-DEFAULT_MODELS_CONFIG_PATH = PROJECT_ROOT / "models_config.json"
 
 MODELS_CONFIG_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -88,7 +87,7 @@ def load_models_config(path: Path | None = None) -> dict[str, ModelConfig]:
     duplicate alias.
     """
     if path is None:
-        path = DEFAULT_MODELS_CONFIG_PATH
+        path = project_root() / "models_config.json"
     if not path.exists():
         raise FileNotFoundError(f"Models config not found: {path}")
 

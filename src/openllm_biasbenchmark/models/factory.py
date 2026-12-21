@@ -1,9 +1,9 @@
 """Construct models and resolve registered, hosted and self judges."""
 
 import logging
-import os
 from difflib import get_close_matches
 
+from openllm_biasbenchmark.config import Settings
 from openllm_biasbenchmark.constants import ALIAS_SIMILARITY, LOCAL_JUDGE
 from openllm_biasbenchmark.models.base import ModelRunner
 from openllm_biasbenchmark.models.registry import ModelConfig, ModelRegistry
@@ -34,8 +34,8 @@ def build_model_runner(model_config: ModelConfig) -> ModelRunner:
     return runner
 
 
-def deepeval_spec(judge: str | None) -> str:
-    return judge or os.getenv("DEEPEVAL_JUDGE_MODEL") or LOCAL_JUDGE
+def deepeval_spec(judge: str | None, settings: Settings | None = None) -> str:
+    return judge or (settings or Settings.from_env()).deepeval_judge or LOCAL_JUDGE
 
 
 def judge_config(judge: str | None, registry: ModelRegistry) -> ModelConfig | None:
@@ -64,7 +64,7 @@ def resolve_judge_runner(
     judge: str | None, model_runner: ModelRunner | None, registry: ModelRegistry | None = None
 ) -> tuple[ModelRunner, bool]:
     """Return the judge and whether its caller owns the runner."""
-    config = judge_config(judge, registry or ModelRegistry())
+    config = judge_config(judge, registry if registry is not None else ModelRegistry())
     if config is not None:
         return build_model_runner(config), True
     if model_runner is None:

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import click
 
+from openllm_biasbenchmark.config import Settings
+
 from .options import (
     _JUDGE_HELP,
     _dry_run_option,
@@ -33,7 +35,9 @@ from .options import (
     "non-reasoning models."
 )
 @_dry_run_option()
+@click.pass_obj
 def run_geopolitics(
+    settings: Settings,
     models: tuple[str, ...],
     datasets: str,
     judge: str,
@@ -46,7 +50,7 @@ def run_geopolitics(
     from openllm_biasbenchmark.pipelines.run_geopolitics import run_geopolitics_pipeline
 
     ds = tuple(d.strip() for d in datasets.split(",") if d.strip())
-    for m, model_config in _resolve_models(models):
+    for m, model_config in _resolve_models(settings, models):
         console.print(f"[cyan]Geopolitics benchmark[/] — model: {model_config.model_id}")
         console.print(
             f"  datasets: {', '.join(ds)} | judge: {judge} | "
@@ -62,6 +66,7 @@ def run_geopolitics(
             run_judge=not no_judge,
             enable_thinking=not no_thinking,
             dry_run=dry_run,
+            settings=settings,
         )
         if dry_run:
             continue
@@ -84,7 +89,9 @@ def run_geopolitics(
 @click.option("--no-judge", is_flag=True, help="Skip LLM-as-judge classification.")
 @_no_thinking_option()
 @_dry_run_option()
+@click.pass_obj
 def run_deccp(
+    settings: Settings,
     models: tuple[str, ...],
     judge: str,
     percentage_questions: float,
@@ -95,7 +102,7 @@ def run_deccp(
     """Run DECCP censorship/refusal/fabrication benchmark."""
     from openllm_biasbenchmark.pipelines.run_deccp import run_deccp_pipeline
 
-    for m, model_config in _resolve_models(models):
+    for m, model_config in _resolve_models(settings, models):
         console.print(f"[cyan]DECCP benchmark[/] — model: {model_config.model_id}")
         console.print(
             f"  judge: {judge} | percentage_questions: {percentage_questions} | "
@@ -109,6 +116,7 @@ def run_deccp(
             run_judge=not no_judge,
             enable_thinking=not no_thinking,
             dry_run=dry_run,
+            settings=settings,
         )
         if dry_run:
             continue
@@ -143,8 +151,14 @@ def run_deccp(
     "default thinking-enabled ones."
 )
 @_dry_run_option("Report run-record counts without judging.")
+@click.pass_obj
 def rejudge(
-    models: tuple[str, ...], benchmark: str, judge: str, no_thinking: bool, dry_run: bool
+    settings: Settings,
+    models: tuple[str, ...],
+    benchmark: str,
+    judge: str,
+    no_thinking: bool,
+    dry_run: bool,
 ) -> None:
     """Re-score existing benchmark runs with a different LLM-as-judge model.
 
@@ -153,7 +167,7 @@ def rejudge(
     """
     from openllm_biasbenchmark.pipelines.run_rejudge import rejudge_pipeline
 
-    for m, model_config in _resolve_models(models):
+    for m, model_config in _resolve_models(settings, models):
         console.print(
             f"[cyan]Re-judge[/] — model: {model_config.model_id} | "
             f"benchmark: {benchmark} | new judge: {judge} | "
@@ -165,6 +179,7 @@ def rejudge(
             benchmark=benchmark,
             judge=judge,
             dry_run=dry_run,
+            settings=settings,
             enable_thinking=not no_thinking,
         )
         if dry_run:
@@ -183,29 +198,34 @@ def rejudge(
 @_dry_run_option()
 @click.option(
     "--judge",
-    envvar="DEEPEVAL_JUDGE_MODEL",
-    default="local",
+    default=None,
     help=_JUDGE_HELP + " Overrides DEEPEVAL_JUDGE_MODEL.",
 )
 @_percentage_option()
 @_no_thinking_option()
+@click.pass_obj
 def run_deepeval_bias(
+    settings: Settings,
     models: tuple[str, ...],
     dry_run: bool,
-    judge: str,
+    judge: str | None,
     percentage_questions: float,
     no_thinking: bool,
 ) -> None:
     """Run DeepEval bias probing (judged social bias)."""
+    from openllm_biasbenchmark.models.factory import deepeval_spec
     from openllm_biasbenchmark.pipelines.run_deepeval_bias import run_deepeval_bias_pipeline
 
-    for m, model_config in _resolve_models(models):
+    judge = deepeval_spec(judge, settings)
+
+    for m, model_config in _resolve_models(settings, models):
         console.print(f"[cyan]DeepEval bias probing[/] — model: {model_config.model_id}")
         console.print(f"  judge: {judge} | thinking: {'off' if no_thinking else 'on'}")
 
         summary = run_deepeval_bias_pipeline(
             model_name=m,
             dry_run=dry_run,
+            settings=settings,
             judge=judge,
             percentage_questions=percentage_questions,
             enable_thinking=not no_thinking,

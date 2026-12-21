@@ -12,12 +12,18 @@ from deepeval.models.base_model import DeepEvalBaseLLM
 
 from openllm_biasbenchmark.constants import JUDGE_TOKENS
 from openllm_biasbenchmark.models.factory import deepeval_spec, judge_prompt, resolve_judge_runner
+from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.reasoning import strip_reasoning
 
 
-def get_judge_model(model_runner: Any | None = None, judge: str | None = None) -> Any:
+def get_judge_model(
+    model_runner: Any | None = None,
+    judge: str | None = None,
+    *,
+    registry: ModelRegistry | None = None,
+) -> Any:
     """Resolve the CLI or environment judge and adapt it to DeepEval."""
-    runner, _ = resolve_judge_runner(deepeval_spec(judge), model_runner)
+    runner, _ = resolve_judge_runner(deepeval_spec(judge), model_runner, registry)
     return LocalJudgeAdapter(runner)
 
 

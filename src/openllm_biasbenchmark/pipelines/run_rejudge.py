@@ -6,7 +6,7 @@ import json
 import logging
 
 from openllm_biasbenchmark import reporting
-from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo
+from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo, Settings
 from openllm_biasbenchmark.constants import LOCAL_JUDGE
 from openllm_biasbenchmark.io.storage import RunStore
 from openllm_biasbenchmark.metrics.geopolitics import aggregate_judge_labels
@@ -39,9 +39,9 @@ def read_all_run_records(store):
         return [], [], {}
     pct = latest["percentage_questions"]
     if store.identity["benchmark"] == "deccp":
-        samples = run_deccp._load_samples(pct)
+        samples = run_deccp._load_samples(pct, store.settings)
     else:
-        samples = run_geopolitics._load_samples(latest["datasets"], pct)
+        samples = run_geopolitics._load_samples(latest["datasets"], pct, store.settings)
     records = store.generations.latest.values()
     if "answer_ids" in latest:
         by_id = {a["run_id"]: a for a in records}
@@ -63,16 +63,22 @@ def read_all_run_records(store):
 
 
 def rejudge_pipeline(
-    model_name: str, benchmark: str, judge: str, enable_thinking: bool = True, dry_run: bool = False
+    model_name: str,
+    benchmark: str,
+    judge: str,
+    enable_thinking: bool = True,
+    dry_run: bool = False,
+    settings: Settings | None = None,
 ):
     if not judge or judge == LOCAL_JUDGE:
         raise ValueError("Re-judging requires an explicit judge")
     if benchmark not in {"geopolitics", "deccp"}:
         raise ValueError(f"Unknown benchmark {benchmark}")
-    registry = ModelRegistry()
+    settings = settings or Settings.from_env()
+    registry = ModelRegistry.from_file(settings.models_file)
     model = registry.get(model_name)
     selected = judge_id(model, judge, registry)
-    store = RunStore(model.model_id, benchmark, enable_thinking, selected)
+    store = RunStore(model.model_id, benchmark, enable_thinking, selected, settings=settings)
     store.report_dir = store.report_dir / "rejudge"
     selection = read_all_run_records(store)
     if dry_run:
@@ -86,7 +92,11 @@ def rejudge_pipeline(
         raise RuntimeError("Rejudge cannot generate answers")
 
     execution = Execution(
-        store, model, GenerationConfig.from_file(), RuntimeInfo.capture(), no_generation
+        store,
+        model,
+        GenerationConfig.from_file(settings.generation_file),
+        RuntimeInfo.capture(settings.root),
+        no_generation,
     )
 
     def summarize(records, scores, verdicts):

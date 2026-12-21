@@ -5,12 +5,13 @@ from __future__ import annotations
 import click
 from rich.console import Console
 
+from openllm_biasbenchmark.config import Settings
 from openllm_biasbenchmark.models.registry import ModelConfig, ModelRegistry
 
 console = Console()
 
 
-def _resolve_models(names: tuple[str, ...]) -> list[tuple[str, ModelConfig]]:
+def _resolve_models(settings: Settings, names: tuple[str, ...]) -> list[tuple[str, ModelConfig]]:
     """Resolve model aliases up front, reporting unknown names as a clean CLI error.
 
     The registry already composes a helpful message listing the valid aliases;
@@ -19,7 +20,7 @@ def _resolve_models(names: tuple[str, ...]) -> list[tuple[str, ModelConfig]]:
     starts also means a typo in the third ``--models`` value fails immediately
     rather than after the first two models have already run.
     """
-    registry = ModelRegistry()
+    registry = ModelRegistry.from_file(settings.models_file)
     resolved: list[tuple[str, ModelConfig]] = []
     for name in names:
         try:

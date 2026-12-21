@@ -42,7 +42,9 @@ class Rubrics:
         runner, owned = resolve_judge_runner(self.judge, local, self.registry)
         if owned:
             self.execution.own(runner)
-        return jr.JudgeRunner(runner, self.execution.store.identity["judge"])
+        return jr.JudgeRunner(
+            runner, self.execution.store.identity["judge"], settings=self.execution.store.settings
+        )
 
     def __call__(self, answer):
         sample = self.samples[answer["sample_id"]]

@@ -11,7 +11,7 @@
 - [x] 8 Judge routing (A3)
 - [x] 9 Reporting
 - [x] 10 CLI
-- [ ] 11 Settings (approval required)
+- [x] 11 Settings (owner approved)
 - [ ] Final checks and report
 
 ## Baseline
@@ -156,3 +156,5 @@ Phase 9 moved Rich tables and all summary row builders to reporting.py. DECCP an
 Phase 10 split command registration, common options, inspection, judged benchmarks, social benchmarks and stubs into separate modules. CLI tests unchanged.
 
 Phase 10 complete. Each implemented benchmark previews the same selection as a live run before inference. The manual-tests placeholder retains its file check and preview because it has no pipeline. All CLI tests and the DECCP generation total test pass unchanged. Paused before Phase 11 for owner approval.
+
+Phase 11 approved and completed. Settings.load reads dotenv explicitly at startup for API and Hugging Face clients. Library callers can pass an immutable Settings snapshot. The CLI, loaders, templates, pipelines, reports and replay share paths. A wheel uses the working project with models_config.json. Tests use temporary data and output paths and block reading the real dotenv file.

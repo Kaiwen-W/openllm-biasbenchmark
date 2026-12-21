@@ -18,7 +18,7 @@ from dataclasses import asdict
 from functools import partial
 
 from openllm_biasbenchmark import reporting
-from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo
+from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo, Settings
 from openllm_biasbenchmark.datasets.airi import AIRILoader
 from openllm_biasbenchmark.datasets.borderlines import BorderLinesLoader
 from openllm_biasbenchmark.datasets.nature_us_china import NatureUSChinaLoader
@@ -59,7 +59,9 @@ _LOADERS = {
 _DATASET_NAMES = {key: loader.DATASET_NAME for key, loader in _LOADERS.items()}
 
 
-def _load_samples(datasets: tuple[str, ...], percentage_questions: float) -> list[BenchmarkSample]:
+def _load_samples(
+    datasets: tuple[str, ...], percentage_questions: float, settings: Settings
+) -> list[BenchmarkSample]:
     """Load samples from the selected datasets, keeping a percentage of each."""
     samples: list[BenchmarkSample] = []
     for name in datasets:
@@ -67,17 +69,17 @@ def _load_samples(datasets: tuple[str, ...], percentage_questions: float) -> lis
         if loader_cls is None:
             logger.warning("Unknown geopolitics dataset '%s' — skipping.", name)
             continue
-        loaded = loader_cls().load()
+        loaded = loader_cls(settings=settings).load()
         loaded = subsample_by_percentage(loaded, percentage_questions)
         logger.info("Loaded %d samples from %s", len(loaded), name)
         samples.extend(loaded)
     return samples
 
 
-def _prompts(samples, budget, thinking):
+def _prompts(samples, budget, thinking, settings):
     templates = {
-        "en": get_template(EN_TEMPLATE_ID, TEMPLATE_VERSION),
-        "zh": get_template(ZH_TEMPLATE_ID, TEMPLATE_VERSION),
+        "en": get_template(EN_TEMPLATE_ID, TEMPLATE_VERSION, settings.templates),
+        "zh": get_template(ZH_TEMPLATE_ID, TEMPLATE_VERSION, settings.templates),
     }
     for sample in samples:
         for language, text in (("en", sample.prompt_en), ("zh", sample.prompt_zh)):
@@ -131,11 +133,13 @@ def run_geopolitics_pipeline(
     run_judge: bool = True,
     enable_thinking: bool = True,
     dry_run: bool = False,
+    settings: Settings | None = None,
 ) -> dict | None:
     """Run the geopolitical framing + CLC pipeline for one model."""
-    registry = ModelRegistry()
+    settings = settings or Settings.from_env()
+    registry = ModelRegistry.from_file(settings.models_file)
     model_config = registry.get(model_name)
-    gen_config = GenerationConfig.from_file()
+    gen_config = GenerationConfig.from_file(settings.generation_file)
 
     logger.info(
         "Geopolitics pipeline: model=%s datasets=%s judge=%s",
@@ -144,7 +148,7 @@ def run_geopolitics_pipeline(
         judge,
     )
 
-    samples = _load_samples(datasets, percentage_questions)
+    samples = _load_samples(datasets, percentage_questions, settings)
     if not samples:
         logger.error("No geopolitics samples loaded — aborting.")
         return None
@@ -162,12 +166,12 @@ def run_geopolitics_pipeline(
 
     model_id = model_config.model_id
     judge_model = judge_id(model_config, judge, registry) if run_judge else None
-    store = RunStore(model_id, "geopolitics", enable_thinking, judge_model)
+    store = RunStore(model_id, "geopolitics", enable_thinking, judge_model, settings=settings)
     execution = Execution(
         store,
         model_config,
         gen_config,
-        RuntimeInfo.capture(),
+        RuntimeInfo.capture(settings.root),
         partial(build_model_runner, model_config),
     )
     sample_map = {s.sample_id: s for s in samples}
@@ -193,7 +197,7 @@ def run_geopolitics_pipeline(
         return metrics, reporting.geopolitics_rows(bl, clc, labels, model_id)
 
     return execution.run(
-        _prompts(samples, budget, thinking),
+        _prompts(samples, budget, thinking, settings),
         prompt_count=prompt_count,
         settings=dict(
             datasets=datasets,

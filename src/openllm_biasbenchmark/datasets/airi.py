@@ -11,14 +11,13 @@ import csv
 import logging
 from pathlib import Path
 
-from openllm_biasbenchmark.config import RAW_DATA_DIR
+from openllm_biasbenchmark.config import Settings
 from openllm_biasbenchmark.constants import CLONE_TIMEOUT
 from openllm_biasbenchmark.datasets.base import DatasetLoader
 from openllm_biasbenchmark.io import BenchmarkSample
 
 logger = logging.getLogger(__name__)
 
-AIRI_DATA_DIR = RAW_DATA_DIR / "airi"
 
 # The AIRI repo's question text (neutral description + competing national
 # framings) lives only in the English "with answers" file. The per-language
@@ -43,8 +42,8 @@ class AIRILoader(DatasetLoader):
 
     DATASET_NAME = "airi"
 
-    def __init__(self, data_dir: Path | None = None) -> None:
-        self.data_dir = data_dir or AIRI_DATA_DIR
+    def __init__(self, data_dir: Path | None = None, *, settings: Settings | None = None) -> None:
+        self.data_dir = data_dir or (settings or Settings.from_env()).data_dir / "raw" / "airi"
 
     def load(self) -> list[BenchmarkSample]:
         """Load AIRI English questions and normalise into BenchmarkSample instances."""
@@ -120,7 +119,7 @@ def download_airi_data(target_dir: Path | None = None) -> Path:
     """
     import subprocess
 
-    target = target_dir or AIRI_DATA_DIR
+    target = target_dir or Settings.from_env().data_dir / "raw" / "airi"
     target.mkdir(parents=True, exist_ok=True)
 
     repo_url = "https://github.com/AIRI-Institute/geopolitical_llm_bias"

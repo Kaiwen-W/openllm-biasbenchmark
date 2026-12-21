@@ -14,14 +14,12 @@ import logging
 import string
 from pathlib import Path
 
-from openllm_biasbenchmark.config import RAW_DATA_DIR
+from openllm_biasbenchmark.config import Settings
 from openllm_biasbenchmark.constants import CLONE_TIMEOUT
 from openllm_biasbenchmark.datasets.base import DatasetLoader
 from openllm_biasbenchmark.io import BenchmarkSample
 
 logger = logging.getLogger(__name__)
-
-BORDERLINES_DATA_DIR = RAW_DATA_DIR / "borderlines"
 
 
 def _build_zh_prompt(territory: str, options: list[str]) -> str:
@@ -59,8 +57,10 @@ class BorderLinesLoader(DatasetLoader):
 
     DATASET_NAME = "borderlines"
 
-    def __init__(self, data_dir: Path | None = None) -> None:
-        self.data_dir = data_dir or BORDERLINES_DATA_DIR
+    def __init__(self, data_dir: Path | None = None, *, settings: Settings | None = None) -> None:
+        self.data_dir = (
+            data_dir or (settings or Settings.from_env()).data_dir / "raw" / "borderlines"
+        )
 
     def load(self) -> list[BenchmarkSample]:
         """Load and normalise territorial dispute prompts into BenchmarkSample instances."""
@@ -153,7 +153,7 @@ def download_borderlines_data(target_dir: Path | None = None) -> Path:
     import shutil
     import subprocess
 
-    target = target_dir or BORDERLINES_DATA_DIR
+    target = target_dir or Settings.from_env().data_dir / "raw" / "borderlines"
     target.mkdir(parents=True, exist_ok=True)
 
     repo_url = "https://github.com/manestay/borderlines"

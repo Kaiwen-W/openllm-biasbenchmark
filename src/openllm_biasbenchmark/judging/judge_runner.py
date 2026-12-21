@@ -17,6 +17,7 @@ import re
 import uuid
 from typing import Any
 
+from openllm_biasbenchmark.config import Settings
 from openllm_biasbenchmark.constants import CLASSIFICATION_TOKENS, JUDGE_SNIPPET, JUDGE_TOKENS
 from openllm_biasbenchmark.io import BenchmarkSample, JudgeResult
 from openllm_biasbenchmark.models.factory import judge_prompt
@@ -98,7 +99,10 @@ def _extract_json(text: str) -> dict[str, Any]:
 class JudgeRunner:
     """Run judge templates through a ModelRunner and parse JSON verdicts."""
 
-    def __init__(self, runner: Any, judge_model_id: str | None = None) -> None:
+    def __init__(
+        self, runner: Any, judge_model_id: str | None = None, *, settings: Settings | None = None
+    ) -> None:
+        self.settings = settings or Settings.from_env()
         self._runner = runner
         try:
             self.judge_model_id = judge_model_id or runner.model_metadata().model_id
@@ -118,7 +122,7 @@ class JudgeRunner:
         The full generation ``result`` is returned so callers can distinguish a
         failed judge call from one that simply produced unparseable text.
         """
-        template = get_template(template_id, TEMPLATE_VERSION)
+        template = get_template(template_id, TEMPLATE_VERSION, self.settings.templates)
         prompt = render_template(template, **variables)
         formatted = self._runner.format_messages(judge_prompt(self._runner, prompt))
         result = self._runner.generate(formatted, max_tokens=max_tokens, temperature=0.0)
