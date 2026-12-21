@@ -387,13 +387,29 @@ uv run biasbench [GLOBAL] <command> [FLAGS]
 
 Add `--help` to the group or any subcommand for inline help.
 
-### Logging-Stream Flag
-Affects how detailed the logging-stream is.
+### Exit codes and logging
 
+| Code | Meaning |
+|------|---------|
+| `0` | The command completed, including a valid dry run. Check the stage counts for individual failed items. |
+| `1` | A required dataset was unavailable or the command encountered a runtime error. |
+| `2` | Click rejected an argument, such as an unknown model alias, an invalid dataset name or `rejudge --judge local`. |
+
+Both live runs and previews require usable input. Geopolitics checks all
+requested datasets before inference. To run only the available datasets,
+pass an explicit subset such as `--datasets airi,nature`. The `load-datasets`
+diagnostic prints the full table before exiting with code 1 if a loader
+raises an error. A loader returning zero samples appears as `Empty`, which
+is expected for the optional manual tests.
+
+Dry-run counts go to standard output at every log level. DECCP and geopolitics
+count English and Chinese prompts separately in the generation total.
+`rejudge --dry-run` reports saved records and succeeds when the count is zero.
+Ctrl-C exits with a nonzero status. See [Resuming a run](#resuming-a-run).
 
 | Flag | Values | Default | Notes |
 |------|--------|---------|-------|
-| `--log-level` | `DEBUG` / `INFO` / `WARNING` / `ERROR` | `INFO` | Set on the top-level group, e.g. `... main --log-level DEBUG run-bbq ...`. |
+| `--log-level` | `DEBUG` / `INFO` / `WARNING` / `ERROR` | `INFO` | Set on the top-level group, e.g. `uv run biasbench --log-level DEBUG run-bbq --models qwen --dry-run`. |
 
 ### Model names
 

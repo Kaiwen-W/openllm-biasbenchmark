@@ -17,6 +17,8 @@ import logging
 from dataclasses import asdict
 from functools import partial
 
+import click
+
 from openllm_biasbenchmark import reporting
 from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo, Settings
 from openllm_biasbenchmark.datasets.airi import AIRILoader
@@ -166,11 +168,9 @@ def run_geopolitics_pipeline(
     n_zh = sum(1 for s in samples if s.prompt_zh)
     prompt_count = sum(bool(s.prompt_en) for s in samples) + n_zh
     if dry_run:
-        logger.info(
-            "DRY RUN — %d samples (%d with ZH prompts), %d generations, no inference.",
-            len(samples),
-            n_zh,
-            prompt_count,
+        click.echo(
+            f"DRY RUN — {len(samples)} samples ({n_zh} with ZH prompts), "
+            f"{prompt_count} generations, no inference."
         )
         return None
 

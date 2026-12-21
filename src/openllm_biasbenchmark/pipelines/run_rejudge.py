@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-import logging
+
+import click
 
 from openllm_biasbenchmark import reporting
 from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo, Settings
@@ -18,8 +19,6 @@ from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.pipelines import run_deccp, run_geopolitics
 from openllm_biasbenchmark.pipelines.execution import Execution
 from openllm_biasbenchmark.pipelines.rubrics import Rubrics, partition
-
-logger = logging.getLogger(__name__)
 
 
 def read_all_run_records(store):
@@ -82,7 +81,7 @@ def rejudge_pipeline(
     store.report_dir = store.report_dir / "rejudge"
     selection = read_all_run_records(store)
     if dry_run:
-        logger.info("DRY RUN — %d saved records", len(selection[0]))
+        click.echo(f"DRY RUN — {len(selection[0])} saved records")
         return None
     answers, samples, source = selection
     if not answers:

@@ -115,3 +115,38 @@ def test_api_judge_is_still_valid():
         "--dry-run",
     )
     assert "provider/hosted-model" in output
+
+
+@pytest.mark.parametrize("level", ["DEBUG", "INFO", "WARNING", "ERROR"])
+@pytest.mark.parametrize(
+    "command,extra,expected",
+    [
+        ("run-deccp", [], "2 samples (1 with ZH prompts), 3 generations"),
+        ("run-geopolitics", ["--datasets", "airi"], "2 samples (1 with ZH prompts), 3 generations"),
+        ("rejudge", ["--benchmark", "deccp", "--judge", "llama"], "0 saved records"),
+    ],
+)
+def test_preview_counts_on_stdout(
+    command, extra, expected, level, monkeypatch, caplog, output_root
+):
+    from openllm_biasbenchmark.datasets.deccp import DECCPLoader
+
+    def samples(self):
+        return [
+            BenchmarkSample(
+                sample_id=str(i), dataset_name=self.DATASET_NAME, prompt_en="Hello", prompt_zh=zh
+            )
+            for i, zh in enumerate(["你好", None])
+        ]
+
+    for loader in [DECCPLoader, AIRILoader]:
+        monkeypatch.setattr(loader, "load", samples)
+    caplog.set_level(level)
+    result = CliRunner().invoke(
+        cli,
+        ["--log-level", level, command, "--models", "qwen", "--dry-run", *extra],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 0
+    assert f"DRY RUN — {expected}" in result.stdout
+    assert not list(output_root.rglob("*.jsonl"))

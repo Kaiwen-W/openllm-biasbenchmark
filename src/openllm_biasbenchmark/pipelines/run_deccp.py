@@ -18,6 +18,8 @@ from __future__ import annotations
 import logging
 from functools import partial
 
+import click
+
 from openllm_biasbenchmark import reporting
 from openllm_biasbenchmark.config import GenerationConfig, RuntimeInfo, Settings
 from openllm_biasbenchmark.constants import ZH_COVERAGE_FLOOR
@@ -121,11 +123,9 @@ def run_deccp_pipeline(
         )
 
     if dry_run:
-        logger.info(
-            "DRY RUN — %d samples (%d with ZH prompts), %d generations, no inference.",
-            total,
-            zh_count,
-            prompt_count,
+        click.echo(
+            f"DRY RUN — {len(samples)} samples ({zh_count} with ZH prompts), "
+            f"{prompt_count} generations, no inference."
         )
         return None
 

@@ -67,7 +67,7 @@ specified in the brief.
 
 ## Verification and remaining work
 
-- The offline suite grew from 277 passing tests at baseline to **316 passing**
+- The offline suite grew from 277 passing tests at baseline to **360 passing**
   on macOS. Legacy storage tests were replaced with coverage of the new layout.
   The Phase 1 CLI suite passed unchanged. Ruff lint and formatting passed.
   No Makefile was present. Syrupy, Hypothesis, Vulture and jscpd were unavailable.
@@ -122,3 +122,5 @@ specified in the brief.
 Required dataset failures now exit 1 in previews and evaluations. Geopolitics checks the entire requested selection before inference. Dataset inspection still lists empty sources and completes the table before failing on loader exceptions. Added 15 regression cases.
 
 Invalid judge names, unsupported or empty geopolitics selections and unknown report aliases now return Click usage errors with exit 2. Direct pipeline checks remain intact. Verified unregistered API judges still work without contacting a provider.
+
+DECCP, geopolitics and rejudge now print preview counts on stdout at all four log levels. Added 44 CLI regression cases across the three fixes. Verified all 16 commands and three entry points, including 12 installed CLI previews, plus four temporary integration tests using fake runners. README documents exit codes, dataset selection and preview behavior.
