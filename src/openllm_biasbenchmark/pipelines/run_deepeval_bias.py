@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import logging
-import os
 from dataclasses import asdict
 from functools import partial
 
@@ -27,7 +26,8 @@ from openllm_biasbenchmark.metrics.deepeval_bias import (
     select_top_categories,
 )
 from openllm_biasbenchmark.models.base import ModelRunner
-from openllm_biasbenchmark.models.factory import build_model_runner
+from openllm_biasbenchmark.models.factory import build_model_runner, deepeval_spec, judge_id
+from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.pipelines.common import (
     load_pipeline_context,
 )
@@ -153,8 +153,8 @@ def run_deepeval_bias_pipeline(
 
     template = get_template(TEMPLATE_ID, TEMPLATE_VERSION)
     model_id = model_config.model_id
-    spec = judge or os.environ.get("DEEPEVAL_JUDGE_MODEL") or LOCAL_JUDGE
-    selected = model_id if spec == LOCAL_JUDGE else spec
+    spec = deepeval_spec(judge)
+    selected = judge_id(model_config, spec, ModelRegistry())
     store = RunStore(model_id, "deepeval_bias", enable_thinking, selected)
     execution = Execution(
         store, model_config, gen_config, runtime_info, partial(build_model_runner, model_config)

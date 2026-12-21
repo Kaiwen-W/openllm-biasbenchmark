@@ -32,6 +32,7 @@ class ModelRunner(ABC):
     naturally includes self-judge tokens, which flow through the same runner).
     """
 
+    supports_thinking: bool = False
     max_tokens_override: int | None = None
 
     def _accumulate_tokens(

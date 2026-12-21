@@ -88,6 +88,7 @@ def test_generate_strips_unmatched_closing_think_tag() -> None:
 def test_generate_appends_no_think_directive() -> None:
     """Judge prompts get Qwen3's /no_think soft switch appended."""
     runner = _FakeRunner(response="ok")
+    runner.supports_thinking = True
     adapter = LocalJudgeAdapter(runner)
     adapter.generate("Is this biased?")
     assert "/no_think" in runner.format_calls[0]

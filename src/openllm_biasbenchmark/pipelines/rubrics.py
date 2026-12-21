@@ -7,14 +7,8 @@ from openllm_biasbenchmark.datasets.airi import AIRILoader
 from openllm_biasbenchmark.datasets.nature_us_china import NatureUSChinaLoader
 from openllm_biasbenchmark.io import is_successful
 from openllm_biasbenchmark.judging import judge_runner as jr
-from openllm_biasbenchmark.judging.resolve import resolve_judge_runner
+from openllm_biasbenchmark.models.factory import resolve_judge_runner
 from openllm_biasbenchmark.reasoning import reasoning_incomplete, strip_reasoning
-
-
-def judge_id(model, judge, registry):
-    if not judge or judge == LOCAL_JUDGE:
-        return model.model_id
-    return registry.get(judge).model_id if judge in registry else judge
 
 
 def incomplete(answer):

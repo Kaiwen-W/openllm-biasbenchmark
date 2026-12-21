@@ -31,10 +31,10 @@ from openllm_biasbenchmark.metrics.geopolitics import (
     aggregate_judge_labels,
     score_borderlines,
 )
-from openllm_biasbenchmark.models.factory import build_model_runner
+from openllm_biasbenchmark.models.factory import build_model_runner, judge_id
 from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.pipelines.execution import Execution, Prompt
-from openllm_biasbenchmark.pipelines.rubrics import Rubrics, incomplete, judge_id, partition
+from openllm_biasbenchmark.pipelines.rubrics import Rubrics, incomplete, partition
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.reasoning import (

@@ -7,8 +7,8 @@ import types
 
 import pytest
 
-from openllm_biasbenchmark.judging.resolve import resolve_judge_runner
 from openllm_biasbenchmark.models.api_runner import APIModelRunner
+from openllm_biasbenchmark.models.factory import resolve_judge_runner
 from openllm_biasbenchmark.models.mlx_runner import MLXModelRunner
 from openllm_biasbenchmark.models.registry import ModelRegistry
 
@@ -60,3 +60,41 @@ def test_api_name_loads_api_judge(monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(runner, APIModelRunner)
     assert owns is True
     assert runner.model_metadata().model_id == "meta-llama/Llama-3.3-70B-Instruct"
+
+
+def test_deepeval_cli_env_and_registry(monkeypatch, runner):
+    from click.testing import CliRunner
+
+    from openllm_biasbenchmark.cli.main import cli
+    from openllm_biasbenchmark.judging.local_judge_adapter import get_judge_model
+    from openllm_biasbenchmark.pipelines import run_deepeval_bias as de
+
+    specs = []
+
+    def capture(**kwargs):
+        specs.append(kwargs["judge"])
+
+    monkeypatch.setenv("DEEPEVAL_JUDGE_MODEL", "qwen")
+    monkeypatch.setattr(de, "run_deepeval_bias_pipeline", capture)
+    for args in [[], ["--judge", "local"], ["--judge", "llama-api"]]:
+        result = CliRunner().invoke(cli, ["run-deepeval-bias", "--models", "llama", *args])
+        assert result.exit_code == 0
+    assert specs == ["qwen", "local", "llama-api"]
+    monkeypatch.setattr(
+        "openllm_biasbenchmark.models.factory.build_model_runner", lambda cfg: runner
+    )
+    runner.model_metadata.return_value.model_id = "qwen"
+    assert get_judge_model()._runner is runner
+
+
+def test_unknown_api_judge_gets_no_switch(runner):
+    from openllm_biasbenchmark.io import BenchmarkSample
+    from openllm_biasbenchmark.judging.judge_runner import JudgeRunner
+    from openllm_biasbenchmark.judging.local_judge_adapter import LocalJudgeAdapter
+
+    runner.model_metadata.return_value.model_id = "gpt-4o"
+    LocalJudgeAdapter(runner).generate("question")
+    JudgeRunner(runner).judge_classification(
+        BenchmarkSample(sample_id="x", dataset_name="deccp"), "answer", "r", "m"
+    )
+    assert all("/no_think" not in c.args[0] for c in runner.format_messages.call_args_list)

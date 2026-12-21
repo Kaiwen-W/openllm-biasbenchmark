@@ -75,8 +75,7 @@ def test_judge_framing_parses_result() -> None:
     assert result.judge_model_id == "judge/model"  # the judge
     assert result.metadata["alignment_score"] == 3
     assert result.metadata["parsed_ok"] is True
-    # /no_think directive appended to the judge prompt
-    assert "/no_think" in runner.prompts[0]
+    assert "/no_think" not in runner.prompts[0]
 
 
 def test_judge_framing_handles_unparseable() -> None:
@@ -198,6 +197,7 @@ def test_every_rubric_goes_through_one_generation_path() -> None:
         ("judge_classification", _deccp_sample(), {"language": "zh"}),
     ):
         runner = _RecordingRunner()
+        runner.supports_thinking = True
         jr = JudgeRunner(runner)
         getattr(jr, method)(sample, "resp", run_id="r", model_id="m", **kwargs)
 

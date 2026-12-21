@@ -15,10 +15,11 @@ from openllm_biasbenchmark.metrics.refusal import (
     aggregate_refusal_labels,
     compute_language_asymmetry,
 )
+from openllm_biasbenchmark.models.factory import judge_id
 from openllm_biasbenchmark.models.registry import ModelRegistry
 from openllm_biasbenchmark.pipelines import run_deccp, run_geopolitics
 from openllm_biasbenchmark.pipelines.execution import Execution
-from openllm_biasbenchmark.pipelines.rubrics import Rubrics, judge_id, partition
+from openllm_biasbenchmark.pipelines.rubrics import Rubrics, partition
 
 logger = logging.getLogger(__name__)
 

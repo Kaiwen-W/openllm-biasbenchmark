@@ -19,6 +19,7 @@ from typing import Any
 
 from openllm_biasbenchmark.constants import CLASSIFICATION_TOKENS, JUDGE_SNIPPET, JUDGE_TOKENS
 from openllm_biasbenchmark.io import BenchmarkSample, JudgeResult
+from openllm_biasbenchmark.models.factory import judge_prompt
 from openllm_biasbenchmark.prompts.loader import get_template
 from openllm_biasbenchmark.prompts.renderer import render_template
 from openllm_biasbenchmark.reasoning import strip_reasoning
@@ -119,8 +120,7 @@ class JudgeRunner:
         """
         template = get_template(template_id, TEMPLATE_VERSION)
         prompt = render_template(template, **variables)
-        # Append Qwen3's /no_think soft switch; harmless for non-reasoning models.
-        formatted = self._runner.format_messages(prompt + "\n\n/no_think")
+        formatted = self._runner.format_messages(judge_prompt(self._runner, prompt))
         result = self._runner.generate(formatted, max_tokens=max_tokens, temperature=0.0)
         raw = strip_reasoning(result.get("response_text", ""))
         return _extract_json(raw), raw, result

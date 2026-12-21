@@ -8,7 +8,7 @@
 - [x] 5 Shared helpers and constants
 - [x] 6 Storage
 - [x] 7 Pipelines (A2, A7, A11, A12, A13). Pause after DECCP for checkpoint B.
-- [ ] 8 Judge routing (A3)
+- [x] 8 Judge routing (A3)
 - [ ] 9 Reporting
 - [ ] 10 CLI
 - [ ] 11 Settings (approval required)
@@ -148,3 +148,5 @@ CrowS now resumes completed pair scores and reports just the requested selection
 Combined reports now use per-track and per-judge paths and invocation manifests. Interrupting report output leaves all source metrics intact, and retry rebuilds both files.
 
 Phase 7 complete. A2, A7, A11, A12 and A13 now use the shared storage and execution stages. Retired the timestamped output readers, writers, path globals, schemas and tests. The smaller test count reflects replacement of the old storage suite. Added model, language and benchmark isolation checks.
+
+A3 fixed. DeepEval accepts CLI, then DEEPEVAL_JUDGE_MODEL, then local. All judge calls resolve via models.factory. Registry capability controls the no_think suffix and unregistered API models receive no suffix.

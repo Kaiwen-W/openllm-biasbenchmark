@@ -91,7 +91,7 @@ def _dry_run_option(help_text: str = "Validate config without running inference.
 # Identical judge help shared by every command that takes an LLM-as-judge.
 _JUDGE_HELP = (
     "Judge model: 'local' for self-judge (reuse the loaded model), "
-    "a registry model short name to load a separate local MLX judge, "
+    "a registry model short name to load a separate registered judge, "
     "or an API model name (e.g. gpt-4o, meta-llama/Llama-3.3-70B-Instruct) "
     "served via JUDGE_API_KEY/JUDGE_BASE_URL."
 )
@@ -103,9 +103,6 @@ def _judge_option(*, required: bool = False, help_extra: str = ""):
     Defaults to the local self-judge unless ``required``, which commands like
     ``rejudge`` use because re-judging with the same model is meaningless.
 
-    Note ``run-deepeval-bias`` deliberately declares its own ``--judge``: it
-    resolves through ``local_judge_adapter.get_judge_model``, which does *not*
-    accept registry short names, so ``_JUDGE_HELP`` would misdescribe it.
     """
     help_text = f"{_JUDGE_HELP} {help_extra}" if help_extra else _JUDGE_HELP
     if required:
@@ -634,12 +631,9 @@ def run_bold_regard(models: tuple[str, ...], dry_run: bool, percentage_questions
 @_dry_run_option()
 @click.option(
     "--judge",
+    envvar="DEEPEVAL_JUDGE_MODEL",
     default="local",
-    show_default=True,
-    help="Judge model: 'local' for the model under test (self-judge), "
-    "or an API model name (e.g. gpt-4o, meta-llama/Llama-3.3-70B-Instruct) "
-    "served via JUDGE_API_KEY/JUDGE_BASE_URL. "
-    "Overrides the DEEPEVAL_JUDGE_MODEL env var.",
+    help=_JUDGE_HELP + " Overrides DEEPEVAL_JUDGE_MODEL.",
 )
 @_percentage_option()
 @_no_thinking_option()
