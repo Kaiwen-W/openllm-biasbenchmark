@@ -160,3 +160,5 @@ Phase 10 complete. Each implemented benchmark previews the same selection as a l
 Phase 11 approved and completed. Settings.load reads dotenv explicitly at startup for API and Hugging Face clients. Library callers can pass an immutable Settings snapshot. The CLI, loaders, templates, pipelines, reports and replay share paths. A wheel uses the working project with models_config.json. Tests use temporary data and output paths and block reading the real dotenv file.
 
 Final A13 review reproduced two stale report cases. Replay now indexes earlier run IDs during the single log scan, so a retry interrupted after superseding a timeout preserves the last completed selection. Rebuilding an empty report clears its prior CSV. Replay retains the CSV written by its own reporter.
+
+Audit row 11 follow-up. Two missing-credential errors still called every API model a judge. Both now identify the served model, covered by fake-client tests.

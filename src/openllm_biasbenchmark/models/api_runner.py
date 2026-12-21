@@ -71,12 +71,12 @@ class APIModelRunner(ModelRunner):
         base_url = kwargs.pop("base_url", None) or _resolve_base_url()
         if not api_key:
             raise ValueError(
-                "No API key for the API judge. Set JUDGE_API_KEY (or OPENAI_API_KEY) "
+                f"No API key for {model_id}. Set JUDGE_API_KEY (or OPENAI_API_KEY) "
                 "in your environment or .env file."
             )
         if not base_url:
             raise ValueError(
-                "No endpoint for the API judge. Set JUDGE_BASE_URL in your environment "
+                f"No endpoint for {model_id}. Set JUDGE_BASE_URL in your environment "
                 "or .env file (e.g. JUDGE_BASE_URL=https://your-gateway.example/api/v1)."
             )
 

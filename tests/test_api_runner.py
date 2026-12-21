@@ -192,3 +192,14 @@ def test_score_log_probs_not_supported() -> None:
     runner = APIModelRunner()
     with pytest.raises(NotImplementedError):
         runner.score_log_probs("text")
+
+
+@pytest.mark.parametrize("key", [None, "fake-key"])
+def test_missing_credentials_identify_the_served_model(monkeypatch, key):
+    _install_fake_openai(monkeypatch, _FakeCompletions())
+    for name in ("JUDGE_API_KEY", "OPENAI_API_KEY", "JUDGE_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    if key:
+        monkeypatch.setenv("JUDGE_API_KEY", key)
+    with pytest.raises(ValueError, match="test/model"):
+        APIModelRunner().load_model("test/model")
